@@ -17,7 +17,7 @@ def exception_handler(exc, context):
         if exc.details is not None:
             body["details"] = exc.details
         response = Response(body, status=exc.status)
-        if exc.status == 429 and exc.details:
+        if exc.status == 429 and exc.details and "retry_after" in exc.details:
             response["Retry-After"] = str(exc.details["retry_after"])
         return response
     return drf_exception_handler(exc, context)
