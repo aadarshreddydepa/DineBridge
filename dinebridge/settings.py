@@ -20,6 +20,7 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "api.security.context.tenant_context_middleware",
 ]
 ROOT_URLCONF = "dinebridge.urls"
@@ -72,6 +73,9 @@ SECURE_REFERRER_POLICY = "no-referrer"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://127.0.0.1:5173").rstrip("/")
 QR_PUBLIC_BASE_URL = os.environ.get("QR_PUBLIC_BASE_URL", "").rstrip("/")
+# Defaults to SECRET_KEY so already-printed QR codes keep working. Set it explicitly (to the
+# current SECRET_KEY value) before ever rotating DJANGO_SECRET_KEY.
+QR_SIGNING_KEY = os.environ.get("QR_SIGNING_KEY") or SECRET_KEY
 ASSET_BASE_URL = os.environ.get("ASSET_BASE_URL", "")
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "uploads"))
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
@@ -102,3 +106,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
 ]
+
+X_FRAME_OPTIONS = "DENY"
+SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
