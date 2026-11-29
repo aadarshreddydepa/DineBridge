@@ -63,6 +63,8 @@ urlpatterns = [
     path("api/v1/staff/tables/<uuid:table_id>/open", floor_views.table_open),
     path("api/v1/staff/visits/<uuid:visit_id>/accept", floor_views.visit_accept),
     path("api/v1/staff/visits/<uuid:visit_id>/void", floor_views.visit_void),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/duty", floor_views.duty),
+    path("api/v1/staff/tables/<uuid:table_id>/waiter", floor_views.table_waiter),
 ]
 
 if settings.DEBUG:

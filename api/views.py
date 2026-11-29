@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.response import Response
 
-from api import admin_views, catalog, eta, outbox, services, staff, streams
+from api import admin_views, catalog, dispatch, eta, outbox, services, staff, streams
 from api import health as readiness_checks
 from api.db import all_rows, execute, one
 from api.errors import DomainError
@@ -169,6 +169,11 @@ def staff_logout(request):
     principal = SessionStore.resolve(request.COOKIES.get(SessionStore.COOKIE))
     if principal:
         TenantContext.set(staff_id=principal.id)
+        try:
+            dispatch.off_duty_everywhere(principal.id)
+        except Exception:  # signing out must work even if this fails; duty also ends by itself
+            logger.exception("Could not take the member off duty at sign-out")
+            TenantContext.set(staff_id=principal.id)
         SessionStore.revoke(principal.session_id)
     response = Response({"status": "logged_out"})
     response.delete_cookie(SessionStore.COOKIE, path="/")

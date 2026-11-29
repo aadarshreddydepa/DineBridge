@@ -16,7 +16,7 @@ LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
     "audit_event", "brand", "browser_access", "closure_record", "dining_table", "dining_visit",
-    "domain_event", "domain_mapping", "item_variant", "line_modifier", "line_progress_event",
+    "domain_event", "domain_mapping", "floor_duty", "item_variant", "line_modifier", "line_progress_event",
     "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group", "modifier_option",
     "order_line", "orders", "outlet", "outlet_brand_override", "outlet_event_mutex", "outlet_modifier",
     "outlet_offering", "service_request", "staff_membership",
@@ -55,6 +55,13 @@ def test_ledgers_are_insert_only_and_credential_tokens_are_unreachable():
     assert _can("closure_record", "DELETE") is False
 
 
+def test_floor_tables_are_written_but_never_deleted_from():
+    """Migration 008 gives the API role full DML on every new table; these revoke DELETE."""
+    for table in ("floor_duty",):
+        assert (_can(table, "SELECT"), _can(table, "INSERT"), _can(table, "UPDATE")) == (True, True, True), table
+        assert _can(table, "DELETE") is False, table
+
+
 def test_every_table_is_protected():
     """A new table fails here until its migration enables RLS and adds a policy."""
     tables = {row["relname"]: row for row in all_rows(
@@ -87,6 +94,8 @@ def _seed_every_tenant_table(r):
             [r.outlet_id, r.tenant_id])
     execute("INSERT INTO domain_mapping(tenant_id, hostname, brand_id) VALUES (%s, %s, %s)",
             [r.tenant_id, r.owner_email.split("@")[1], r.brand_id])
+    execute("""INSERT INTO floor_duty(tenant_id, outlet_id, user_id, on_duty_until)
+               VALUES (%s, %s, %s, now() + interval '1 hour')""", [r.tenant_id, r.outlet_id, r.owner_id])
 
     guest = Client()
     assert guest.get(f"/q/{r.qr_raw}").status_code == 302

@@ -4,6 +4,7 @@ import uuid
 from django.contrib.auth.hashers import make_password
 from django.db import IntegrityError, transaction
 
+from api import dispatch
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.credentials import CredentialService
@@ -118,6 +119,8 @@ class TeamService:
                             after={"role": new_role, "active": new_active})
                 if row["active"] and not new_active:
                     SessionStore.revoke_all(row["user_id"])
+                # A person who may no longer be on the floor must stop receiving its tasks.
+                dispatch.end_duty_without_role(self.target.tenant_id, row["user_id"], self.principal.id)
         except IntegrityError as exc:
             raise DomainError("ALREADY_MEMBER", "This person already has that role here.", 409) from exc
         return updated

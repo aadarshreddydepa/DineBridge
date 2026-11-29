@@ -49,7 +49,7 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             continue  # no entity in the URL: the route acts only on the caller's own account
         # A KeyError here means a new URL parameter: add tenant B's ID for it to _beta_ids.
         path = "/" + re.sub(r"<\w+:(\w+)>", lambda match: str(ids[match.group(1)]), route)
-        for method in ("get", "post", "patch", "delete"):
+        for method in ("get", "post", "put", "patch", "delete"):
             if not hasattr(pattern.callback.cls, method):
                 continue
             if method == "get":
@@ -61,5 +61,5 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             assert response.status_code == 403, label
             assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked == 43
+    assert checked == 46
     assert _fingerprint(beta) == before

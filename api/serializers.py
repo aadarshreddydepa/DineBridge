@@ -180,3 +180,13 @@ class MembershipUpdateInput(serializers.Serializer):
 
 class VoidInput(serializers.Serializer):
     reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+
+
+class DutyInput(serializers.Serializer):
+    on_duty = serializers.BooleanField()
+    user_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class AssignInput(serializers.Serializer):
+    """Who gets a table or a task. null means nobody."""
+    user_id = serializers.UUIDField(allow_null=True)

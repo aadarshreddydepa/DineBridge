@@ -2,9 +2,10 @@
 the kitchen's bulk move and undo, and orders entered by staff."""
 from rest_framework.response import Response
 
-from api import visits
-from api.security.policy import staff_route
-from api.serializers import VoidInput
+from api import dispatch, visits
+from api.errors import DomainError
+from api.security.policy import MANAGERS, AccessPolicy, staff_route
+from api.serializers import AssignInput, DutyInput, VoidInput
 
 FLOOR = frozenset({"OWNER", "MANAGER", "WAITER"})  # the people who stand at tables
 
@@ -25,3 +26,33 @@ def visit_void(request, principal, target, visit_id):
     serializer = VoidInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     return Response(visits.void_visit(visit_id, principal.id, serializer.validated_data["reason"]))
+
+
+@staff_route(["GET", "PUT"], entity="outlet")
+def duty(request, principal, target, outlet_id):
+    """GET: who is on duty (all staff). PUT {on_duty, user_id?}: yourself on or off (owner, manager,
+    waiter), or another person off (owner, manager)."""
+    if request.method == "PUT":
+        serializer = DutyInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user_id = data.get("user_id") or principal.id
+        if user_id != principal.id:
+            AccessPolicy.require_role(target, MANAGERS)
+            if data["on_duty"]:
+                raise DomainError("FORBIDDEN", "People go on duty themselves.", 403)
+        else:
+            AccessPolicy.require_role(target, dispatch.DUTY_ROLES)
+        if data["on_duty"]:
+            dispatch.go_on_duty(target.tenant_id, outlet_id, principal.id)
+        else:
+            dispatch.go_off_duty(target.tenant_id, outlet_id, user_id, principal.id)
+    return Response({"outlet_id": outlet_id, "duty": dispatch.duty_snapshot(outlet_id)})
+
+
+@staff_route(["PUT"], entity="table", roles=FLOOR)
+def table_waiter(request, principal, target, table_id):
+    serializer = AssignInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return Response(dispatch.set_table_waiter(table_id, principal.id, target.roles,
+                                              serializer.validated_data["user_id"]))
