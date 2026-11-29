@@ -232,3 +232,15 @@ def table_of(r, dishes, key="dishes-order"):
         found[line["name"]] = str(line["id"])
     staff.start_checkout(order["visit_id"], r.owner_id)
     return found
+
+
+def pay(r, bill_id, amount=None, method="CASH", key=None):
+    """Record one tender as the owner: the whole amount due unless amount is given."""
+    import uuid
+
+    from api.billing import service
+    from api.billing.payments import PaymentService
+    set_ctx(r.tenant_id, r.owner_id)
+    due = one("SELECT total_paise FROM bill WHERE id = %s", [bill_id])["total_paise"] - service.paid_paise(bill_id)
+    PaymentService.record(bill_id, [{"method": method, "amount_paise": amount or due, "reference": ""}], None,
+                          r.owner_id, key or f"pay-{uuid.uuid4().hex}")

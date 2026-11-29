@@ -2,10 +2,12 @@
 from rest_framework.response import Response
 
 from api.billing import config, service
+from api.billing.payments import PaymentService
 from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, IssueInput,
-                                     LegalProfileInput, TaxCategoryInput, TaxCategoryUpdateInput)
+                                     LegalProfileInput, PaymentInput, ReverseInput, TaxCategoryInput,
+                                     TaxCategoryUpdateInput, TipInput)
 from api.security import limits
-from api.security.policy import AccessPolicy, staff_route
+from api.security.policy import MANAGERS, AccessPolicy, staff_route
 
 OWNERS = frozenset({"OWNER"})
 TILL = frozenset({"OWNER", "MANAGER", "CASHIER"})  # the people who handle money
@@ -90,3 +92,36 @@ def outlet_bills(request, principal, target, outlet_id):
 @staff_route(["GET"], entity="bill")
 def bill_detail(request, principal, target, bill_id):
     return Response(service.bill_detail(bill_id))
+
+
+def _key(request):
+    return request.headers.get("Idempotency-Key", "")
+
+
+def _answer(bill_id, created):
+    return Response(service.bill_detail(bill_id), status=201 if created else 200)
+
+
+@staff_route(["POST"], entity="bill", roles=TILL, limit=limits.BILL_WRITE)
+def bill_payments(request, principal, target, bill_id):
+    serializer = PaymentInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    return _answer(*PaymentService.record(bill_id, data["tenders"], data["tip"], principal.id, _key(request)))
+
+
+@staff_route(["POST"], entity="payment", roles=MANAGERS, limit=limits.BILL_WRITE)
+def payment_reverse(request, principal, target, payment_id):
+    serializer = ReverseInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    return _answer(*PaymentService.reverse(payment_id, principal.id, data["reason"], data["replacement"], _key(request)))
+
+
+@staff_route(["POST"], entity="bill", roles=TILL, limit=limits.BILL_WRITE)
+def bill_tips(request, principal, target, bill_id):
+    serializer = TipInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    return _answer(*PaymentService.tip(bill_id, data["amount_paise"], data["method"], data["staff_user_id"],
+                                       principal.id, _key(request)))

@@ -125,3 +125,51 @@ class IssueInput(serializers.Serializer):
 class BillListInput(serializers.Serializer):
     date = serializers.DateField(required=False, allow_null=True, default=None)
     status = serializers.ChoiceField(choices=["ISSUED", "PAID", "VOID"], required=False, allow_null=True, default=None)
+
+
+class TenderInput(serializers.Serializer):
+    method = serializers.ChoiceField(choices=METHODS)
+    amount_paise = serializers.IntegerField(min_value=1, max_value=10**10)
+    reference = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
+
+    def validate(self, attrs):
+        if attrs["method"] == "OTHER" and not attrs["reference"].strip():
+            raise serializers.ValidationError({"reference": "Name the payment method."})
+        return attrs
+
+
+class TipWithPaymentInput(serializers.Serializer):
+    amount_paise = serializers.IntegerField(min_value=1, max_value=10**10)
+    tender_no = serializers.IntegerField(min_value=1, max_value=10, required=False, default=1)
+    staff_user_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+
+
+class PaymentInput(serializers.Serializer):
+    tenders = TenderInput(many=True)
+    tip = TipWithPaymentInput(required=False, allow_null=True, default=None)
+
+    def validate_tenders(self, value):
+        if not 1 <= len(value) <= 10:
+            raise serializers.ValidationError("A payment has 1 to 10 tenders.")
+        return value
+
+
+class ReplacementInput(serializers.Serializer):
+    method = serializers.ChoiceField(choices=METHODS)
+    reference = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
+
+    def validate(self, attrs):
+        if attrs["method"] == "OTHER" and not attrs["reference"].strip():
+            raise serializers.ValidationError({"reference": "Name the payment method."})
+        return attrs
+
+
+class ReverseInput(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+    replacement = ReplacementInput(required=False, allow_null=True, default=None)
+
+
+class TipInput(serializers.Serializer):
+    amount_paise = serializers.IntegerField(min_value=1, max_value=10**10)
+    method = serializers.ChoiceField(choices=METHODS)
+    staff_user_id = serializers.UUIDField(required=False, allow_null=True, default=None)

@@ -572,7 +572,7 @@ Insert-only.
 
 ### Rules
 
-- **Take payment.** `POST /staff/bills/{id}/payments` with `Idempotency-Key` and a list of tenders, each `{method, amount_paise, reference}`, and optionally a tip. All tenders in a request are inserted together. A retry with the same key returns the current bill and inserts nothing.
+- **Take payment.** `POST /staff/bills/{id}/payments` with `Idempotency-Key` and a list of tenders, each `{method, amount_paise, reference}`, and optionally a tip. All tenders in a request are inserted together. A retry with the same key and the same body returns the current bill and inserts nothing (200); the same key with a different body (another amount, method, reference, reason or tip), or for another bill, is refused with 409 `IDEMPOTENCY_CONFLICT`. The same holds for a reversal, a tip and a credit note.
 - **Split tenders and part payment.** Any number of tenders, in one request or several. The bill shows `paid_paise` and `due_paise`.
 - **No overpayment.** The sum of payments may never exceed the total (409 `OVERPAYMENT`). **Cash change is not stored.** The screen takes "cash received" to show the change; only the amount applied to the bill is sent. Money above the total is either change or a tip, and a tip is its own row.
 - **Paid.** The bill becomes `PAID` in the transaction whose payment brings the net to exactly the total, and the visit closes in that same transaction. This replaces the attestation in `complete_billing`: nobody types a total; the total is the bill's.
@@ -1017,4 +1017,5 @@ The plan is `docs/superpowers/plans/2026-12-02-phase4-billing.md`. Every worked 
 | Where | Change | Why |
 |---|---|---|
 | 9 | `bill_line`, `bill_tax_group` and `bill_adjustment` have their own deferred consistency triggers (`…_consistent`), one check per row | A transaction could use up the bill's check with `SET CONSTRAINTS ALL IMMEDIATE` and then write a wrong child row; the API role was able to commit that |
+| 6 | The same `Idempotency-Key` with a different body is refused (409 `IDEMPOTENCY_CONFLICT`) instead of being answered as a retry | A request that differs from the first attempt must never be answered as if it had been recorded. No column was added: the request is compared with the rows its key wrote |
 | 9 | `tax_category`, `outlet_legal_profile` and `outlet_billing_settings`: tenant to read, staff to write, like the bill tables | With the plain `tenant_isolation` policy a guest's context could insert a tax category or rewrite the legal profile and the billing settings at the database level; only the routes stood in the way |

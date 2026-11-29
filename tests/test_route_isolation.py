@@ -31,6 +31,8 @@ def _beta_ids(beta):
     billing.enable_billing(beta)
     _, qr_raw = make_table(beta, "T2")
     _, bill_id = billing.billed_visit(beta, qr_raw=qr_raw, key="isolation-bill")
+    billing.pay(beta, bill_id, 10000)   # a part payment: the bill stays open
+    payment = one("SELECT id FROM payment")
     return {
         "outlet_id": beta.outlet_id, "brand_id": beta.brand_id, "category_id": beta.category_id,
         "item_id": beta.item_id, "variant_id": beta.variant_id, "group_id": group["id"],
@@ -38,7 +40,7 @@ def _beta_ids(beta):
         "line_id": order["lines"][0]["id"], "request_id": request_id,
         "membership_id": membership["id"], "delivery_id": delivery["id"], "offering_id": beta.offering_id, "image_id": uuid.uuid4(),
         "tax_category_id": billing.category(beta), "adjustment_id": adjustment["id"],
-        "bill_id": bill_id,
+        "bill_id": bill_id, "payment_id": payment["id"],
     }
 
 
@@ -76,5 +78,5 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             assert response.status_code == 403, label
             assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked == 70
+    assert checked == 73
     assert _fingerprint(beta) == before

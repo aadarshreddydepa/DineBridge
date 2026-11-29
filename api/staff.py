@@ -290,6 +290,10 @@ def reconciliation(visit_id):
 def complete_billing(visit_id, actor_id, billing):
     with transaction.atomic():
         target, table, visit = locked_visit(visit_id)
+        mode = one("SELECT billing_mode FROM outlet_billing_settings WHERE outlet_id = %s", [target["outlet_id"]])
+        if mode["billing_mode"] != "EXTERNAL":
+            raise DomainError("BILLING_MODE_DINEBRIDGE", "This outlet bills from DineBridge. Issue the bill and "
+                              "record its payment instead.", 409)
         if visit["status"] == "CLOSED":
             closure = one("SELECT * FROM closure_record WHERE visit_id = %s", [visit_id])
             return closure, False

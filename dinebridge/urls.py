@@ -88,6 +88,9 @@ urlpatterns = [
     path("api/v1/staff/adjustments/<uuid:adjustment_id>", billing_views.adjustment_remove),
     path("api/v1/staff/outlets/<uuid:outlet_id>/bills", billing_views.outlet_bills),
     path("api/v1/staff/bills/<uuid:bill_id>", billing_views.bill_detail),
+    path("api/v1/staff/bills/<uuid:bill_id>/payments", billing_views.bill_payments),
+    path("api/v1/staff/payments/<uuid:payment_id>/reverse", billing_views.payment_reverse),
+    path("api/v1/staff/bills/<uuid:bill_id>/tips", billing_views.bill_tips),
 ]
 
 if settings.DEBUG:
