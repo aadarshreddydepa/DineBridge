@@ -84,6 +84,9 @@ def void_visit(visit_id, actor_id, reason):
                 lines.apply_move(line, actor_id, "QUEUED", "CANCELLED", line["queued_qty"], reason)
         execute("""UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s
                    WHERE visit_id = %s AND status <> 'RESOLVED'""", [actor_id, visit_id])
+        # Nothing is ready on a visit that can be voided, so this closes a delivery task if one is
+        # still open. Table and lines are locked; the task row comes after them, events last.
+        events = dispatch.sync_delivery(visit_id, actor_id, "CANCELLED")
         execute("UPDATE dining_visit SET status = 'VOID', closed_at = now(), revision = revision + 1 WHERE id = %s",
                 [visit_id])
         execute("UPDATE dining_table SET next_visit_number = next_visit_number + 1, updated_at = now() WHERE id = %s",
@@ -93,7 +96,7 @@ def void_visit(visit_id, actor_id, reason):
                 [table["id"], visit["visit_number"]])
         audit(target["tenant_id"], target["outlet_id"], actor_id, "visit.voided", "dining_visit", visit_id,
               reason=reason, before={"status": visit["status"]}, after={"status": "VOID"})
-        append_event(target["tenant_id"], target["outlet_id"], "visit.voided", _event(visit_id, table["id"]), visit_id)
+        emit(target["tenant_id"], target["outlet_id"], events + [("visit.voided", _event(visit_id, table["id"]))], visit_id)
     return {"visit_id": visit_id, "status": "VOID"}
 
 

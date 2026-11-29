@@ -73,7 +73,7 @@ What this phase takes from phase 2 (`2026-11-30-phase2-realtime-ops-design.md`) 
 | `assigned_by_id` | uuid | `REFERENCES staff_user(id) ON DELETE RESTRICT`; null means routed automatically or self-claimed |
 | `assigned_at` | timestamptz | CHECK `(assigned_to_id IS NULL) = (assigned_at IS NULL)` |
 | `acknowledged_at` | timestamptz | |
-| `acknowledged_name` | text | First word of the waiter's `full_name` (at most 40 characters; "Your waiter" when the account has no name), copied when they acknowledge and cleared on release or reassignment. Guests cannot read `staff_user` (migration 011), so the name the guest sees is stored on the row. |
+| `acknowledged_name` | text | First word of the waiter's `full_name` (at most 40 characters; leading titles ending in "." are skipped when another word follows, so "Dr. Asha Rao" is "Asha"; "Your waiter" when the account has no name or the word has no letter in it, such as a name made of emoji or invisible characters), copied when they acknowledge and cleared on release or reassignment. Guests cannot read `staff_user` (migration 011), so the name the guest sees is stored on the row. |
 
 The state CHECK (`service_request_check`) is replaced:
 
@@ -97,6 +97,7 @@ Three existing queries test `status = 'OPEN'` to mean "not finished" and must ch
 | `OPEN` | `OPEN` | Assign, reassign or unassign | Owner, manager |
 | `OPEN` | `ACKNOWLEDGED` | Claim ("On my way") | The assignee; any on-duty waiter if unassigned, if the assignee is no longer on duty (duty can expire without any hook running), or if the assignee has not reacted within the escalation time; an on-duty owner or manager at any time |
 | `ACKNOWLEDGED` | `OPEN` | Release by the assignee (assignee cleared), or reassign by a manager (new assignee must claim) | Assignee; owner, manager |
+| `ACKNOWLEDGED` | `ACKNOWLEDGED` | Claim of a call whose holder is no longer on duty (went off duty, duty ran out, deactivated): the claimer becomes the holder and the guest is told the new name | Anyone on duty |
 | `OPEN`, `ACKNOWLEDGED` | `RESOLVED` | Resolve ("Done") | Assignee; owner, manager; cashier (unchanged from today); any on-duty waiter if unassigned |
 
 A waiter who resolves an unassigned call is recorded as its assignee in the same transaction. A waiter who tries to claim or resolve a call acknowledged by someone else gets 409 `TASK_TAKEN` with the holder's name in `details`.
@@ -170,7 +171,7 @@ Constraints: `UNIQUE (tenant_id, outlet_id, id)`; a state CHECK (`OPEN`: no `ack
 
 ### Keeping the task in step with the buckets
 
-One function, `dispatch.sync_delivery(visit_id, actor_id, cause)`, runs inside every transaction that changes a bucket (`progress_line`, the bulk order route, undo, void), after the line update and before `append_event`. The table row is already locked there, so two kitchen taps for one visit cannot both create a task.
+One function, `dispatch.sync_delivery(visit_id, actor_id, cause)`, runs inside every transaction that changes a bucket (`progress_line`, the bulk order route, undo, void, and "Served" on a task), after the line update and before `append_event`. The table row is already locked there, so two kitchen taps for one visit cannot both create a task.
 
 | Ready units in the visit | Active task | Action |
 |---|---|---|
@@ -187,10 +188,10 @@ One function, `dispatch.sync_delivery(visit_id, actor_id, cause)`, runs inside e
 | `OPEN` | `OPEN` | Assign, reassign, unassign | Owner, manager |
 | `OPEN` | `ACKNOWLEDGED` | Claim ("Got it") | Same rule as calls, with `DELIVERY_ESCALATE_SECONDS` |
 | `ACKNOWLEDGED` | `OPEN` | Release, or reassign by a manager | Assignee; owner, manager |
-| `OPEN`, `ACKNOWLEDGED` | `DONE` | "Served": every ready unit of the visit moves to served | Assignee; owner, manager; any on-duty waiter if unassigned |
+| `OPEN`, `ACKNOWLEDGED` | `DONE` | "Served": the ready units the waiter's screen listed move to served (see below) | Assignee; owner, manager; any on-duty waiter if unassigned |
 | `OPEN`, `ACKNOWLEDGED` | `CANCELLED` | Ready units reach zero without being served | System |
 
-"Served" on a task moves, for every line of the visit with `ready_qty > 0` (locked in `id` order), all ready units to served through the same internal function as `progress_line`. Each line gets its own `line_progress_event` row and `line.progress` event, so the ledger and the phase 2 streams see nothing new.
+"Served" on a task covers what the waiter was shown, not whatever is ready when the tap arrives. The client sends the lines and quantities its task card listed, `{"lines": {"<line_id>": <ready_qty>, …}}` (taken from the `lines` of the task in `GET /staff/outlets/{id}/tasks`); a body without `lines` is refused. The server locks those lines (in `id` order) and moves exactly those quantities from ready to served through the same internal function as `progress_line`. If a listed line is not a line of this visit or now has fewer ready units than stated (an undo or a cancellation got there first), nothing moves and the answer is 409 `REVISION_CONFLICT`; the screen refetches. Units that became ready after the waiter left the pass (another line, or more units of a listed line) stay ready: the task closes `DONE` and `sync_delivery` opens a new task for what is left, routed like any other, so that food never disappears from the kitchen and the delivery list while it is still at the pass. Each line gets its own `line_progress_event` row and `line.progress` event, so the ledger and the phase 2 streams see nothing new.
 
 A waiter carrying only part of the food uses the per-line "Served" button inside the task card (the existing `PATCH /staff/lines/{id}/progress`). That route keeps its role rule (owner, manager, waiter) and does not check the assignee: recording that food reached the table is never blocked. The task closes when the last ready unit is served.
 

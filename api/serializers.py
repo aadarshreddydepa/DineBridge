@@ -1,3 +1,5 @@
+import uuid
+
 from rest_framework import serializers
 
 
@@ -209,3 +211,14 @@ class UndoInput(serializers.Serializer):
 
 class MoveInput(serializers.Serializer):
     to_table_id = serializers.UUIDField()
+
+
+class ServedInput(serializers.Serializer):
+    """What the waiter's screen listed when they tapped "Served": {line_id: ready units}."""
+    lines = serializers.DictField(child=serializers.IntegerField(min_value=1, max_value=20), allow_empty=False)
+
+    def validate_lines(self, value):
+        try:
+            return {uuid.UUID(line_id): quantity for line_id, quantity in value.items()}
+        except ValueError as exc:
+            raise serializers.ValidationError("Each key must be a line ID.") from exc

@@ -38,21 +38,28 @@ class Kind:
     not_found: str
     columns: str     # kind-specific columns of the staff snapshot
     names: bool      # whether the row keeps the acknowledging waiter's first name for guests
+    visits: tuple    # visit states in which the staff snapshot lists the task
 
 
 KINDS = {
     "request": Kind("service_request", "service_request", "request_id", "CALL_ESCALATE_SECONDS",
                     "Service request", "REQUEST_NOT_FOUND",
-                    "t.kind, t.reasons, t.note, t.requested_at AS created_at", True),
+                    "t.kind, t.reasons, t.note, t.requested_at AS created_at", True,
+                    ("PENDING", "OPEN", "CHECKOUT")),
     "delivery": Kind("delivery_task", "delivery", "task_id", "DELIVERY_ESCALATE_SECONDS",
-                     "Delivery task", "DELIVERY_NOT_FOUND", "t.created_at", False),
+                     "Delivery task", "DELIVERY_NOT_FOUND", "t.created_at", False, ("OPEN", "CHECKOUT")),
 }
 
 
 def first_name(full_name):
-    """What a guest is told about the waiter who answered: the first word of their name, no more."""
+    """What a guest is told about the waiter who answered: the first word of their name, no more.
+    Not a title ("Dr. Asha Rao" is Asha), and never a word without a letter in it: a name made of
+    emoji or invisible characters would read as nobody."""
     words = (full_name or "").split()
-    return words[0][:40] if words else "Your waiter"
+    while len(words) > 1 and words[0].endswith("."):
+        words.pop(0)
+    word = words[0][:40] if words else ""
+    return word if any(char.isalpha() for char in word) else "Your waiter"
 
 
 # --- duty and sections -------------------------------------------------------------------------
@@ -365,8 +372,9 @@ def assign(kind_name, task_id, actor_id, user_id):
 
 def claim(kind_name, task_id, principal, roles):
     """ "On my way" / "Got it": the task now has one named person. Allowed for its assignee; for
-    anyone on duty when it is unassigned, its assignee is off duty, or the assignee has not reacted
-    within the escalation time; and for a manager on duty at any time."""
+    anyone on duty when it is unassigned, its assignee is off duty (even one who had answered: the
+    guest must not keep reading the name of someone who has left), or the assignee has not reacted
+    within the escalation time; and for a manager on duty at any time while nobody has answered."""
     kind = KINDS[kind_name]
     with transaction.atomic():
         task = _locked(kind, task_id)
@@ -375,9 +383,11 @@ def claim(kind_name, task_id, principal, roles):
         if task["status"] == "ACKNOWLEDGED":
             if mine:
                 return _summary(kind, task_id)
-            raise _taken(task)
+            if task["assignee_on_duty"]:
+                raise _taken(task)
         if not on_duty(task["outlet_id"], principal.id):
             raise DomainError("NOT_ON_DUTY", "Go on duty to take tasks.", 409)
+        # An answered task gets here only when its holder is off duty, which makes it free.
         free = (task["assigned_to_id"] is None or mine or not task["assignee_on_duty"]
                 or task["assigned_seconds"] >= settings.SERVICE_TIMINGS[kind.escalate])
         if not free and not roles & MANAGERS:
@@ -470,9 +480,13 @@ def sync_delivery(visit_id, actor_id, cause):
     return []
 
 
-def serve_delivery(task_id, actor_id, roles):
-    """ "Served" on a task: every ready unit of the visit has reached the table. Each line gets its
-    own ledger row and line.progress event, exactly as if it had been tapped by itself."""
+def serve_delivery(task_id, actor_id, roles, served):
+    """ "Served" on a task: what the waiter was shown has reached the table. served is what their
+    screen listed, {line_id: ready units}. Exactly those units move; food that became ready after
+    the waiter left the pass stays ready and becomes a new task, routed like any other. A listed
+    line that no longer has that many ready units (an undo, a cancellation) is a conflict: the
+    screen refetches. Each line gets its own ledger row and line.progress event, exactly as if it
+    had been tapped by itself."""
     kind = KINDS["delivery"]
     with transaction.atomic():
         task = _locked(kind, task_id)
@@ -483,9 +497,11 @@ def serve_delivery(task_id, actor_id, roles):
             raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
         ready = all_rows(
             """SELECT ol.* FROM order_line ol JOIN orders o ON o.id = ol.order_id
-               WHERE o.visit_id = %s AND ol.ready_qty > 0 ORDER BY ol.id FOR UPDATE OF ol""",
-            [task["visit_id"]],
+               WHERE o.visit_id = %s AND ol.id = ANY(%s) ORDER BY ol.id FOR UPDATE OF ol""",
+            [task["visit_id"], list(served)],
         )
+        if len(ready) != len(served) or any(line["ready_qty"] < served[line["id"]] for line in ready):
+            raise DomainError("REVISION_CONFLICT", "The food at the pass has changed. Check the list and try again.", 409)
         if take:
             execute("UPDATE delivery_task SET assigned_to_id = %s, assigned_by_id = NULL, assigned_at = now() WHERE id = %s",
                     [actor_id, task_id])
@@ -493,8 +509,12 @@ def serve_delivery(task_id, actor_id, roles):
             lines.see_order(order_id, actor_id)
         events = []
         for line in ready:
-            lines.apply_move(line, actor_id, "READY", "SERVED", line["ready_qty"])
-            events.append(lines.progress_event(line["id"], "SERVED", line["ready_qty"]))
+            lines.apply_move(line, actor_id, "READY", "SERVED", served[line["id"]])
+            events.append(lines.progress_event(line["id"], "SERVED", served[line["id"]]))
+        # This delivery is done whatever else is at the pass by now: what is left opens a new task.
+        execute("UPDATE delivery_task SET status = 'DONE', closed_at = now(), closed_by_id = %s WHERE id = %s",
+                [actor_id, task_id])
+        events.append(("delivery.done", _payload(kind, task)))
         events += sync_delivery(task["visit_id"], actor_id, "SERVED")
         audit(task["tenant_id"], task["outlet_id"], actor_id, "delivery.served", "delivery_task", task_id,
               after={"lines": len(ready)})
@@ -505,6 +525,7 @@ def serve_delivery(task_id, actor_id, roles):
 # --- what the staff screens read ---------------------------------------------------------------
 
 def _tasks(kind, outlet_id):
+    """Active tasks of visits that are still going on: nobody can act on a task of an ended visit."""
     return all_rows(
         f"""SELECT t.id, t.visit_id, dv.table_id, dt.label AS table_label, t.status, {kind.columns},
                    t.assigned_to_id, u.full_name AS assigned_to_name, t.assigned_by_id, t.assigned_at,
@@ -513,8 +534,9 @@ def _tasks(kind, outlet_id):
             JOIN dining_table dt ON dt.id = dv.table_id
             LEFT JOIN staff_user u ON u.id = t.assigned_to_id
             LEFT JOIN floor_duty fd ON fd.outlet_id = t.outlet_id AND fd.user_id = t.assigned_to_id
-            WHERE t.outlet_id = %s AND t.status IN ('OPEN','ACKNOWLEDGED') ORDER BY created_at, t.id""",
-        [outlet_id],
+            WHERE t.outlet_id = %s AND t.status IN ('OPEN','ACKNOWLEDGED') AND dv.status = ANY(%s)
+            ORDER BY created_at, t.id""",
+        [outlet_id, list(kind.visits)],
     )
 
 

@@ -211,7 +211,7 @@ def test_ready_food_moves_with_the_party_and_is_served_and_undone_at_the_new_tab
     tables = {row["label"]: row for row in staff.tables_snapshot(alpha.outlet_id)["tables"]}
     assert (tables["T1"]["visit_id"], tables["T1"]["ready_units"]) == (None, 0)
     assert (tables["T2"]["visit_id"], tables["T2"]["ready_units"]) == (order["visit_id"], 2)
-    assert post(owner, f"/api/v1/staff/deliveries/{task_id}/served", {}).status_code == 200
+    assert post(owner, f"/api/v1/staff/deliveries/{task_id}/served", {"lines": {line_id: 2}}).status_code == 200
     set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("SELECT status FROM delivery_task WHERE id = %s", [task_id])["status"] == "DONE"
     assert post(owner, f"/api/v1/staff/lines/{line_id}/undo", {"expected_revision": 4}).status_code == 200

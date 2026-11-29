@@ -252,7 +252,7 @@ def test_a_claim_racing_served_on_one_delivery_ends_in_one_consistent_state(comm
     staff.progress_line(line_id, r.owner_id, "READY", 2, 2, "")
     task_id = one("SELECT id FROM delivery_task WHERE outlet_id = %s", [r.outlet_id])["id"]
     claimed, served = race(((r.tenant_id, ravi.id), lambda: dispatch.claim("delivery", task_id, ravi, WAITER)),
-                           ((r.tenant_id, asha.id), lambda: dispatch.serve_delivery(task_id, asha.id, WAITER)),
+                           ((r.tenant_id, asha.id), lambda: dispatch.serve_delivery(task_id, asha.id, WAITER, {line_id: 2})),
                            gate=gate_of(r), lead=lead)
     staff_ctx(r)
     task = one("SELECT status, assigned_to_id FROM delivery_task WHERE id = %s", [task_id])
@@ -501,7 +501,7 @@ def test_an_undo_of_ready_racing_served_on_the_delivery_never_serves_food_that_w
     line_id, _ = ordered_line(r, "READY")
     task_id = active_tasks(r)[0]["id"]
     undone, served = race(((r.tenant_id, r.owner_id), lambda: staff.undo_line(line_id, r.owner_id, OWNER, 3, "")),
-                          ((r.tenant_id, asha.id), lambda: dispatch.serve_delivery(task_id, asha.id, WAITER)),
+                          ((r.tenant_id, asha.id), lambda: dispatch.serve_delivery(task_id, asha.id, WAITER, {line_id: 2})),
                           gate=gate_of(r), lead=lead)
     staff_ctx(r)
     line = line_state(line_id)

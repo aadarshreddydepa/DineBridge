@@ -53,7 +53,7 @@ def test_a_waiter_of_one_outlet_can_do_nothing_on_the_floor_of_a_sibling_outlet(
     delivery = f"/api/v1/staff/deliveries/{one('SELECT id FROM delivery_task WHERE outlet_id = %s', [two.outlet_id])['id']}"
     before = counts(two)
     refused = [post(ravi, f"{delivery}/claim", {}), post(ravi, f"{delivery}/release", {}),
-               post(ravi, f"{delivery}/served", {}), post(ravi, f"{visit}/void", {}),
+               post(ravi, f"{delivery}/served", {"lines": {line_id: 2}}), post(ravi, f"{visit}/void", {}),
                ravi.get(f"/api/v1/staff/outlets/{two.outlet_id}/tasks"),
                ravi.get(f"/api/v1/staff/outlets/{two.outlet_id}/duty")]
     assert [response.status_code for response in refused] == [403] * 6

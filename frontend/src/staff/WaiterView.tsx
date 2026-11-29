@@ -3,11 +3,14 @@ import { api } from '../api'
 import StaffModal from '../StaffModal'
 import { PendingCard, TaskCard, canTake, taskPath, type TaskKind } from './TaskCard'
 import { tableState } from './TableSheet'
-import type { Act, AnyTask, FloorTable, Outlet, ReadyLine, StaffUser, Tasks } from './types'
+import type { Act, AnyTask, DeliveryTask, FloorTable, Outlet, ReadyLine, StaffUser, Tasks } from './types'
 import { firstName } from './time'
 import { useTaskAlert } from './useTaskAlert'
 
 type Entry = { kind: TaskKind; task: AnyTask }
+// "Served" covers what this card listed, not whatever is at the pass when the tap arrives: the server
+// refuses (409) if less than this is ready now and leaves anything plated since for a new task.
+const servedLines = (task: DeliveryTask) => Object.fromEntries(task.lines.map(line => [line.line_id, line.ready_qty]))
 const oldestFirst = (a: Entry, b: Entry) => a.task.created_at.localeCompare(b.task.created_at)
 
 // The waiter's phone: what is mine to do now, what anyone may take, and my tables.
@@ -33,7 +36,7 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
 
   const card = ({ kind, task }: Entry) => tasks && <TaskCard key={task.id} kind={kind} task={task} me={me.id} now={now} timings={tasks.timings} busy={busy}
     onClaim={() => void act(() => api.post(taskPath(kind, task.id, 'claim'), {}))}
-    onDone={() => void act(() => api.post(taskPath(kind, task.id, kind === 'call' ? 'resolve' : 'served'), {}))}
+    onDone={() => void act(() => kind === 'call' ? api.post(taskPath(kind, task.id, 'resolve'), {}) : api.post(taskPath(kind, task.id, 'served'), { lines: servedLines(task as DeliveryTask) }))}
     onRelease={() => void act(() => api.post(taskPath(kind, task.id, 'release'), {}), 'Back in the pool.')}
     onServeLine={(line: ReadyLine) => void act(() => api.patch(`/api/v1/staff/lines/${line.line_id}/progress`, { to_state: 'SERVED', quantity: line.ready_qty, expected_revision: line.revision }))} />
   const pendingCard = (visit: Tasks['pending_visits'][number]) => tasks && <PendingCard key={visit.visit_id} visit={visit} now={now} timings={tasks.timings} busy={busy}

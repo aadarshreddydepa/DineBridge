@@ -119,6 +119,7 @@ def service_requests(request, principal):
     serializer = ServiceRequestInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    limits.SERVICE_REQUEST_TABLE.hit(access["table_id"])
     saved, created = dispatch.request_service(access, data["kind"], data["reasons"], data["note"])
     return Response(saved, status=201 if created else 200)
 

@@ -7,7 +7,7 @@ from api.errors import DomainError
 from api.security import limits
 from api.security.policy import MANAGERS, AccessPolicy, staff_route
 from api.serializers import (AssignInput, DutyInput, MoveInput, OrderInput, OrderProgressInput,
-                             UndoInput, VoidInput)
+                             ServedInput, UndoInput, VoidInput)
 
 FLOOR = frozenset({"OWNER", "MANAGER", "WAITER"})  # the people who stand at tables
 
@@ -98,7 +98,10 @@ delivery_assign, delivery_claim, delivery_release = _assign("delivery"), _claim(
 
 @staff_route(["POST"], entity="delivery", roles=FLOOR)
 def delivery_served(request, principal, target, delivery_id):
-    return Response(dispatch.serve_delivery(delivery_id, principal.id, target.roles))
+    serializer = ServedInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return Response(dispatch.serve_delivery(delivery_id, principal.id, target.roles,
+                                            serializer.validated_data["lines"]))
 
 
 @staff_route(["POST"], entity="order", roles=staff.KITCHEN_MOVES)

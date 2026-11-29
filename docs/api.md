@@ -123,6 +123,7 @@ Requests over a limit receive HTTP 429 with code `RATE_LIMITED` and a `Retry-Aft
 | QR scan (`/q/{token}`) | 120 per minute | Client address |
 | Place order | 10 per minute | Table browser (access cookie) |
 | Service request | 6 per minute | Table browser (access cookie) |
+| Service request | 12 per minute | Table (all its browsers together) |
 | Photo upload | 30 per hour | Staff user |
 | AI description draft | 20 per hour | Staff user |
 | Any guest route | 120 per minute | Table browser (access cookie) |

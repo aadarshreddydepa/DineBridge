@@ -124,7 +124,7 @@ def test_the_database_allows_one_active_call_per_visit_and_kind(alpha):
     set_ctx(alpha.tenant_id)
     copy = """INSERT INTO service_request(tenant_id, outlet_id, visit_id, browser_access_id, kind)
               SELECT tenant_id, outlet_id, visit_id, browser_access_id, kind FROM service_request WHERE id = %s"""
-    with pytest.raises(DatabaseError), transaction.atomic():
+    with pytest.raises(DatabaseError, match="service_request_active_visit_uq"), transaction.atomic():
         execute(copy, [made["id"]])
     set_ctx(alpha.tenant_id, alpha.owner_id)
     staff.resolve_request(made["id"], alpha.owner_id)
@@ -418,6 +418,80 @@ def test_the_name_a_guest_is_told_is_one_word_capped_with_a_fallback(alpha):
     assert "nameless" not in told.content.decode()
 
 
+@pytest.mark.parametrize("full_name, told", [
+    ("Dr. Asha Rao", "Asha"), ("Mr. Mrs. Ravi", "Ravi"), ("Dr.", "Dr."), ("J. Ravi Kumar", "Ravi"),
+    ("\u200b\u200d \u2060", "Your waiter"), ("\u200b", "Your waiter"), ("\U0001F600 Asha", "Your waiter"),
+    ("\U0001F600", "Your waiter"), ("... Ravi", "Ravi"), ("...", "Your waiter"), ("42", "Your waiter"),
+    ("Dr. \U0001F600", "Your waiter"), ("\u0906\u0936\u093e \u0930\u093e\u0935", "\u0906\u0936\u093e"),
+    ("O'Brien Tester", "O'Brien"), ("Zo\u00eb Tester", "Zo\u00eb"),
+])
+def test_the_name_a_guest_is_told_has_a_letter_in_it_and_is_not_a_title(full_name, told):
+    assert dispatch.first_name(full_name) == told
+
+
+def test_an_answered_call_whose_waiter_is_gone_can_be_claimed_and_the_guest_is_told_the_new_name(alpha):
+    ravi_id, ravi = waiter_with_table(alpha)
+    asha_id, asha = member(alpha, "WAITER", "asha")
+    _, off = member(alpha, "WAITER", "kiran")
+    go_on_duty(asha, alpha)
+    guest = seated_guest(alpha)
+    made = call(guest).json()
+    assert action(ravi, made["id"], "claim").status_code == 200
+    assert guest.get("/api/v1/table").json()["requests"][0]["acknowledged_name"] == "Ravi"
+    assert action(asha, made["id"], "claim").json()["code"] == "TASK_TAKEN"  # Ravi is on the floor
+
+    assert put(ravi, f"/api/v1/staff/outlets/{alpha.outlet_id}/duty", {"on_duty": False}).status_code == 200
+    assert row(alpha, made["id"])["assigned_to_id"] == ravi_id               # still his, until someone takes it
+    assert action(off, made["id"], "claim").json()["code"] == "NOT_ON_DUTY"  # only someone who is on the floor
+    taken = action(asha, made["id"], "claim")
+    assert taken.status_code == 200 and taken.json()["status"] == "ACKNOWLEDGED", taken.content
+    now = row(alpha, made["id"])
+    assert (now["status"], now["assigned_to_id"], now["assigned_by_id"], now["acknowledged_name"]) == (
+        "ACKNOWLEDGED", asha_id, None, "Asha")
+    assert guest.get("/api/v1/table").json()["requests"][0]["acknowledged_name"] == "Asha"
+    assert event_types(alpha)[-1] == "service_request.acknowledged"  # on the guests' allow-list: the pill refetches
+
+
+def test_an_answered_call_whose_waiters_duty_ran_out_can_be_claimed(alpha):
+    ravi_id, ravi = waiter_with_table(alpha)
+    asha_id, asha = member(alpha, "WAITER", "asha")
+    go_on_duty(asha, alpha)
+    made = call(seated_guest(alpha)).json()
+    assert action(ravi, made["id"], "claim").status_code == 200
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    execute("UPDATE floor_duty SET on_duty_until = now() - interval '1 minute' WHERE user_id = %s", [ravi_id])
+    assert action(asha, made["id"], "claim").status_code == 200
+    assert row(alpha, made["id"])["assigned_to_id"] == asha_id
+
+
+def test_a_manager_cannot_take_a_call_someone_on_duty_has_answered_but_can_reassign_it(alpha):
+    ravi_id, ravi = waiter_with_table(alpha)
+    owner = staff_client(alpha.owner_email)
+    go_on_duty(owner, alpha)
+    made = call(seated_guest(alpha)).json()
+    assert action(ravi, made["id"], "claim").status_code == 200
+    refused = action(owner, made["id"], "claim")
+    assert refused.status_code == 409 and refused.json()["code"] == "TASK_TAKEN"
+    assert refused.json()["details"] == {"holder_name": "Ravi"}
+    assert row(alpha, made["id"])["assigned_to_id"] == ravi_id
+    assert action(owner, made["id"], "assign", {"user_id": str(alpha.owner_id)}).status_code == 200
+    assert action(owner, made["id"], "claim").status_code == 200
+    assert row(alpha, made["id"])["acknowledged_name"] == "alpha"
+
+
+def test_a_waiter_cannot_resolve_a_call_given_to_a_colleague_who_has_not_answered_yet(alpha):
+    """Spec section 1: a waiter resolves their own call or an unassigned one."""
+    ravi_id, _ = waiter_with_table(alpha)
+    asha_id, asha = member(alpha, "WAITER", "asha")
+    go_on_duty(asha, alpha)
+    made = call(seated_guest(alpha)).json()
+    refused = action(asha, made["id"], "resolve")
+    assert refused.status_code == 409 and refused.json()["code"] == "TASK_TAKEN"
+    assert refused.json()["details"] == {"holder_name": "Ravi"}
+    unchanged = row(alpha, made["id"])
+    assert (unchanged["status"], unchanged["assigned_to_id"]) == ("OPEN", ravi_id)
+
+
 def test_the_stream_tells_only_the_calling_table_and_only_id_and_type(alpha, quick_streams):
     ravi_id, ravi = waiter_with_table(alpha)
     _, second_qr = make_table(alpha, "T2")
@@ -445,6 +519,20 @@ def test_the_stream_tells_only_the_calling_table_and_only_id_and_type(alpha, qui
     for body in (mine, theirs):
         for leaked in (made["id"], str(ravi_id), "Ravi", "payload", "request_id", "assigned"):
             assert leaked not in body, leaked
+
+
+def test_calls_are_limited_to_twelve_a_minute_per_table(alpha, frozen_limit_clock):
+    """One address can mint a phone per scan, so the per-phone limit alone bounds nothing."""
+    _, second_qr = make_table(alpha, "T2")
+    statuses = []
+    for _ in range(13):
+        statuses.append(call(seated_guest(alpha)).status_code)  # a new phone every time
+    assert statuses == [201] + [200] * 11 + [429]
+    refused = call(seated_guest(alpha))
+    assert refused.json()["code"] == "RATE_LIMITED" and refused.json()["details"]["retry_after"] > 0
+    neighbour = Client()
+    scan(neighbour, alpha, second_qr)
+    assert call(neighbour).status_code == 201  # counted per table: the next table is not affected
 
 
 def test_calls_are_limited_to_six_a_minute_per_phone(alpha, frozen_limit_clock):

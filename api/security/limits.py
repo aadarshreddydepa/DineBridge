@@ -73,6 +73,9 @@ PASSWORD_CHANGE = Limit("password_change", 10, 900, fail_closed=True)  # keyed o
 QR_SCAN = Limit("qr_scan", 120, 60)
 ORDER = Limit("order", 10, 60)
 SERVICE_REQUEST = Limit("service_request", 6, 60)
+# Keyed on the table: one device can mint an access per scan, so the per-phone limit alone does not
+# bound the calls it can send. Twelve a minute is more than a full table taps in earnest.
+SERVICE_REQUEST_TABLE = Limit("service_request_table", 12, 60)
 STAFF_ORDER = Limit("staff_order", 30, 60)  # orders a staff member enters for guests; keyed on the staff user
 UPLOAD = Limit("upload", 30, 3600)
 AI_DRAFT = Limit("ai_draft", 20, 3600)
