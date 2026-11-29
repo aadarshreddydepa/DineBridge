@@ -204,6 +204,24 @@ def test_a_database_failure_ends_the_stream_and_releases_everything():
     assert closed == [1] and subscription.closed
 
 
+def test_a_viewer_who_lost_access_ends_the_stream_without_the_slow_reconnect():
+    """Not a database failure: the browser should come back at once and be refused."""
+    subscription, closed, calls = FakeSubscription(), [], []
+
+    async def fetch(cursor):
+        calls.append(cursor)
+        if len(calls) == 3:
+            raise streams.AccessEnded()
+        return [event(1)] if cursor < 1 else []
+
+    frames = frames_of(streams.event_stream(
+        "outlet:x", 0, fetch, streams.staff_frame, subscribe=subscriber(subscription),
+        on_close=lambda: closed.append(1), lifetime=30, heartbeat=30, catchup=0.02, fallback=30))
+    assert frames[:2] == OPENING and [data(frame)["id"] for frame in frames[2:]] == [1]
+    assert not any(frame.startswith("retry: 15000") for frame in frames)
+    assert closed == [1] and subscription.closed
+
+
 def test_on_close_runs_off_the_event_loop():
     """It talks to the cache: a dead Redis must block a worker thread, never the loop."""
     loop_threads, close_threads = [], []
@@ -275,6 +293,25 @@ def test_fetch_events_reads_under_its_own_context_and_clears_it(alpha, beta):
     set_ctx(alpha.tenant_id)
     assert streams.replay_start(alpha.outlet_id, 0) == events[0]["id"]  # no cursor: the newest event
     assert streams.replay_start(beta.outlet_id, 0) == 0
+
+
+def test_fetch_events_asks_whether_the_viewer_is_still_allowed_and_leaves_no_context_behind(alpha):
+    scan_and_order(Client(), alpha)
+    seen, answer = [], [True]
+
+    def still_allowed():
+        # Under the stream's own context, on the connection the read uses.
+        seen.append(one("SELECT app_tenant() AS tenant, app_staff() AS staff"))
+        return answer[0]
+
+    scope = streams.Scope(tenant_id=alpha.tenant_id, outlet_id=alpha.outlet_id, staff_id=alpha.owner_id,
+                          still_allowed=still_allowed)
+    assert [item["type"] for item in streams.fetch_events(scope, 0)] == ["order.placed"]
+    answer[0] = False
+    with pytest.raises(streams.AccessEnded):
+        streams.fetch_events(scope, 0)
+    assert seen == [{"tenant": alpha.tenant_id, "staff": alpha.owner_id}] * 2
+    assert one("SELECT app_tenant() AS tenant, app_staff() AS staff") == {"tenant": None, "staff": None}
 
 
 def test_fetch_events_for_a_guest_leaves_out_other_visits(alpha):

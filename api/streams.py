@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import random
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from uuid import UUID
@@ -44,12 +45,21 @@ GUEST_MENU_PREFIXES = ("brand.", "catalogue.", "offering.", "outlet.", "outlet_m
 @dataclass(frozen=True)
 class Scope:
     """Whose stream this is. staff_id for a staff stream; guest=True (and the visit the access is
-    bound to, if any) for a guest stream."""
+    bound to, if any) for a guest stream.
+
+    still_allowed(): whether the viewer may still watch. Authorization is otherwise checked only
+    when a stream opens, and a stream lasts 5 minutes. fetch_events calls it on every read, under
+    the stream's context and on the read's own connection; it must leave that context as it is."""
     tenant_id: UUID
     outlet_id: UUID
     staff_id: UUID | None = None
     guest: bool = False
     visit_id: UUID | None = None
+    still_allowed: Callable[[], bool] | None = None
+
+
+class AccessEnded(Exception):
+    """The viewer of an open stream may no longer watch it: signed out, deactivated, access revoked."""
 
 
 def replay_start(outlet_id, after):
@@ -75,11 +85,15 @@ def fetch_events(scope, cursor):
     A stream outlives its request, so this sets and clears its own context. It also closes the
     connection: each stream runs in its own thread, and a connection kept open between reads
     would pin one PostgreSQL connection per open stream.
+
+    Raises AccessEnded, having read nothing, when scope.still_allowed says the viewer lost access.
     """
     guest_filter = "AND (visit_id IS NULL OR visit_id = %s)" if scope.guest else ""
     params = [scope.outlet_id, cursor, *([scope.visit_id] if scope.guest else []), REPLAY_LIMIT]
     try:
         TenantContext.set(tenant_id=scope.tenant_id, staff_id=scope.staff_id)
+        if scope.still_allowed is not None and not scope.still_allowed():
+            raise AccessEnded()
         rows = all_rows(
             f"""SELECT id, event_type, visit_id, payload FROM domain_event
                 WHERE outlet_id = %s AND id > %s AND created_at > now() - interval '7 days' {guest_filter}
@@ -167,7 +181,8 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
                        lifetime=None, heartbeat=None, catchup=None, fallback=None, on_close=None):
     """Async generator of SSE frames for one client.
 
-    fetch(cursor): awaitable, one page of events after cursor from the database.
+    fetch(cursor): awaitable, one page of events after cursor from the database. It raises
+        AccessEnded when the viewer may no longer watch, which ends the stream.
     render(event): the frame text, or None when this client must not see the event.
     subscribe(channel_name): awaitable returning an object with get(timeout) and close().
     on_close(): called once, on a worker thread, when the stream ends for any reason.
@@ -210,6 +225,11 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
                 while True:
                     try:
                         page = await fetch(cursor)
+                    except AccessEnded:
+                        # No slower retry: the browser reconnects at once and is refused (401 or
+                        # 403), which is how the screen learns that it is signed out.
+                        logger.info("stream: the viewer's access has ended; closing")
+                        return
                     except Exception:
                         logger.exception("stream: database read failed; ending so the client reconnects")
                         # Slowly: the default 2 s from every open stream would pile onto the database.

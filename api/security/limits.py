@@ -121,4 +121,7 @@ STAFF_STREAMS = StreamCap("staff_streams", 4)  # keyed on the staff session
 GUEST_STREAMS = StreamCap("guest_streams", 3)  # keyed on the guest access
 # Keyed on the client address: one device can mint an access per scan, and every open stream
 # reads the database, so the per-access cap alone does not bound what one device can open.
-GUEST_ADDRESS_STREAMS = StreamCap("guest_address_streams", 20)
+# 150, not a handful: every guest on the restaurant's Wi-Fi shares one public address, and a full
+# dining room must not be pushed back to polling. One abusive device is still held to 150 streams,
+# which at one database read per stream every 15 seconds or so is about ten short connections a second.
+GUEST_ADDRESS_STREAMS = StreamCap("guest_address_streams", 150)

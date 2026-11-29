@@ -71,6 +71,23 @@ def authenticate_staff(request):
     return principal
 
 
+def staff_still_allowed(raw_session, principal, tenant_id, outlet_id, roles=ALL_STAFF):
+    """Whether what authenticate_staff and AccessPolicy.authorize accepted still holds: the session
+    (not revoked, not expired, user active) and an active membership with a permitted role. For a
+    response that outlives its request. The caller has set app.staff_id to principal.id, which
+    makes the member's own memberships readable; no context is changed here."""
+    current = SessionStore.resolve(raw_session)
+    return (current is not None and current.session_id == principal.session_id and current.id == principal.id
+            and bool(AccessPolicy.roles(principal.id, tenant_id, outlet_id) & frozenset(roles)))
+
+
+def guest_still_allowed(access_id):
+    """Whether a browser access authenticate_guest accepted is still neither revoked nor expired.
+    The caller has set the tenant context."""
+    return one("SELECT 1 AS valid FROM browser_access WHERE id = %s AND revoked_at IS NULL AND expires_at > now()",
+               [access_id]) is not None
+
+
 def authenticate_guest(request, *, allow_revoked=False):
     raw = request.COOKIES.get(ACCESS_COOKIE)
     if not raw:

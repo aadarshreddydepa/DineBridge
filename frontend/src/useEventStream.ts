@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 // Events are signals: on any of them the screen refetches its snapshot. `stream.open` is sent by
 // this hook on every (re)connect, so whatever was missed while disconnected is picked up too.
+// `stream.refused` is sent when the server refuses a stream that had been working: the refetch it
+// causes is how a screen signed out elsewhere finds out now, not at its next poll.
 export type StreamEvent = { id: number; type: string; visit_id?: string | null; payload?: Record<string, unknown> }
 export type StreamStatus = 'connecting' | 'live' | 'down'
 
@@ -31,6 +33,7 @@ export function useEventStream(
     let errors = 0 // consecutive stream errors since the last delivered frame, across reconnects
     let lastId = 0
     let lastActivity = 0
+    let wasLive = false
     let stopped = false
 
     const close = () => { window.clearTimeout(timer); window.clearInterval(watchdog); source?.close(); source = null }
@@ -48,7 +51,7 @@ export function useEventStream(
       // Only something actually delivered proves the connection works (the server sends an `hb`
       // at once): a stream that opens and then stays silent, as behind a buffering proxy, is never
       // called live and keeps backing off.
-      const delivered = () => { lastActivity = Date.now(); failures = 0; errors = 0; setStatus('live') }
+      const delivered = () => { lastActivity = Date.now(); failures = 0; errors = 0; wasLive = true; setStatus('live') }
       watchdog = window.setInterval(() => { if (Date.now() - lastActivity > SILENCE_MS) retryLater() }, 5000)
       stream.onopen = () => { lastActivity = Date.now(); handler.current({ id: lastId, type: 'stream.open' }) }
       // A named event: it reaches this listener only, never onmessage below.
@@ -70,7 +73,11 @@ export function useEventStream(
         // CLOSED: the server refused (signed out, too many tabs, unavailable). Or nothing has been
         // delivered between two errors: the network or a proxy is failing, and the browser would
         // retry every 3 seconds for ever. Retry ourselves, a little later each time.
+        const refused = stream.readyState === EventSource.CLOSED && wasLive
+        wasLive = false
         retryLater()
+        // The server ends a stream whose viewer lost access; the reconnect is then refused.
+        if (refused) handler.current({ id: lastId, type: 'stream.refused' })
       }
     }
     const onVisibility = () => {

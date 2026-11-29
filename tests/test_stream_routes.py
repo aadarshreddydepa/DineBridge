@@ -1,4 +1,5 @@
 """The two stream routes: who may open one, how many, and exactly what comes out."""
+import asyncio
 import hashlib
 import json
 import uuid
@@ -13,7 +14,9 @@ from django.test import Client
 
 from api import outbox, services, staff, streams
 from api.db import all_rows, execute
-from tests.factory import login, make_restaurant, post, scan_and_order, set_ctx
+from api.security import limits
+from api.security.sessions import SessionStore
+from tests.factory import login, make_restaurant, make_staff, post, scan_and_order, set_ctx
 
 GUEST = "/api/v1/events/stream"
 BILL = {"external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "cash"}
@@ -135,14 +138,25 @@ def test_other_routes_negotiate_as_before(client, alpha):
                       HTTP_ACCEPT="text/event-stream").status_code == 406
 
 
-def test_one_address_holds_at_most_twenty_guest_streams_across_accesses(alpha):
+def test_the_guest_address_cap_leaves_room_for_a_full_dining_room():
+    """Every guest on the restaurant's Wi-Fi shares one public address."""
+    assert limits.GUEST_ADDRESS_STREAMS.limit == 150
+
+
+@pytest.fixture
+def small_address_cap(monkeypatch):
+    """The real cap is 150: the same cap with 5 slots, so a test need not open 150 streams."""
+    monkeypatch.setattr(limits, "GUEST_ADDRESS_STREAMS", limits.StreamCap(limits.GUEST_ADDRESS_STREAMS.scope, 5))
+
+
+def test_one_address_holds_a_capped_number_of_guest_streams_across_accesses(alpha, small_address_cap):
     """One device can mint an access per scan: the per-access cap alone bounds nothing."""
     opened = []
-    for _ in range(7):  # 7 accesses x 3 streams: the 21st stream is the last one
+    for _ in range(2):  # 2 accesses x 3 streams: the 6th stream is the last one
         guest = Client()
         assert guest.get(f"/q/{alpha.qr_raw}").status_code == 302
         opened += [sse(guest, GUEST) for _ in range(3)]
-    assert [response.status_code for response in opened] == [200] * 20 + [429]
+    assert [response.status_code for response in opened] == [200] * 5 + [429]
     assert is_json_error(opened[-1], 429, "TOO_MANY_STREAMS")
     # The refused request gave back its per-access slot: only the address is full.
     elsewhere = sse(guest, GUEST, REMOTE_ADDR="198.51.100.7")
@@ -155,13 +169,132 @@ def test_one_address_holds_at_most_twenty_guest_streams_across_accesses(alpha):
         close(response)
 
 
-def test_a_finished_guest_stream_gives_both_its_slots_back(alpha, quick_streams):
+def test_a_finished_guest_stream_gives_both_its_slots_back(alpha, quick_streams, small_address_cap):
     guest = Client()
     assert guest.get(f"/q/{alpha.qr_raw}").status_code == 302
-    for _ in range(22):  # more than the cap per access (3) and per address (20), one after another
+    for _ in range(7):  # more than the cap per access (3) and per address (5 here), one after another
         response = sse(guest, GUEST)
         assert response.status_code == 200
         assert read_stream(response) == OPENING
+
+
+@pytest.fixture
+def lasting_streams(monkeypatch):
+    """Streams that read the database every 50 ms and would stay open for 30 s: one that ends
+    sooner was ended by the server for a reason."""
+    monkeypatch.setattr(streams, "LIFETIME_SECONDS", 30)
+    monkeypatch.setattr(streams, "CATCHUP_SECONDS", 0.05)
+    monkeypatch.setattr(streams, "FALLBACK_POLL_SECONDS", 0.05)
+
+
+def read_stream_that_ends(response, within=2):
+    """The whole body of a stream the server is expected to end by itself, well before its lifetime."""
+    async def consume():
+        return [chunk async for chunk in response.streaming_content]
+
+    async def bounded():
+        return await asyncio.wait_for(consume(), within)
+    return b"".join(async_to_sync(bounded)()).decode()
+
+
+def after_reads(monkeypatch, count, action=lambda: None):
+    """Run action once, right after a stream's count-th database read. Returns the list of reads."""
+    reads, real = [], streams.fetch_events
+
+    def fetch_events(scope, cursor):
+        reads.append(cursor)
+        try:
+            return real(scope, cursor)
+        finally:
+            if len(reads) == count:
+                action()
+                set_ctx()  # the action may have needed a context: leave none behind
+    monkeypatch.setattr(streams, "fetch_events", fetch_events)
+    return reads
+
+
+def test_a_staff_stream_ends_at_the_next_database_read_after_the_sessions_are_revoked(
+        client, alpha, lasting_streams, monkeypatch):
+    """Sign out of all devices, a password change, a deactivation: an open stream must not go on
+    delivering the outlet's orders until its five minutes are up."""
+    login(client, alpha.owner_email)
+    reads = after_reads(monkeypatch, 2, lambda: SessionStore.revoke_all(alpha.owner_id))
+    response = sse(client, staff_stream(alpha.outlet_id))
+    assert response.status_code == 200
+    body = read_stream_that_ends(response)
+    # Nothing after the opening: in particular no `retry: 15000`, which would keep the browser
+    # from finding out for 15 more seconds. It reconnects at once and is refused.
+    assert body == OPENING and "retry: 15000" not in body
+    assert len(reads) == 3  # two reads while signed in; the third found the session gone
+    assert is_json_error(sse(client, staff_stream(alpha.outlet_id)), 401, "AUTH_REQUIRED")
+
+
+def test_a_staff_stream_ends_at_the_next_database_read_after_the_membership_is_deactivated(
+        client, alpha, lasting_streams, monkeypatch):
+    _, membership_id = make_staff(alpha, "KITCHEN", "cook@alpha.invalid")
+    login(client, "cook@alpha.invalid")
+
+    def deactivate():  # the row only: the session stays valid, so this is the membership check
+        set_ctx(alpha.tenant_id, alpha.owner_id)
+        execute("UPDATE staff_membership SET active = false WHERE id = %s", [membership_id])
+
+    reads = after_reads(monkeypatch, 2, deactivate)
+    response = sse(client, staff_stream(alpha.outlet_id))
+    assert response.status_code == 200
+    body = read_stream_that_ends(response)
+    assert body == OPENING and "retry: 15000" not in body
+    assert len(reads) == 3
+    assert client.get("/api/v1/staff/me").status_code == 200  # still signed in
+    assert is_json_error(sse(client, staff_stream(alpha.outlet_id)), 403, "FORBIDDEN")
+
+
+def test_a_guest_stream_ends_at_the_next_database_read_after_the_access_is_revoked(
+        alpha, lasting_streams, monkeypatch):
+    guest = Client()
+    scan_and_order(guest, alpha)
+
+    def revoke():
+        set_ctx(alpha.tenant_id)
+        execute("UPDATE browser_access SET revoked_at = now() WHERE outlet_id = %s", [alpha.outlet_id])
+
+    reads = after_reads(monkeypatch, 2, revoke)
+    response = sse(guest, GUEST)
+    assert response.status_code == 200
+    body = read_stream_that_ends(response)
+    assert body == OPENING and "retry: 15000" not in body
+    assert len(reads) == 3
+    assert is_json_error(sse(guest, GUEST), 401, "ACCESS_EXPIRED")
+
+
+def test_a_guest_stream_ends_once_the_access_has_expired(alpha, lasting_streams, monkeypatch):
+    guest = Client()
+    scan_and_order(guest, alpha)
+
+    def expire():
+        set_ctx(alpha.tenant_id)
+        execute("""UPDATE browser_access SET created_at = now() - interval '12 hours',
+                                              expires_at = now() - interval '1 second'
+                   WHERE outlet_id = %s""", [alpha.outlet_id])
+
+    reads = after_reads(monkeypatch, 1, expire)
+    assert read_stream_that_ends(sse(guest, GUEST)) == OPENING
+    assert len(reads) == 2
+
+
+def test_a_viewer_who_keeps_access_keeps_the_stream_through_every_database_read(client, alpha, monkeypatch):
+    for name, seconds in (("LIFETIME_SECONDS", 0.3), ("CATCHUP_SECONDS", 0.05), ("FALLBACK_POLL_SECONDS", 0.05)):
+        monkeypatch.setattr(streams, name, seconds)
+    guest = Client()
+    scan_and_order(guest, alpha)
+    login(client, alpha.owner_email)
+    # Something happens after the second read: a stream that delivers it was still open then.
+    reads = after_reads(monkeypatch, 2, lambda: _menu_events(alpha, 1))
+    for viewer, path, delivered in ((client, staff_stream(alpha.outlet_id), "catalogue.item_created"),
+                                    (guest, GUEST, "menu.changed")):
+        del reads[:]
+        body = read_stream(sse(viewer, path))
+        assert len(reads) >= 3 and "retry: 15000" not in body
+        assert [event["type"] for event in events_in(body)] == [delivered]
 
 
 def test_staff_stream_replays_after_the_cursor_and_is_live_only_without_one(client, alpha, quick_streams):

@@ -19,7 +19,8 @@ from api.errors import DomainError
 from api.security import limits
 from api.security.context import TenantContext
 from api.security.policy import (ACCESS_COOKIE, ACCESS_MAX_AGE, MANAGERS, AccessPolicy,
-                                 guest_route, public_route, staff_route)
+                                 guest_route, guest_still_allowed, public_route, staff_route,
+                                 staff_still_allowed)
 from api.security.sessions import SessionStore, cookie_options
 from api.serializers import (BillingInput, OrderInput, ProgressInput,
                              ServiceRequestInput, StaffLoginInput)
@@ -358,7 +359,8 @@ def _cursor_expired(outlet_id, after):
 
 
 def _open_stream(scope, after, render, caps):
-    """Shared by both stream routes. The decorator has already authorized and set the context.
+    """Shared by both stream routes. The decorator has already authorized and set the context;
+    scope.still_allowed repeats that check on each of the stream's database reads.
     caps: (StreamCap, key) pairs; a slot is taken from each and all are given back on close."""
     # No cursor, or one too far back (streams.REPLAY_WINDOW): the client loads a snapshot when the
     # stream opens and needs only what happens next.
@@ -384,7 +386,10 @@ def _open_stream(scope, after, render, caps):
 def staff_event_stream(request, principal, target, outlet_id):
     # No 409 resync_required here (staff_events keeps it): an expired cursor is outside the replay
     # window or has nothing left to replay, and the client resyncs on every stream open anyway.
-    scope = streams.Scope(tenant_id=target.tenant_id, outlet_id=outlet_id, staff_id=principal.id)
+    still_allowed = partial(staff_still_allowed, request.COOKIES.get(SessionStore.COOKIE), principal,
+                            target.tenant_id, outlet_id)
+    scope = streams.Scope(tenant_id=target.tenant_id, outlet_id=outlet_id, staff_id=principal.id,
+                          still_allowed=still_allowed)
     return _open_stream(scope, _event_cursor(request), streams.staff_frame,
                         [(limits.STAFF_STREAMS, principal.session_id)])
 
@@ -394,7 +399,8 @@ def guest_event_stream(request, principal):
     """Only this guest's visit and menu changes, as event type and id; see streams.guest_frame."""
     access = principal.access
     scope = streams.Scope(tenant_id=access["tenant_id"], outlet_id=access["outlet_id"],
-                          guest=True, visit_id=access["visit_id"])
+                          guest=True, visit_id=access["visit_id"],
+                          still_allowed=partial(guest_still_allowed, access["id"]))
     return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=access["visit_id"]),
                         [(limits.GUEST_STREAMS, principal.id),
                          (limits.GUEST_ADDRESS_STREAMS, limits.client_ip(request))])
