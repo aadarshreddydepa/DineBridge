@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { allow, call, closeAll, expectNoProblems, expectTapTarget, goOnDuty, guestPage, orderByApi, seedTenant, setGate, staffPage, tableOf, expectFullText, expectNoSidewaysScroll, expectTapTargets, leave, type Tenant } from '../support/world'
+import { allow, call, closeAll, expectNoProblems, expectTapTarget, goOnDuty, guestPage, orderByApi, seedTenant, setGate, staffPage, tableOf, expectFullText, expectNoSidewaysScroll, expectTapTargets, leave, orderOnScreen, type Tenant } from '../support/world'
 
 let tenant: Tenant
 let owner: Page
@@ -87,8 +87,10 @@ async function offering(guest: Page, dish: string) {
 
 test('under "confirm the first order" the guest waits, is told when the table is accepted, and when it is rejected', async ({ browser }) => {
   await setGate(owner, tenant, 'ACCEPT_FIRST_ORDER')
+  // Both guests order on their own screens. An order made behind the page's back (through the API)
+  // would reach a phone that knows of no visit only with its next 15 second poll.
   const accepted = await guestPage(browser, tenant, 'T3')
-  await orderByApi(accepted, tenant)
+  await orderOnScreen(accepted, 'Paneer Tikka')
   await ourTable(accepted)
   await expect(accepted.getByTestId('pending-banner')).toContainText('Waiting for the team to confirm your table')
   await expect(accepted.getByTestId('order-card').locator('.order-status')).toHaveText('Waiting')
@@ -97,7 +99,7 @@ test('under "confirm the first order" the guest waits, is told when the table is
   await expect(accepted.getByTestId('order-card').locator('.order-status')).toHaveText('Received')
 
   const rejected = await guestPage(browser, tenant, 'T4')
-  await orderByApi(rejected, tenant)
+  await orderOnScreen(rejected, 'Paneer Tikka')
   await ourTable(rejected)
   await expect(rejected.getByTestId('pending-banner')).toBeVisible()   // this phone knows it is waiting to be confirmed
   allow(/^401 GET \/api\/v1\/(table|events\/stream)$/)              // the rejection ends its access: that is how it finds out
@@ -146,7 +148,8 @@ test('under "team opens the table" the basket waits on the phone and the button 
 
 test('a moved party is told its new table and keeps ordering without scanning again', async ({ browser }) => {
   const guest = await guestPage(browser, tenant, 'T6')
-  await orderByApi(guest, tenant)
+  await orderOnScreen(guest, 'Paneer Tikka')   // on its own screen: the phone knows its visit, so the move is pushed to it
+  await expect(guest.getByTestId('order-card')).toHaveCount(1)
   await expect(guest.locator('.table-pill')).toContainText('T6')
   // A table in use is refused. The team seats T1 here (200 if an earlier test already did), so this
   // test does not lean on what another one left behind.
