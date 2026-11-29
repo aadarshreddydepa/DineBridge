@@ -123,3 +123,296 @@ def test_the_business_date_follows_the_outlets_clock_and_its_day_start(alpha):
     assert day() == "2026-04-01"
     execute("UPDATE outlet_billing_settings SET day_start = '04:00' WHERE outlet_id = %s", [alpha.outlet_id])
     assert day() == "2026-03-31"   # still last night's service
+
+
+# --- bills, payments, tips (migration 023) -----------------------------------------------------
+
+LEDGERS = ("bill_line", "bill_tax_group", "bill_adjustment", "credit_note", "payment", "tip", "tip_share")
+COLUMN_GRANTS = {"visit_adjustment": {"removed_at", "removed_by_id"},
+                 "invoice_series": {"next_serial"},
+                 "bill": {"status", "paid_at", "voided_at", "voided_by_id", "void_reason"},
+                 "bill_share_link": {"revoked_at"}}
+STAFF_ONLY = ("invoice_series", "tip", "tip_share", "bill_share_link")
+VOID = "UPDATE bill SET status = 'VOID', voided_at = now(), voided_by_id = %s, void_reason = 'Wrong table' WHERE id = %s"
+
+
+def billed(r, **kwargs):
+    """A served visit in checkout and its raw bill. Returns (visit_id, bill_id)."""
+    order = billing.served_visit(r)
+    return order["visit_id"], billing.raw_bill(r, order["visit_id"], **kwargs)
+
+
+def test_the_api_role_may_insert_into_the_billing_ledgers_and_nothing_more():
+    for table in LEDGERS:
+        assert billing.privileges(table) == INSERT_ONLY, table
+        assert billing.updatable_columns(table) == set(), table
+    for table, columns in COLUMN_GRANTS.items():
+        assert billing.privileges(table) == INSERT_ONLY, table   # no table-wide UPDATE
+        assert billing.updatable_columns(table) == columns, table
+
+
+def test_every_billing_table_has_its_guard_triggers_enabled():
+    """The triggers fire for every role, the owner included. Each must exist and be enabled."""
+    found = {(row["relname"], row["tgname"]) for row in all_rows(
+        """SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+           WHERE NOT t.tgisinternal AND t.tgenabled = 'O'""")}
+    expected = {(table, f"{table}_append_only") for table in LEDGERS} | {
+        ("bill", "bill_insert"), ("bill", "bill_number"), ("bill", "bill_state"),
+        ("bill_line", "bill_line_insert"), ("bill_tax_group", "bill_tax_group_insert"),
+        ("bill_adjustment", "bill_adjustment_insert"), ("credit_note", "credit_note_insert"),
+        ("credit_note", "credit_note_number"), ("payment", "payment_insert"), ("tip", "tip_insert"),
+        ("invoice_series", "invoice_series_step"), ("visit_adjustment", "visit_adjustment_change"),
+        ("bill_share_link", "bill_share_link_change")}
+    assert expected - found == set()
+
+
+def test_a_bill_can_be_read_with_the_tenant_alone_but_written_only_by_staff(alpha):
+    visit_id, bill_id = billed(alpha)
+    billing.raw_payment(alpha, bill_id, 10000)
+    set_ctx(alpha.tenant_id)   # a guest's request: the tenant, no staff member
+    for table in ("bill", "bill_line", "bill_tax_group", "payment"):
+        assert one(f"SELECT count(*) AS n FROM {table}")["n"] == 1, table
+    for table in STAFF_ONLY:
+        assert one(f"SELECT count(*) AS n FROM {table}")["n"] == 0, table
+    assert execute(VOID, [alpha.owner_id, bill_id]) == 0                  # the update policy hides the row
+    with pytest.raises(DatabaseError), transaction.atomic():
+        billing.insert("payment", {"tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id, "bill_id": bill_id,
+                                   "method": "CASH", "amount_paise": 100, "received_by_id": alpha.owner_id,
+                                   "business_date": "2026-12-02", "idempotency_key": "guest-payment",
+                                   "tender_no": 1})
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT count(*) AS n FROM invoice_series")["n"] == 1
+
+
+def test_numbers_are_formatted_and_fit_sixteen_characters():
+    def number(*args):
+        return one("SELECT format_document_number(%s, %s, %s) AS n", list(args))["n"]
+
+    assert number("INV", 2026, 1) == "INV/2627/000001"
+    assert number("ABCD", 2099, 999999) == "ABCD/9900/999999" and len(number("ABCD", 2099, 999999)) == 16
+    assert number("A", 2009, 42) == "A/0910/000042"
+
+
+def test_a_series_moves_by_one_and_a_document_takes_only_the_number_just_allocated(alpha):
+    visit_id, bill_id = billed(alpha)
+    series = one("SELECT id, next_serial FROM invoice_series")
+    assert series["next_serial"] == 2
+    assert one("SELECT invoice_number, serial_no FROM bill WHERE id = %s", [bill_id]) == {
+        "invoice_number": "INV/2627/000001", "serial_no": 1}
+    for assignment in ("next_serial = next_serial + 2", "next_serial = next_serial - 1", "next_serial = 1",
+                       "prefix = 'XYZ'", "fy_start_year = 2027"):
+        refused(f"UPDATE invoice_series SET {assignment} WHERE id = %s", [series["id"]])
+    refused("DELETE FROM invoice_series WHERE id = %s", [series["id"]])
+    refused("""INSERT INTO invoice_series(tenant_id, outlet_id, doc_kind, fy_start_year, issuer_key, prefix, next_serial)
+               VALUES (%s, %s, 'BILL', 2027, %s, 'INV', 5)""", [alpha.tenant_id, alpha.outlet_id, billing.GSTIN])
+    # A second bill for the visit is refused by the one-bill-in-force index; void the first one.
+    with pytest.raises(DatabaseError), transaction.atomic():
+        billing.raw_bill(alpha, visit_id)
+    execute(VOID, [alpha.owner_id, bill_id])
+    for wrong in ({"serial_no": 5}, {"invoice_number": "INV/2627/000009"}, {"fy_start_year": 2027},
+                  {"issuer_key": "27AAPFU0939F1ZV", "seller_gstin": "27AAPFU0939F1ZV"},
+                  {"status": "PAID", "paid_at": "2026-12-02T10:00:00+00:00"}, {"sequence_in_visit": 3},
+                  {"replaces_bill_id": None}):
+        with pytest.raises(DatabaseError), transaction.atomic():
+            billing.raw_bill(alpha, visit_id, **wrong)
+    # A refused insert gives its number back: the allocation rolled back with it.
+    assert one("SELECT next_serial FROM invoice_series")["next_serial"] == 2
+    reissued = billing.raw_bill(alpha, visit_id)
+    assert one("SELECT invoice_number, sequence_in_visit, replaces_bill_id FROM bill WHERE id = %s", [reissued]) == {
+        "invoice_number": "INV/2627/000002", "sequence_in_visit": 2, "replaces_bill_id": bill_id}
+
+
+def test_two_outlets_with_one_gstin_cannot_share_a_prefix_in_a_year(alpha):
+    second = sibling_outlet(alpha)
+    billing.next_number(alpha)
+    with pytest.raises(DatabaseError), transaction.atomic():
+        billing.next_number(second)                       # same GSTIN, same prefix, same year
+    with pytest.raises(DatabaseError), transaction.atomic():
+        billing.next_number(alpha, doc_kind="CREDIT_NOTE")  # a credit note cannot reuse the bill prefix
+    assert billing.next_number(second, prefix="IN2")[2] == "IN2/2627/000001"
+    assert billing.next_number(alpha, fy=2027)[2] == "INV/2728/000001"   # a new year starts at 1
+
+
+def test_an_issued_bill_cannot_be_altered_by_any_statement_of_the_api_role(alpha):
+    visit_id, bill_id = billed(alpha)
+    for assignment in ("total_paise = 1", "taxable_paise = taxable_paise - 100", "invoice_number = 'INV/2627/000009'",
+                       "seller_gstin = NULL", "buyer_name = 'Someone else'", "content_hash = sha256('x'::bytea)",
+                       "issued_at = now()", "visit_id = gen_random_uuid()", "created_txid = '1'"):
+        refused(f"UPDATE bill SET {assignment} WHERE id = %s", [bill_id])
+    refused("DELETE FROM bill WHERE id = %s", [bill_id])
+    for table in LEDGERS:
+        refused(f"UPDATE {table} SET tenant_id = tenant_id")
+        refused(f"DELETE FROM {table}")
+    # State: ISSUED to PAID or VOID with the right companions, and nothing ever leaves PAID or VOID.
+    refused("UPDATE bill SET status = 'PAID' WHERE id = %s", [bill_id])                    # paid_at missing
+    refused("UPDATE bill SET status = 'VOID', voided_at = now() WHERE id = %s", [bill_id])  # who and why missing
+    refused("UPDATE bill SET status = 'VOID', voided_at = now(), voided_by_id = %s WHERE id = %s",
+            [alpha.owner_id, bill_id])                                                     # why missing
+    refused("UPDATE bill SET paid_at = now() WHERE id = %s", [bill_id])                    # still ISSUED
+    assert execute(VOID, [alpha.owner_id, bill_id]) == 1
+    refused("""UPDATE bill SET status = 'ISSUED', voided_at = NULL, voided_by_id = NULL, void_reason = NULL
+               WHERE id = %s""", [bill_id])
+    refused("""UPDATE bill SET status = 'PAID', paid_at = now(), voided_at = NULL, voided_by_id = NULL,
+                      void_reason = NULL WHERE id = %s""", [bill_id])
+    refused("UPDATE bill SET void_reason = 'Another story' WHERE id = %s", [bill_id])
+
+
+def test_a_paid_bill_never_becomes_void_or_issued_again(alpha):
+    visit_id, bill_id = billed(alpha)
+    billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"])
+    assert execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [bill_id]) == 1
+    refused(VOID.replace("status = 'VOID'", "status = 'VOID', paid_at = NULL"), [alpha.owner_id, bill_id])
+    refused("UPDATE bill SET status = 'ISSUED', paid_at = NULL WHERE id = %s", [bill_id])
+
+
+def test_bill_rows_must_be_internally_consistent(alpha):
+    visit_id = billing.served_visit(alpha)["visit_id"]
+    for wrong in (
+        {"net_paise": 59700},                                                   # net = gross - discounts
+        {"taxable_paise": 59700},                                               # exclusive: taxable = net
+        {"total_paise": 62900, "round_off_paise": 10},                          # the total is the sum
+        {"round_off_paise": 110, "total_paise": 62900},                         # round-off out of range
+        {"round_to_rupee": False},                                              # then no round-off at all
+        {"sgst_paise": 1494},                                                   # the halves are equal
+        {"uses_utgst": True},                                                   # then SGST must be zero
+        {"seller_registration_type": "COMPOSITION", "document_type": "BILL_OF_SUPPLY"},   # tax on a bill of supply
+        {"document_type": "BILL"},                                              # wrong title for a REGULAR seller
+        {"seller_gstin": None, "issuer_key": str(alpha.outlet_id)},             # REGULAR without GSTIN
+        {"issuer_key": "29AAACB7890K1Z4"},                                      # not the seller's GSTIN
+        {"buyer_gstin": "29ABCDE1234F1ZX"},                                     # buyer check character
+        {"content_hash": b"short"},
+    ):
+        with pytest.raises(DatabaseError), transaction.atomic():
+            billing.raw_bill(alpha, visit_id, **wrong)
+    assert one("SELECT count(*) AS n FROM bill")["n"] == 0
+    # Not in checkout: no bill.
+    staff.cancel_checkout(visit_id, alpha.owner_id)
+    with pytest.raises(DatabaseError), transaction.atomic():
+        billing.raw_bill(alpha, visit_id)
+
+
+def adjustment(r, visit_id, **columns):
+    row = {"tenant_id": r.tenant_id, "outlet_id": r.outlet_id, "visit_id": visit_id, "created_by_id": r.owner_id,
+           "reason": "Regular guest", **columns}
+    return billing.insert("visit_adjustment", row)["id"]
+
+
+def test_visit_adjustments_have_one_shape_per_kind_and_one_active_row_per_target(alpha, beta):
+    order = billing.served_visit(alpha)
+    visit_id, line_id = order["visit_id"], order["lines"][0]["id"]
+    other_line = billing.served_visit(beta)["lines"][0]["id"]
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    for wrong in (
+        {"kind": "BILL_DISCOUNT", "method": "PERCENT", "value_paise": 500},          # the value does not match the method
+        {"kind": "BILL_DISCOUNT", "method": "PERCENT", "value_bp": 10001},
+        {"kind": "BILL_DISCOUNT", "method": "FIXED", "value_paise": 500, "reason": "x"},   # reason too short
+        {"kind": "BILL_DISCOUNT", "method": "FIXED", "value_paise": 500, "order_line_id": line_id},
+        {"kind": "LINE_DISCOUNT", "method": "FIXED", "value_paise": 500},            # no line
+        {"kind": "LINE_DISCOUNT", "method": "FIXED", "value_paise": 500, "order_line_id": other_line},
+        {"kind": "COMPLIMENTARY", "order_line_id": line_id, "units": 0},
+        {"kind": "COMPLIMENTARY", "order_line_id": line_id, "units": 1, "method": "PERCENT", "value_bp": 10000},
+        {"kind": "SERVICE_CHARGE", "method": "PERCENT", "value_bp": 2001, "reason": ""},
+        {"kind": "SERVICE_CHARGE", "method": "FIXED", "value_paise": 5000, "reason": ""},
+        {"kind": "SERVICE_CHARGE", "reason": ""},                                    # no rate at all
+        {"kind": "TIP", "method": "FIXED", "value_paise": 5000},
+    ):
+        with pytest.raises(DatabaseError), transaction.atomic():
+            adjustment(alpha, visit_id, **wrong)
+    first = adjustment(alpha, visit_id, kind="BILL_DISCOUNT", method="PERCENT", value_bp=1000)
+    adjustment(alpha, visit_id, kind="SERVICE_CHARGE", method="PERCENT", value_bp=1000, reason="")
+    adjustment(alpha, visit_id, kind="COMPLIMENTARY", order_line_id=line_id, units=1)
+    adjustment(alpha, visit_id, kind="LINE_DISCOUNT", order_line_id=line_id, method="FIXED", value_paise=500)
+    with pytest.raises(DatabaseError), transaction.atomic():
+        adjustment(alpha, visit_id, kind="BILL_DISCOUNT", method="FIXED", value_paise=500)   # one per target
+    with pytest.raises(DatabaseError), transaction.atomic():
+        adjustment(alpha, visit_id, kind="COMPLIMENTARY", order_line_id=line_id, units=2)
+    # Removing is the only change, it happens once, and then the slot is free again.
+    refused("UPDATE visit_adjustment SET value_bp = 5000 WHERE id = %s", [first])
+    refused("UPDATE visit_adjustment SET removed_at = now() WHERE id = %s", [first])        # by whom?
+    assert execute("UPDATE visit_adjustment SET removed_at = now(), removed_by_id = %s WHERE id = %s",
+                   [alpha.owner_id, first]) == 1
+    refused("UPDATE visit_adjustment SET removed_at = NULL, removed_by_id = NULL WHERE id = %s", [first])
+    refused("DELETE FROM visit_adjustment WHERE id = %s", [first])
+    adjustment(alpha, visit_id, kind="BILL_DISCOUNT", method="FIXED", value_paise=500)
+
+
+def test_adjustments_are_frozen_while_the_visit_has_a_bill_in_force(alpha):
+    visit_id, bill_id = billed(alpha, discount=True)
+    applied = one("SELECT id FROM visit_adjustment")["id"]
+    with pytest.raises(DatabaseError), transaction.atomic():
+        adjustment(alpha, visit_id, kind="SERVICE_CHARGE", method="PERCENT", value_bp=1000, reason="")
+    refused("UPDATE visit_adjustment SET removed_at = now(), removed_by_id = %s WHERE id = %s", [alpha.owner_id, applied])
+    execute(VOID, [alpha.owner_id, bill_id])   # a void bill frees them for the reissue
+    adjustment(alpha, visit_id, kind="SERVICE_CHARGE", method="PERCENT", value_bp=1000, reason="")
+    assert execute("UPDATE visit_adjustment SET removed_at = now(), removed_by_id = %s WHERE id = %s",
+                   [alpha.owner_id, applied]) == 1
+
+
+def test_a_payment_row_is_a_receipt_a_reversal_or_a_refund_and_says_which(alpha):
+    visit_id, bill_id = billed(alpha)
+    paid = billing.raw_payment(alpha, bill_id, 20000)
+    for wrong in (
+        {"amount_paise": 0},
+        {"amount_paise": -20000},                                                   # negative without a cause
+        {"amount_paise": 5000, "reverses_payment_id": paid},                        # a reversal is negative
+        {"amount_paise": -19999, "reverses_payment_id": paid, "reason": "Typo"},    # and exact
+        {"amount_paise": -20000, "reverses_payment_id": paid},                      # and says why
+        {"amount_paise": -20000, "reverses_payment_id": paid, "reason": "Typo", "method": "UPI_OFFLINE"},
+        {"amount_paise": 5000, "method": "OTHER"},                                  # OTHER names the method
+        {"amount_paise": 5000, "method": "CARD_ONLINE"},                            # phase 5
+        {"amount_paise": 5000, "idempotency_key": "short"},
+    ):
+        with pytest.raises(DatabaseError), transaction.atomic():
+            billing.raw_payment(alpha, bill_id, **{"key": "raw-payment-2", **wrong})
+    with pytest.raises(DatabaseError), transaction.atomic():
+        billing.raw_payment(alpha, bill_id, 5000)                                   # the key and tender number repeat
+    billing.raw_payment(alpha, bill_id, -20000, key="raw-reversal-1", reverses_payment_id=paid, reason="Typo")
+    with pytest.raises(DatabaseError), transaction.atomic():                        # a payment is reversed once
+        billing.raw_payment(alpha, bill_id, -20000, key="raw-reversal-2", reverses_payment_id=paid, reason="Again")
+    with pytest.raises(DatabaseError), transaction.atomic():                        # no credit note on an ISSUED bill
+        billing.insert("credit_note", {
+            "tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id, "bill_id": bill_id,
+            "series_id": billing.next_number(alpha, doc_kind="CREDIT_NOTE", prefix="CRN")[0], "serial_no": 1,
+            "credit_note_number": "CRN/2627/000001", "fy_start_year": 2026, "issuer_key": billing.GSTIN,
+            "business_date": "2026-12-02", "issued_by_id": alpha.owner_id, "reason": "Too early",
+            **{name: billing.BASE[name] for name in ("taxable_paise", "cgst_paise", "sgst_paise", "utgst_paise",
+                                                     "round_off_paise", "total_paise")}})
+
+
+def test_tips_live_outside_the_bill_and_a_share_link_is_revoked_once(alpha):
+    bill_id = billing.raw_settled_bill(alpha, billing.served_visit(alpha)["visit_id"])
+    tip = one("SELECT id, amount_paise FROM tip")
+    assert one("SELECT total_paise FROM bill WHERE id = %s", [bill_id])["total_paise"] == billing.DISCOUNTED["total_paise"]
+    scope = {"tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id, "bill_id": bill_id, "method": "CASH",
+             "recorded_by_id": alpha.owner_id, "business_date": "2026-12-02"}
+    for wrong in ({"amount_paise": 0, "idempotency_key": "raw-tip-2"},
+                  {"amount_paise": -5000, "idempotency_key": "raw-tip-2"},                       # negative without a cause
+                  {"amount_paise": -4000, "reverses_tip_id": tip["id"], "idempotency_key": "raw-tip-2"},
+                  {"amount_paise": 1000, "idempotency_key": "raw-tip-1"}):                       # the key repeats
+        with pytest.raises(DatabaseError), transaction.atomic():
+            billing.insert("tip", {**scope, **wrong})
+    reversal = billing.insert("tip", {**scope, "amount_paise": -5000, "reverses_tip_id": tip["id"],
+                                      "idempotency_key": "raw-tip-2"})["id"]
+    billing.insert("tip_share", {"tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id, "tip_id": reversal,
+                                 "staff_user_id": alpha.owner_id, "amount_paise": -5000, "basis": "SERVED_UNITS"},
+                   returning="tip_id")
+    link = one("SELECT id FROM bill_share_link")["id"]
+    refused("UPDATE bill_share_link SET expires_at = now() + interval '10 years' WHERE id = %s", [link])
+    assert execute("UPDATE bill_share_link SET revoked_at = now() WHERE id = %s", [link]) == 1
+    refused("UPDATE bill_share_link SET revoked_at = NULL WHERE id = %s", [link])
+    refused("DELETE FROM bill_share_link WHERE id = %s", [link])
+
+
+def test_the_columns_and_indexes_that_phase_6_reports_will_read_are_there():
+    """Day sales, tax by rate, payment methods, credit notes and tips are range scans on business_date."""
+    indexes = {row["indexname"]: row["indexdef"] for row in all_rows(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'")}
+    assert "(outlet_id, business_date) INCLUDE (status, total_paise, taxable_paise, cgst_paise, sgst_paise, utgst_paise)" in indexes["bill_outlet_date_idx"]
+    assert "(outlet_id, business_date, method) INCLUDE (amount_paise)" in indexes["payment_outlet_date_idx"]
+    for name in ("credit_note_outlet_date_idx", "tip_outlet_date_idx", "tip_share_staff_idx", "bill_line_order_line_idx",
+                 "bill_adjustment_bill_kind_idx", "bill_tax_group_pkey", "bill_active_visit_uq"):
+        assert name in indexes, name
+    dated = {row["table_name"] for row in all_rows(
+        """SELECT table_name FROM information_schema.columns
+           WHERE table_schema = 'public' AND column_name = 'business_date' AND data_type = 'date'""")}
+    assert dated == {"bill", "payment", "tip", "credit_note"}
