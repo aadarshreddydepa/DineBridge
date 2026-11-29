@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/v1/orders", views.orders),
     path("api/v1/orders/<uuid:order_id>", views.order_detail),
     path("api/v1/service-requests", views.service_requests),
+    path("api/v1/table", views.guest_table),
     path("api/v1/events/stream", views.guest_event_stream),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),

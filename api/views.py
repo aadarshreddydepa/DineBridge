@@ -93,22 +93,24 @@ def qr_bootstrap(request, token):
 def orders(request, principal):
     access = principal.access
     if request.method == "GET":
-        owned = all_rows("SELECT id FROM orders WHERE browser_access_id = %s ORDER BY placed_at, id", [access["id"]])
-        estimates = eta.line_estimates(access["outlet_id"])
-        return Response({"orders": [services.order_snapshot(row["id"], estimates) for row in owned]})
+        # The whole table's orders: a table is one bill.
+        return Response({"orders": services.guest_orders(access, services.guest_visit(access))})
     serializer = OrderInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     order_id, created = services.place_order(access, serializer.validated_data,
                                               request.headers.get("Idempotency-Key", ""))
-    return Response(services.order_snapshot(order_id), status=201 if created else 200)
+    return Response(services.order_snapshot(order_id, for_access=access["id"]), status=201 if created else 200)
 
 
 @guest_route(["GET"])
 def order_detail(request, principal, order_id):
-    owned = one("SELECT id FROM orders WHERE id = %s AND browser_access_id = %s", [order_id, principal.id])
-    if not owned:
-        raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
-    return Response(services.order_snapshot(order_id))
+    return Response(services.guest_order(principal.access, order_id))
+
+
+@guest_route(["GET"])
+def guest_table(request, principal):
+    """The one snapshot the guest app refetches on events: table, visit, orders, calls."""
+    return Response(services.table_snapshot(principal.access))
 
 
 @guest_route(["POST"], limit=limits.SERVICE_REQUEST)
@@ -382,9 +384,14 @@ def staff_event_stream(request, principal, target, outlet_id):
 def guest_event_stream(request, principal):
     """Only this guest's visit and menu changes, as event type and id; see streams.guest_frame."""
     access = principal.access
+    # The table's visit, not the one this access is bound to: a guest who has not ordered or called
+    # is bound to none and must still hear about the table's orders. Read once, when the stream
+    # opens; the app reopens its stream when a visit appears.
+    visit = services.guest_visit(access)
+    visit_id = visit["id"] if visit else None
     scope = streams.Scope(tenant_id=access["tenant_id"], outlet_id=access["outlet_id"],
-                          guest=True, visit_id=access["visit_id"],
+                          guest=True, visit_id=visit_id,
                           still_allowed=partial(guest_still_allowed, access["id"]))
-    return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=access["visit_id"]),
+    return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=visit_id),
                         [(limits.GUEST_STREAMS, principal.id),
                          (limits.GUEST_ADDRESS_STREAMS, limits.client_ip(request))])

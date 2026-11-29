@@ -46,8 +46,8 @@ GUEST_MENU_PREFIXES = ("brand.", "catalogue.", "offering.", "outlet.", "outlet_m
 
 @dataclass(frozen=True)
 class Scope:
-    """Whose stream this is. staff_id for a staff stream; guest=True (and the visit the access is
-    bound to, if any) for a guest stream.
+    """Whose stream this is. staff_id for a staff stream; guest=True (and the guest's current visit,
+    if their table has one: services.guest_visit) for a guest stream.
 
     still_allowed(): whether the viewer may still watch. Authorization is otherwise checked only
     when a stream opens, and a stream lasts 5 minutes. fetch_events calls it on every read, under

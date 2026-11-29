@@ -307,8 +307,9 @@ def place_order(access, payload, idempotency_key):
         return order_id, True
 
 
-def order_snapshot(order_id, estimates=None):
-    """estimates: eta.line_estimates(outlet_id), passed in by callers that return several orders."""
+def order_snapshot(order_id, estimates=None, for_access=None):
+    """estimates: eta.line_estimates(outlet_id), passed in by callers that return several orders.
+    for_access: a guest's access ID; the snapshot then says whether that phone placed the order."""
     order = one(
         """SELECT o.id, o.outlet_id, o.visit_id, o.browser_access_id, o.source, o.display_ref,
                   o.subtotal_paise, o.placed_at, o.seen_at, (dv.status = 'PENDING') AS held
@@ -343,7 +344,63 @@ def order_snapshot(order_id, estimates=None):
         line["expected_ready_at"] = estimates.get(line["id"], line.pop("ready_at"))
     for modifier in modifiers:
         by_line[modifier.pop("line_id")]["modifiers"].append(modifier)
-    order.pop("browser_access_id")
+    placed_by = order.pop("browser_access_id")
+    if for_access is not None:
+        order["placed_from_this_phone"] = placed_by == for_access
     order["lines"] = lines
     order["expected_ready_at"] = eta.order_estimate(line["expected_ready_at"] for line in lines)
     return order
+
+
+def guest_visit(access):
+    """The guest's current visit: the active visit of their table for the generation they scanned.
+
+    It does not use browser_access.visit_id, so a guest who has not ordered sees the table's visit.
+    Another table's visit can never match, nor an earlier visit of this table (a different number).
+    """
+    return one(
+        """SELECT id, status, started_at FROM dining_visit
+           WHERE table_id = %s AND visit_number = %s AND status = ANY(%s)""",
+        [access["table_id"], access["expected_visit_number"], ACTIVE_VISIT],
+    )
+
+
+def guest_orders(access, visit):
+    """Every order of the guest's visit, oldest first, each marked if this phone placed it."""
+    if not visit:
+        return []
+    rows = all_rows("SELECT id FROM orders WHERE visit_id = %s ORDER BY placed_at, id", [visit["id"]])
+    estimates = eta.line_estimates(access["outlet_id"])
+    return [order_snapshot(row["id"], estimates, for_access=access["id"]) for row in rows]
+
+
+def guest_order(access, order_id):
+    """One order of the guest's visit, whichever phone or staff member placed it."""
+    visit = guest_visit(access)
+    if not visit or not one("SELECT 1 AS found FROM orders WHERE id = %s AND visit_id = %s", [order_id, visit["id"]]):
+        raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
+    return order_snapshot(order_id, for_access=access["id"])
+
+
+def table_snapshot(access):
+    """Everything a guest's screen shows about their table. Holds no staff or access identifier:
+    the only thing said about staff is the first name stored on an acknowledged request."""
+    table = one(
+        """SELECT dt.label, o.visit_gate FROM dining_table dt JOIN outlet o ON o.id = dt.outlet_id
+           WHERE dt.id = %s AND dt.active""",
+        [access["table_id"]],
+    )
+    if not table:
+        raise DomainError("ACCESS_EXPIRED", "Scan the table QR code again.", 401)
+    visit = guest_visit(access)
+    orders = guest_orders(access, visit)
+    requests = all_rows(
+        """SELECT id, kind, status, reasons, note, requested_at,
+                  CASE WHEN status = 'ACKNOWLEDGED' THEN acknowledged_name END AS acknowledged_name
+           FROM service_request WHERE visit_id = %s AND status <> 'RESOLVED' ORDER BY requested_at, id""",
+        [visit["id"]],
+    ) if visit else []
+    subtotal = sum((line["base_unit_paise"] + line["modifier_unit_paise"]) * (line["quantity"] - line["cancelled_qty"])
+                   for order in orders for line in order["lines"])
+    return {"table_label": table["label"], "visit_gate": table["visit_gate"], "visit": visit,
+            "orders": orders, "requests": requests, "table_subtotal_paise": subtotal}
