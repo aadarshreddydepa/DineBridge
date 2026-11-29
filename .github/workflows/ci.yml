@@ -31,6 +31,7 @@ jobs:
       PGPASSWORD: ci-owner-password
       APP_DB_USER: dinebridge_app
       APP_DB_PASSWORD: ci-app-password-0123456789
+      WORKER_DB_PASSWORD: ci-worker-password-0123456789
       TEST_REDIS_URL: redis://127.0.0.1:6379/0
       DJANGO_SECRET_KEY: ci-secret-key
       DJANGO_DEBUG: "1"

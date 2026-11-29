@@ -57,6 +57,21 @@ def _database():
 
 DATABASES = {"default": _database()}
 
+
+def _worker_database():
+    """psycopg options for the outbox worker (api/outbox.py). It never uses DATABASES."""
+    url = os.environ.get("WORKER_DATABASE_URL")
+    if url:
+        return {"conninfo": url}
+    default = DATABASES["default"]
+    options = {"host": default.get("HOST"), "port": default.get("PORT"), "dbname": default.get("NAME"),
+               "user": os.environ.get("WORKER_DB_USER", "dinebridge_worker"),
+               "password": os.environ.get("WORKER_DB_PASSWORD", "")}
+    return {key: value for key, value in options.items() if value not in ("", None)}
+
+
+WORKER_DATABASE = _worker_database()
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],

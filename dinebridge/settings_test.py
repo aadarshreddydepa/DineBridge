@@ -22,3 +22,12 @@ if TEST_REDIS_URL:
     }}
 else:
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+# Never WORKER_DATABASE_URL here: tests must only ever reach the _test database.
+WORKER_DATABASE = {
+    "host": DATABASES["default"]["HOST"], "port": DATABASES["default"]["PORT"],
+    "dbname": DATABASES["default"]["NAME"], "user": "dinebridge_worker",
+    "password": os.environ.get("WORKER_DB_PASSWORD", "local-test-worker-password"),
+}
+# Streams and the worker read this. Like the cache above, never the Redis from .env.
+REDIS_URL = TEST_REDIS_URL
