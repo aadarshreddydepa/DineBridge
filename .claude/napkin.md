@@ -28,6 +28,12 @@
 10. **[2026-11-29] The test client sends no `Accept` header, so it hides content-negotiation failures (EventSource got 406 in every browser)**
    Do instead: open stream routes in tests with `HTTP_ACCEPT="text/event-stream"` (the `sse()` helper in `tests/test_stream_routes.py`); declare a new stream route with `stream=True` on `staff_route`/`guest_route`. Every stream starts with `retry:` then one `hb` frame.
 
+## Runtime
+1. **[2026-11-29] Under ASGI a database connection kept after its request is never reused (each request has its own thread) and PostgreSQL runs out**
+   Do instead: keep `DB_CONN_MAX_AGE = 0` in `dinebridge/settings.py`; if connection set-up costs too much, add a pooler in front of PostgreSQL. `fetch_events` closes its own connection for the same reason.
+2. **[2026-11-29] "Served" on a delivery must say which plates: `{"lines": {line_id: ready_qty}}`**
+   Do instead: send what the card listed (`WaiterView.tsx::servedLines`); never add a "serve everything ready" path: food plated after the waiter left the pass must stay ready and open a new task.
+
 ## Shell & Command Reliability
 1. **[2026-11-29] Catting several source files at once overflows tool output**
    Do instead: read `api/*.py` one or two files per call.
@@ -35,7 +41,9 @@
    Do instead: `uv run pytest -q` (restricted role, `dinebridge_test` DB, in-process cache unless `TEST_REDIS_URL`); `manage.py` (except `runserver` and `run_outbox`) and `db/migrate.py` run as owner.
 3. **[2026-11-30] One credential per Compose service: api = `dinebridge_app`, worker = `dinebridge_worker`, ops = owner**
    Do instead: `docker compose run --rm ops python db/migrate.py` / `… ops python manage.py <command>`; never `docker compose exec api python manage.py …` (it has no owner password) and never add `POSTGRES_PASSWORD` to `api` or `worker`. Rebuild with plain `docker compose build`: the three services share one image tag.
-4. **[2026-11-30] Host port 6379 on this machine belongs to an unrelated Redis**
+4. **[2026-11-29] The browser suite (`frontend/e2e`) needs the rebuilt stack and fails on any unexplained 4xx/5xx**
+   Do instead: `docker compose up -d --build api worker` after every API change, Vite on 127.0.0.1:5173, then `npm test` and `npm run test:slow` in `frontend/e2e`; name a deliberate refusal in its test with `allow(...)`; a test that fails restarts the worker and reseeds, so later tests of that file fail for no reason of their own: read the first failure only.
+5. **[2026-11-30] Host port 6379 on this machine belongs to an unrelated Redis**
    Do instead: use the port in `REDIS_PORT` from `.env` and a spare database, e.g. `TEST_REDIS_URL=redis://127.0.0.1:$REDIS_PORT/15 uv run pytest -q`; never point tests or tools at 6379 here.
-5. **[2026-11-29] With `DJANGO_DEBUG=0`, `/healthz` is 503 while the API connects as the owner**
+6. **[2026-11-29] With `DJANGO_DEBUG=0`, `/healthz` is 503 while the API connects as the owner**
    Do instead: migrate and run `db/set_app_password.py` through `ops` before starting `api`; keep container health checks on `/healthz`, monitors on `/readyz`. `ALLOW_OWNER_DB_ROLE=1` belongs only to the phase 1 upgrade in `docs/deployment.md`.
