@@ -44,6 +44,13 @@ jobs:
         run: |
           uv run python db/migrate.py
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f db/tests/001_integrity.sql
+      - name: Deployment files
+        run: |
+          bash -n deploy/backup/backup.sh
+          bash -n deploy/backup/verify-restore.sh
+          bash -n deploy/init-aws-env.sh
+          docker compose --env-file .env.example config --quiet
+          docker compose --env-file deploy/aws.env.example -f compose.aws.yaml config --quiet
 
   frontend:
     runs-on: ubuntu-latest

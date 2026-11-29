@@ -1,5 +1,8 @@
 {$APP_DOMAIN} {
-    encode zstd gzip
+    # Event streams must reach the browser frame by frame: no compression, no buffering.
+    @not_stream not path /api/v1/events/stream /api/v1/staff/outlets/*/events/stream
+    encode @not_stream zstd gzip
+
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
@@ -9,6 +12,10 @@
     }
 
     handle /api/* {
+        @stream path /api/v1/events/stream /api/v1/staff/outlets/*/events/stream
+        reverse_proxy @stream api:8000 {
+            flush_interval -1
+        }
         reverse_proxy api:8000
     }
 
@@ -17,6 +24,11 @@
     }
 
     handle /healthz {
+        reverse_proxy api:8000
+    }
+
+    # For an external uptime monitor: status words and two numbers, nothing sensitive.
+    handle /readyz {
         reverse_proxy api:8000
     }
 
