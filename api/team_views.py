@@ -23,7 +23,7 @@ def password_setup(request):
     return Response({"status": "password_set"})
 
 
-@staff_route(["POST"])
+@staff_route(["POST"], limit=limits.PASSWORD_CHANGE)
 def password_change(request, principal, target):
     serializer = PasswordChangeInput(data=request.data)
     serializer.is_valid(raise_exception=True)

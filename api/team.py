@@ -61,8 +61,8 @@ class TeamService:
                 setup_url = None if found else CredentialService.issue(user_id, "SETUP", self.principal.id)
         except IntegrityError as exc:
             raise DomainError("ALREADY_MEMBER",
-                              "This person already has that role here. Reactivate them from the list if needed.",
-                              409) from exc
+                              "This person already has that role here or was just added by someone else; "
+                              "refresh the list and reactivate them if needed.", 409) from exc
         return {"membership_id": member["id"], "setup_url": setup_url}
 
     def _load(self, membership_id):

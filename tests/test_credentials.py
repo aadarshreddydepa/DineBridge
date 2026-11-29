@@ -56,3 +56,14 @@ def test_list_sessions_and_sign_out_everywhere(alpha):
     assert len(laptop.get("/api/v1/staff/sessions").json()["sessions"]) == 2
     assert laptop.delete("/api/v1/staff/sessions").status_code == 200
     assert phone.get("/api/v1/staff/me").status_code == 401
+
+
+def test_password_change_attempts_are_limited(alpha):
+    """A stolen session must not be able to guess the current password quickly."""
+    client = Client()
+    csrf = login(client, alpha.owner_email)
+    body = {"current": "not-the-password", "new": NEW_PASSWORD}
+    for _ in range(10):
+        assert post(client, "/api/v1/staff/password/change", body, csrf).status_code == 403
+    limited = post(client, "/api/v1/staff/password/change", body, csrf)
+    assert limited.status_code == 429 and limited.json()["code"] == "RATE_LIMITED", limited.content

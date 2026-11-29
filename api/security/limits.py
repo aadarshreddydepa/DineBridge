@@ -55,6 +55,7 @@ LOGIN_IP = Limit("login_ip", 20, 60, fail_closed=True)
 LOGIN_EMAIL = Limit("login_email", 10, 900, fail_closed=True)  # keyed on email + client address
 LOGIN_EMAIL_GLOBAL = Limit("login_email_global", 100, 900, fail_closed=True)  # email alone: distributed guessing
 PASSWORD_SETUP = Limit("password_setup", 10, 60, fail_closed=True)
+PASSWORD_CHANGE = Limit("password_change", 10, 900, fail_closed=True)  # keyed on the staff user
 QR_SCAN = Limit("qr_scan", 120, 60)
 ORDER = Limit("order", 10, 60)
 SERVICE_REQUEST = Limit("service_request", 6, 60)
