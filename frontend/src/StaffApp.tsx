@@ -104,14 +104,27 @@ export default function StaffApp() {
   }, [outlet?.id, roleKey])
   // A sheet left open belongs to the outlet and the person it was opened for.
   // So does the tasks snapshot: until this outlet's own has loaded there is none, and the task alert
-  // takes the first one that loads as what was already there.
-  useEffect(() => { setSheetTableId(''); setOrderTableId(''); setTasks(null) }, [outletId, user?.id])
+  // takes the first one that loads as what was already there. The snapshots and the selected table
+  // go too: the next person or outlet never sees the previous one's data, not even for a moment.
+  useEffect(() => {
+    setSheetTableId(''); setOrderTableId(''); setTasks(null)
+    setTables([]); setQueue([]); setRequests([]); setCatalogue([]); setSelectedTable(null); setDetail(null)
+  }, [outletId, user?.id])
   useEffect(() => { setPendingOrdering(!!config?.ordering_enabled) }, [config?.ordering_enabled, outletId])
   useEffect(() => { if (!notice && !error) return; const timer = window.setTimeout(() => { setNotice(''); setError('') }, 4500); return () => window.clearTimeout(timer) }, [notice, error])
   const refreshTimer = useRef(0)
   // The outlet on screen now, for a refresh that was still in flight when it changed.
   const outletNow = useRef(outletId)
   outletNow.current = outletId
+  // The view on screen now: only the menu view needs the catalogue.
+  const shownNow = useRef(shown)
+  shownNow.current = shown
+  // Counts refreshes as they start: an answer that lands after a newer refresh began is dropped,
+  // so a slow poll cannot put back what a later refetch already replaced.
+  const refreshSeq = useRef(0)
+  // Refreshes in flight, and whether a stream event asked for one more meanwhile.
+  const refreshing = useRef(0)
+  const refreshAgain = useRef(false)
   // The unseen-order total of the last refresh, and the outlet it was for.
   const unseenBefore = useRef<{ outlet: string; count: number } | null>(null)
   const kitchenAlert = useKitchenAlert()
@@ -128,8 +141,10 @@ export default function StaffApp() {
     unseenBefore.current = null
     void refresh(outletId)
     // A refetch still waiting from a stream event belongs to the outlet or session being left.
-    return () => window.clearTimeout(refreshTimer.current)
+    return () => { window.clearTimeout(refreshTimer.current); refreshAgain.current = false }
   }, [outletId, user?.id])
+  // The catalogue is loaded when the menu view opens, and kept fresh by `refresh` while it is open.
+  useEffect(() => { if (shown === 'menu' && canManage && outletId && user) void loadCatalogue(outletId) }, [shown, canManage, outletId, user?.id])
   useEffect(() => {
     if (!outletId || !user) return
     // With a live stream this is only a safety net; without one it is the old 10-second poll.
@@ -148,7 +163,18 @@ export default function StaffApp() {
       setUser(null)
     } finally { setChecking(false) }
   }
+  async function loadCatalogue(id: string) {
+    try {
+      const data = await api.get<{ items: CatalogueRow[] }>(`/api/v1/staff/outlets/${id}/catalogue`)
+      if (id === outletNow.current) setCatalogue(data.items)
+    } catch (failure) {
+      if ((failure as ApiError).status === 401) { setUser(null); return }
+      setError((failure as Error).message)
+    }
+  }
   async function refresh(id: string, quiet = false) {
+    const seq = ++refreshSeq.current
+    refreshing.current += 1
     try {
       const [tableData, queueData, requestData, outletConfig, taskData] = await Promise.all([
         api.get<{ tables: Table[] }>(`/api/v1/staff/outlets/${id}/tables`),
@@ -158,7 +184,8 @@ export default function StaffApp() {
         api.get<Tasks>(`/api/v1/staff/outlets/${id}/tasks`),
       ])
       // Answers for an outlet that is no longer on screen are dropped.
-      if (id !== outletNow.current) return
+      // So are answers overtaken by a refresh that started later: that one has newer snapshots.
+      if (id !== outletNow.current || seq !== refreshSeq.current) return
       // Orders that arrive by polling (streams off, down, or this tab over the stream cap) must
       // sound too. Not on the first load after sign-in or an outlet switch: nothing to compare with.
       // Not when the stream has just sounded for the same order: one order, one beep.
@@ -168,17 +195,18 @@ export default function StaffApp() {
       unseenBefore.current = { outlet: id, count: unseen }
       setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig); setTasks(taskData)
       if (!quiet) { setBrandName(outletConfig.display_name); setPrimaryColor(outletConfig.primary_color); setAccentColor(outletConfig.accent_color) }
-      setError('')
+      // A background refresh leaves the message of a refused tap on screen (it dismisses itself).
+      if (!quiet) setError('')
       const selected = outlets.find(entry => entry.id === id)
-      if (selected?.roles.some(role => role === 'OWNER' || role === 'MANAGER')) {
-        const data = await api.get<{ items: CatalogueRow[] }>(`/api/v1/staff/outlets/${id}/catalogue`)
-        setCatalogue(data.items)
-      }
-
+      if (shownNow.current === 'menu' && selected?.roles.some(role => role === 'OWNER' || role === 'MANAGER')) await loadCatalogue(id)
     } catch (failure) {
       // A revoked or expired session: return to sign-in instead of repeating an error every poll.
       if ((failure as ApiError).status === 401) { setUser(null); return }
       setError((failure as Error).message)
+    } finally {
+      refreshing.current -= 1
+      // Stream events that arrived meanwhile get exactly one refresh, now.
+      if (!refreshing.current && refreshAgain.current) { refreshAgain.current = false; if (outletNow.current) void refresh(outletNow.current, true) }
     }
   }
   function onStreamEvent(event: StreamEvent) {
@@ -186,7 +214,7 @@ export default function StaffApp() {
     if (event.type === 'order.placed' && hearsKitchen) { kitchenAlert.play(); streamAlertUntil.current = Date.now() + 5000 }
     // A burst of events (one order can emit several) becomes one refetch.
     window.clearTimeout(refreshTimer.current)
-    refreshTimer.current = window.setTimeout(() => void refresh(outletId, true), 250)
+    refreshTimer.current = window.setTimeout(() => { if (refreshing.current) refreshAgain.current = true; else void refresh(outletId, true) }, 250)
   }
   async function action(work: () => Promise<unknown>, success: string, after?: () => Promise<void>) {
     setBusy(true); setError(''); setNotice('')
