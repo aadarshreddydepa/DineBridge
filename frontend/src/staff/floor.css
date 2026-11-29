@@ -1,0 +1,45 @@
+/* Service-flow screens (kitchen, waiter, floor). Every control here is at least 48px high and
+   every text at least 16px: they are used one-handed, at arm's length, in a hurry. */
+.tap{min-width:48px;min-height:48px;display:inline-grid;place-items:center;border:1px solid #d5dfd4;background:#fff;color:#344b39;border-radius:12px;font-size:22px;font-weight:700}
+.tap:disabled{opacity:.45}
+.staff-primary.sf-wide,.staff-secondary.sf-wide{width:100%;min-height:52px;font-size:16px;margin-top:0}
+
+.kds{font-size:16px}
+.kds-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.kds-head h2{font-family:'Fraunces',serif;font-size:26px;margin:4px 0 0}
+.kds-head-actions{display:flex;align-items:center;gap:12px}
+.kds-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start}
+.kds-ticket{background:#fffefa;border:2px solid #e1e8df;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.kds-ticket.warn{border-color:#e0a23a;background:#fffaf0}
+.kds-ticket.late{border-color:#c8442f;background:#fff4f1}
+.kds-ticket-head{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;align-items:center;text-align:left;border:0;background:none;padding:14px 16px;min-height:72px;color:inherit;width:100%}
+.kds-table{grid-row:span 2;font-size:40px;line-height:1;font-weight:800}
+.kds-ref{font-size:16px;font-weight:700;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.kds-age{font-size:16px;color:#5d6f61}
+.kds-tag{font-size:16px;border-radius:99px;padding:2px 8px;background:#e8f0e7;color:#2d553a}
+.kds-tag.new{background:#d97a55;color:#fff}
+.kds-lines{list-style:none;margin:0;padding:0;border-top:1px solid #e6ebe2}
+.kds-lines li{border-bottom:1px solid #e6ebe2}
+.kds-lines li.done{opacity:.55}
+.kds-line-row{display:flex;align-items:center;gap:8px;padding-right:8px}
+.kds-line{flex:1;min-width:0;display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;text-align:left;border:0;background:none;padding:12px 8px 12px 16px;min-height:64px;color:inherit}
+.kds-qty{font-size:28px;font-weight:800}
+.kds-item{font-size:22px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+.kds-item small{display:block;font-size:16px;font-weight:500;color:#5d6f61}
+.kds-stage{font-size:16px;color:#5d6f61;white-space:nowrap}
+.kds-note{margin:0;padding:10px 16px;background:#fff1b8;color:#4c3b00;font-size:18px;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}
+.kds-all{margin:12px;min-height:56px;border:0;border-radius:12px;background:#263b32;color:#fff;font-size:18px;font-weight:800}
+.kds-all:disabled{opacity:.5}
+.kds-pass{margin-top:22px;background:#fffefa;border:1px solid #e6ebe2;border-radius:16px;padding:16px}
+.kds-pass h3{margin:0 0 10px;font-size:18px}
+.kds-pass ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.kds-pass li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:10px 12px;border-radius:10px;background:#f3f6f1;font-size:16px}
+.kds-pass li strong{font-size:22px}
+.kds-pass li em{font-style:normal;font-weight:700}
+.kds-pass li.late{background:#fff0ec}
+.kds-pass li.late em{color:#c8442f}
+.kds-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:14px;background:#1f2f27;color:#fff;border-radius:14px;padding:8px 8px 8px 18px;font-size:16px;max-width:calc(100vw - 24px);box-shadow:0 12px 30px #0003}
+.kds-undo button{min-height:48px;min-width:96px;border:0;border-radius:10px;background:#fff;color:#1f2f27;font-size:16px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.kds-stepper{display:flex;align-items:center;justify-content:center;gap:24px;margin:8px 0 18px}
+.kds-stepper strong{font-size:40px;min-width:64px;text-align:center}
+@media(max-width:600px){.kds-grid{grid-template-columns:1fr}.kds-table{font-size:36px}}

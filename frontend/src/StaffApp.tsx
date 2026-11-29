@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowRight, Bell, BellOff, ChefHat, Check, ClipboardList, CreditCard, LogOut, Menu as MenuIcon, RefreshCw, Settings2, ShoppingBag, Store, UtensilsCrossed, Users, X } from 'lucide-react'
+import { ArrowRight, Bell, ChefHat, ClipboardList, CreditCard, LogOut, Menu as MenuIcon, RefreshCw, Settings2, ShoppingBag, Store, UtensilsCrossed, Users, X } from 'lucide-react'
 import { api, ApiError } from './api'
 import type { Config, Order } from './types'
 import MenuStudio, { type CatalogueRow } from './MenuStudio'
@@ -10,13 +10,16 @@ import Account from './Account'
 import KitchenPace from './KitchenPace'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { useKitchenAlert } from './useKitchenAlert'
+import KitchenView from './staff/KitchenView'
+import { useServerClock } from './staff/time'
+import type { Act, QueueLine, Tasks } from './staff/types'
 import './staff.css'
+import './staff/floor.css'
 
 type Section = 'overview' | 'kitchen' | 'tables' | 'menu' | 'settings' | 'account'
 type StaffUser = { id: string; email: string; full_name: string }
 type Outlet = { id: string; brand_id: string; tenant_id: string; name: string; brand_name: string; ordering_enabled: boolean; can_edit_brand: boolean; roles: string[] }
 type Table = DiningTable
-type QueueLine = { line_id: string; order_id: string; visit_id: string; display_ref: string; table_label: string; item_name: string; variant_name: string; notes: string; quantity: number; queued_qty: number; preparing_qty: number; ready_qty: number; revision: number; expected_ready_at: string | null; modifiers: { group_name: string; option_name: string }[] }
 type ServiceRequest = { id: string; visit_id: string; table_label: string; kind: 'WAITER' | 'BILL'; requested_at: string }
 type Reconciliation = { id: string; status: 'OPEN' | 'CHECKOUT' | 'CLOSED'; submitted_subtotal_paise: number; effective_subtotal_paise: number; order_count: number; outstanding_units: number; open_service_requests: number }
 type VisitDetail = { visit_id: string; orders: Order[]; reconciliation: Reconciliation }
@@ -46,6 +49,7 @@ export default function StaffApp() {
   const [tables, setTables] = useState<Table[]>([])
   const [queue, setQueue] = useState<QueueLine[]>([])
   const [requests, setRequests] = useState<ServiceRequest[]>([])
+  const [tasks, setTasks] = useState<Tasks | null>(null)
   const [catalogue, setCatalogue] = useState<CatalogueRow[]>([])
   const [config, setConfig] = useState<Config | null>(null)
   const [detail, setDetail] = useState<VisitDetail | null>(null)
@@ -78,6 +82,8 @@ export default function StaffApp() {
   // The unseen-order total of the last refresh, and the outlet it was for.
   const unseenBefore = useRef<{ outlet: string; count: number } | null>(null)
   const kitchenAlert = useKitchenAlert()
+  // Server time, ticking: ages and colours on the service screens never depend on this device's clock.
+  const now = useServerClock(tasks?.now)
   // Until when a stream `order.placed` has already sounded for the refetch that follows it.
   const streamAlertUntil = useRef(0)
   const streamStatus = useEventStream(outletId && user ? `/api/v1/staff/outlets/${outletId}/events/stream` : null, onStreamEvent)
@@ -111,11 +117,12 @@ export default function StaffApp() {
   }
   async function refresh(id: string, quiet = false) {
     try {
-      const [tableData, queueData, requestData, outletConfig] = await Promise.all([
+      const [tableData, queueData, requestData, outletConfig, taskData] = await Promise.all([
         api.get<{ tables: Table[] }>(`/api/v1/staff/outlets/${id}/tables`),
         api.get<{ lines: QueueLine[] }>(`/api/v1/staff/outlets/${id}/queue`),
         api.get<{ requests: ServiceRequest[] }>(`/api/v1/staff/outlets/${id}/service-requests`),
         api.config(id),
+        api.get<Tasks>(`/api/v1/staff/outlets/${id}/tasks`),
       ])
       // Orders that arrive by polling (streams off, down, or this tab over the stream cap) must
       // sound too. Not on the first load after sign-in or an outlet switch: nothing to compare with.
@@ -124,7 +131,7 @@ export default function StaffApp() {
       const before = unseenBefore.current
       if (before && before.outlet === id && unseen > before.count && Date.now() > streamAlertUntil.current) kitchenAlert.play()
       unseenBefore.current = { outlet: id, count: unseen }
-      setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig)
+      setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig); setTasks(taskData)
       if (!quiet) { setBrandName(outletConfig.display_name); setPrimaryColor(outletConfig.primary_color); setAccentColor(outletConfig.accent_color) }
       setLastUpdated(new Date()); setError('')
       const selected = outlets.find(entry => entry.id === id)
@@ -151,6 +158,14 @@ export default function StaffApp() {
     catch (failure) { setError((failure as Error).message); return false }
     finally { setBusy(false) }
   }
+  // For the service screens: one request, then the fresh snapshots whether it worked or not
+  // (a 409 means someone else got there first, and the screen must show what is true now).
+  const act: Act = async (work, success = '') => {
+    setBusy(true); setError(''); setNotice('')
+    try { const result = await work(); if (success) setNotice(success); await refresh(outletId, true); return result }
+    catch (failure) { await refresh(outletId, true); setError((failure as Error).message); return null }
+    finally { setBusy(false) }
+  }
   async function openTable(table: Table) {
     setSelectedTable(table); setDetail(null); setBillRef(''); setBillAmount(''); setBillMethod('')
     if (table.visit_id) {
@@ -160,9 +175,6 @@ export default function StaffApp() {
   }
   async function reloadDetail() {
     if (selectedTable?.visit_id) setDetail(await api.get<VisitDetail>(`/api/v1/staff/visits/${selectedTable.visit_id}/orders`))
-  }
-  async function progress(line: QueueLine, to_state: 'PREPARING' | 'READY' | 'SERVED', quantity: number) {
-    await action(() => api.patch(`/api/v1/staff/lines/${line.line_id}/progress`, { to_state, quantity, expected_revision: line.revision }), `${quantity} ${quantity === 1 ? 'item' : 'items'} moved to ${to_state.toLowerCase()}.`)
   }
   async function createTable(label: string, seating_capacity: number) {
     const result = await api.post<{ qr_url: string; label: string }>(`/api/v1/staff/outlets/${outletId}/tables`, { label, seating_capacity })
@@ -206,7 +218,7 @@ export default function StaffApp() {
       {!outlet && <div className="staff-empty">No active outlet is assigned to this staff account.</div>}
       {outlet && <main className="staff-main">{error && <div className="staff-toast error" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}{notice && <div className="staff-toast success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><X size={16} /></button></div>}
         {section === 'overview' && <><div className="staff-overview-head"><p>Keep the dining room moving, one table at a time.</p><span><span className="staff-live-dot" /> Live workspace {lastUpdated && `· Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</span></div><div className="staff-metrics"><div><span className="metric-icon sage"><Store size={20} /></span><small>ACTIVE TABLES</small><strong>{activeTables.length}</strong><span>Guests currently dining</span></div><div><span className="metric-icon peach"><ChefHat size={20} /></span><small>KITCHEN ITEMS</small><strong>{queue.length}</strong><span>Waiting to be prepared or served</span></div><div><span className="metric-icon blue"><Bell size={20} /></span><small>SERVICE REQUESTS</small><strong>{requests.length}</strong><span>Need your attention</span></div><div><span className="metric-icon gold"><ShoppingBag size={20} /></span><small>NEW ORDERS</small><strong>{unseenCount}</strong><span>Not yet acknowledged</span></div></div><div className="staff-two-col"><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">RIGHT NOW</span><h2>Tables needing attention</h2></div><button onClick={() => setSection('tables')}>All tables <ArrowRight size={15} /></button></div>{tables.filter(table => table.unseen_orders || table.open_requests).length ? tables.filter(table => table.unseen_orders || table.open_requests).map(table => <button className="attention-row" key={table.id} onClick={() => { setSection('tables'); void openTable(table) }}><span className="table-circle">{table.label}</span><span><strong>{table.label}</strong><small>{table.unseen_orders ? `${table.unseen_orders} new order${table.unseen_orders === 1 ? '' : 's'}` : ''}{table.unseen_orders && table.open_requests ? ' · ' : ''}{table.open_requests ? `${table.open_requests} request${table.open_requests === 1 ? '' : 's'}` : ''}</small></span><ArrowRight size={16} /></button>) : <div className="staff-empty compact">All caught up. The dining room is in good hands.</div>}</section><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">UP NEXT</span><h2>Kitchen queue</h2></div><button onClick={() => setSection('kitchen')}>Open kitchen <ArrowRight size={15} /></button></div>{queue.length ? queue.slice(0, 5).map(line => <div className="queue-preview" key={line.line_id}><span className="queue-table">{line.table_label}</span><span><strong>{line.item_name}</strong><small>{line.queued_qty ? 'Waiting to start' : line.preparing_qty ? 'Preparing' : 'Ready to serve'}</small></span><b>×{line.queued_qty + line.preparing_qty + line.ready_qty}</b></div>) : <div className="staff-empty compact">No dishes in the queue right now.</div>}</section></div></>}
-        {section === 'kitchen' && <section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">LIVE ORDERS</span><h2>Kitchen queue</h2></div><div className="staff-head-actions" style={{ alignItems: 'center' }}><span className="staff-muted">{streamStatus === 'live' ? 'Live' : 'Updates every 10 seconds'}</span><button onClick={kitchenAlert.toggle} aria-pressed={!kitchenAlert.muted} aria-label={kitchenAlert.muted ? 'Turn the new-order sound on' : 'Turn the new-order sound off'}>{kitchenAlert.muted ? <BellOff size={17} /> : <Bell size={17} />}</button></div></div>{queue.length ? <div className="kitchen-grid">{queue.map(line => <article className="kitchen-card" key={line.line_id}><div className="kitchen-card-head"><span className="queue-table">{line.table_label}</span><span>Order {line.display_ref}{line.expected_ready_at && line.queued_qty + line.preparing_qty > 0 ? ` · due ${new Date(line.expected_ready_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span></div><h3>{line.item_name}</h3><p>{line.variant_name}{line.modifiers?.length ? ` · ${line.modifiers.map(option => option.option_name).join(', ')}` : ''}</p>{line.notes && <div className="kitchen-note">“{line.notes}”</div>}<div className="kitchen-progress"><span>{line.queued_qty} queued</span><span>{line.preparing_qty} preparing</span><span>{line.ready_qty} ready</span></div><div className="kitchen-actions">{line.queued_qty > 0 && <button disabled={busy} onClick={() => void progress(line, 'PREPARING', line.queued_qty)}><ChefHat size={16} /> Start {line.queued_qty}</button>}{line.preparing_qty > 0 && <button disabled={busy} onClick={() => void progress(line, 'READY', line.preparing_qty)}><Check size={16} /> Mark ready</button>}{line.ready_qty > 0 && <button disabled={busy} onClick={() => void progress(line, 'SERVED', line.ready_qty)}><UtensilsCrossed size={16} /> Served</button>}</div></article>)}</div> : <div className="staff-empty"><ChefHat size={32} /><h3>All clear in the kitchen</h3><p>New orders will show up here automatically.</p></div>}</section>}
+        {section === 'kitchen' && <KitchenView queue={queue} tasks={tasks} now={now} busy={busy} streamLive={streamLive} alert={kitchenAlert} act={act} />}
         {section === 'tables' && <><DiningTables tables={tables} selectedId={selectedTable?.id || null} canManage={canManage} onSelect={table => void openTable(table)} onCreate={createTable} onDelete={deleteTable} onError={setError} />
           {selectedTable && <section className="staff-panel visit-panel"><div className="staff-panel-head"><div><span className="staff-kicker">TABLE DETAILS</span><h2>{selectedTable.label}</h2></div><div className="staff-head-actions">{canManage && <><button disabled={busy} onClick={() => void viewQr(selectedTable)}>View / print QR</button><button disabled={busy} onClick={() => void rotateQr(selectedTable)}>Regenerate QR</button></>}<button onClick={() => { setSelectedTable(null); setDetail(null) }} aria-label="Close table"><X size={18} /></button></div></div>{detail ? <><div className="visit-summary"><div><small>STATUS</small><strong>{detail.reconciliation.status}</strong></div><div><small>ORDERS</small><strong>{detail.reconciliation.order_count}</strong></div><div><small>EFFECTIVE SUBTOTAL</small><strong>{money(detail.reconciliation.effective_subtotal_paise)}</strong></div><div><small>ITEMS OPEN</small><strong>{detail.reconciliation.outstanding_units}</strong></div></div>{detail.orders.map(order => <div className="visit-order" key={order.id}><div><strong>Order {order.display_ref}</strong><small>{new Date(order.placed_at || '').toLocaleString()}</small></div>{order.lines.map(line => <p key={line.id}>{line.quantity} × {line.item_name} · {line.variant_name}</p>)}{!order.seen_at && <button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/orders/${order.id}/seen`, {}), 'Order acknowledged.', reloadDetail)}>Acknowledge order</button>}</div>)}{canBill && <div className="billing-actions">{detail.reconciliation.status === 'OPEN' && <button className="staff-primary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/checkout`, {}), 'Checkout started.', reloadDetail)}><CreditCard size={17} /> Start checkout</button>}{detail.reconciliation.status === 'CHECKOUT' && <><button className="staff-secondary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/cancel-checkout`, {}), 'Ordering resumed.', reloadDetail)}>Return to ordering</button><form className="billing-form" onSubmit={event => { event.preventDefault(); void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/complete-billing`, { external_bill_ref: billRef, external_total_paise: Math.round(Number(billAmount) * 100), payment_method_label: billMethod }), 'Billing completed. Table is ready for the next visit.', async () => { setDetail(null); setSelectedTable(null) }) }}><h3>Complete external POS bill</h3><p>Serve or cancel every item and resolve requests first. The POS remains the payment source of truth.</p><input value={billRef} onChange={event => setBillRef(event.target.value)} placeholder="POS bill reference" required /><input type="number" min="0" step="0.01" value={billAmount} onChange={event => setBillAmount(event.target.value)} placeholder="Total paid (₹)" required /><input value={billMethod} onChange={event => setBillMethod(event.target.value)} placeholder="Payment method" required /><button className="staff-primary" disabled={busy}>Confirm completed bill</button></form></>}</div>}</> : <div className="staff-empty compact">This table has no active visit.</div>}</section>}
           <section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">GUEST CARE</span><h2>Service requests</h2></div><span className="staff-muted">{requests.length} open</span></div>{requests.length ? requests.map(request => <div className="request-row" key={request.id}><span className="queue-table">{request.table_label}</span><span><strong>{request.kind === 'BILL' ? 'Bill requested' : 'Waiter requested'}</strong><small>{new Date(request.requested_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span><button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/service-requests/${request.id}/resolve`, {}), 'Request resolved.', reloadDetail)}>Resolve</button></div>) : <div className="staff-empty compact">No open service requests.</div>}</section></>}
