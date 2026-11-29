@@ -84,7 +84,7 @@ Managers manage cashiers, kitchen staff and waiters; only owners manage managers
 
 ## Rate limits
 
-Requests over a limit receive HTTP 429 with code `RATE_LIMITED` and a `Retry-After` header. Limits are fixed windows defined in `api/security/limits.py` and stored in the Django cache, which is Redis (`REDIS_URL`) whenever `DJANGO_DEBUG=0`.
+Requests over a limit receive HTTP 429 with code `RATE_LIMITED` and a `Retry-After` header. On the Vercel + Render path the header does not reach the browser: `frontend/api/proxy.ts` passes through only `content-type`, `set-cookie`, `location`, `cache-control` and `referrer-policy`. The wait is still in the response body (`message`, and `details.retry_after` in seconds). Limits are fixed windows defined in `api/security/limits.py` and stored in the Django cache, which is Redis (`REDIS_URL`) whenever `DJANGO_DEBUG=0`.
 
 | Request | Limit | Counted per |
 | --- | --- | --- |

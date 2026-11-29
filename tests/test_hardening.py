@@ -1,3 +1,4 @@
+import logging
 import uuid
 from unittest.mock import patch
 
@@ -26,15 +27,32 @@ def test_health_is_ok_as_the_restricted_role(client):
     assert response.status_code == 200 and response.json() == {"status": "ok"}
 
 
-def test_health_refuses_a_role_that_bypasses_row_level_security(client):
+def test_health_refuses_a_role_that_bypasses_row_level_security(client, caplog):
     """APP_DB_USER left empty: the API would run as the table owner with RLS bypassed."""
+    override_warning = ("API is connected as a database role that bypasses row-level security; "
+                        "ALLOW_OWNER_DB_ROLE is set")
+
+    def warnings():
+        found = [r for r in caplog.records if r.name == "api.views" and r.getMessage() == override_warning]
+        assert all(r.levelno == logging.WARNING for r in found)
+        return len(found)
+
+    caplog.set_level(logging.WARNING, logger="api.views")
     with patch("api.views.one", return_value={"unrestricted": True}):
         with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=False):
             refused = client.get("/healthz")
+        assert warnings() == 0
         with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=True):
             allowed = client.get("/healthz")
+            assert warnings() == 1
+            client.get("/healthz")
+            assert warnings() == 2  # every time, not once per process
         with override_settings(DEBUG=True, ALLOW_OWNER_DB_ROLE=False):
             debug = client.get("/healthz")
+        assert warnings() == 2
+    with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=True):
+        client.get("/healthz")  # the restricted role with the flag left behind: nothing to warn about
+    assert warnings() == 2
     assert refused.status_code == 503 and refused.json() == {"status": "unsafe_database_role"}
     assert allowed.status_code == 200 and allowed.json() == {"status": "ok"}
     assert debug.status_code == 200

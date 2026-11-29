@@ -58,7 +58,7 @@ def test_list_sessions_and_sign_out_everywhere(alpha):
     assert phone.get("/api/v1/staff/me").status_code == 401
 
 
-def test_password_change_attempts_are_limited(alpha):
+def test_password_change_attempts_are_limited(alpha, frozen_limit_clock):
     """A stolen session must not be able to guess the current password quickly."""
     client = Client()
     csrf = login(client, alpha.owner_email)

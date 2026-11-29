@@ -1,4 +1,5 @@
 import os
+import time
 
 import psycopg
 import pytest
@@ -39,6 +40,13 @@ def _database_and_cache(db):
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture
+def frozen_limit_clock(monkeypatch):
+    """Rate limits use fixed windows; a test counting up to a limit must not straddle a window boundary."""
+    now = time.time()
+    monkeypatch.setattr("api.security.limits.time.time", lambda: now)
 
 
 @pytest.fixture

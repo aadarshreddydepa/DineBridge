@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api'
 import './account.css'
 
 export default function StaffSetup() {
-  const token = new URLSearchParams(window.location.search).get('token') || ''
+  // Read once into state, then drop it from the address bar and this history entry so it does not linger there.
+  const [token] = useState(() => new URLSearchParams(window.location.search).get('token') || '')
+  useEffect(() => { if (token) window.history.replaceState(null, '', '/staff/setup') }, [token])
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState(token ? '' : 'This link is incomplete. Ask your manager for a new one.')

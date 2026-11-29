@@ -58,9 +58,25 @@ Useful provider references: [Render Free limitations](https://render.com/docs/fr
 All staff must sign in again after step 2 (the session cookie format changed).
 
 1. Back up the database.
-2. Add the new settings to the API's environment: `REDIS_URL` and `TRUSTED_PROXY_COUNT` (both Compose files already supply them), a new `APP_DB_PASSWORD` of 16 or more characters, `APP_DB_USER` empty, and **temporarily** `ALLOW_OWNER_DB_ROLE=1`. Apply the migrations (`python db/migrate.py`) and deploy the new code. The runner applies every pending migration, 006 through 012, in one go; that is safe at this point because the API still connects as the owner, which row-level security does not restrict. Without `ALLOW_OWNER_DB_ROLE=1`, `/healthz` would return 503 here and the `web` container in `compose.aws.yaml`, which waits for a healthy API, would not start. Verify sign-in, an order, and kitchen progress.
+2. Update the checkout on the server and rebuild the images first (commands below); otherwise the migrations run from the old image, which does not contain them. Add the new settings to the API's environment: `REDIS_URL` and `TRUSTED_PROXY_COUNT` (both Compose files already supply them), a new `APP_DB_PASSWORD` of 16 or more characters, `APP_DB_USER` empty, and **temporarily** `ALLOW_OWNER_DB_ROLE=1`. Apply the migrations (`python db/migrate.py`) and deploy the new code. The runner applies every pending migration, 006 through 012, in one go; that is safe at this point because the API still connects as the owner, which row-level security does not restrict. Without `ALLOW_OWNER_DB_ROLE=1`, `/healthz` would return 503 here and the `web` container in `compose.aws.yaml`, which waits for a healthy API, would not start. Verify sign-in, an order, and kitchen progress.
 3. Run `python db/set_app_password.py` with `APP_DB_PASSWORD` set. This lets `dinebridge_app` log in.
 4. Set `APP_DB_USER=dinebridge_app` (or point `DATABASE_URL` at that role and `OWNER_DATABASE_URL` at the owner), **delete the `ALLOW_OWNER_DB_ROLE` line**, and recreate the API container so it picks up both changes. Check that `/healthz` returns `{"status":"ok"}`, then verify sign-in, an order, and kitchen progress again. Row-level security is now enforced.
-5. If anything misbehaves: clear `APP_DB_USER`, set `ALLOW_OWNER_DB_ROLE=1` again, and recreate the API container; it is back on the owner role at once. `db/rollback/009_disable_rls.sql` turns row-level security off entirely if needed. When the problem is fixed, repeat step 4 so the flag is removed again.
+5. If anything misbehaves: clear `APP_DB_USER`, set `ALLOW_OWNER_DB_ROLE=1` again, and recreate the API container; it is back on the owner role at once. `db/rollback/009_disable_rls.sql` turns row-level security off entirely if needed; it is not in the API image, so run it from the checkout (command below). When the problem is fixed, repeat step 4 so the flag is removed again.
 
-With `compose.aws.yaml`, "recreate the API container" is `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d api web` after editing `deploy/aws.env`, and steps 2 and 3 run as `... run --rm api python db/migrate.py` and `... run --rm api python db/set_app_password.py`.
+With `compose.aws.yaml`, step 2 begins on the server with (for a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning):
+
+```sh
+cd ~/dinebridge
+git pull --ff-only origin main
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build api web
+```
+
+Then edit `deploy/aws.env`. Steps 2 and 3 run as `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm api python db/migrate.py` and `... run --rm api python db/set_app_password.py`, and "deploy the new code" or "recreate the API container" is `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d api web`.
+
+The rollback file in step 5 is piped from the checkout into `psql` in the `db` container (database and owner are both `dinebridge` in `compose.aws.yaml`):
+
+```sh
+cd ~/dinebridge
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec -T db \
+  psql -v ON_ERROR_STOP=1 -U dinebridge -d dinebridge < db/rollback/009_disable_rls.sql
+```

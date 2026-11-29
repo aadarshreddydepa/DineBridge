@@ -7,7 +7,7 @@ from api.errors import DomainError
 from api.security.limits import Limit, client_ip
 
 
-def test_allows_up_to_limit_then_rejects():
+def test_allows_up_to_limit_then_rejects(frozen_limit_clock):
     limit = Limit("t_basic", 3, 60)
     for _ in range(3):
         limit.hit("someone")

@@ -41,6 +41,9 @@ def health(request):
         logger.critical("The API is connected as a database role that bypasses row-level security. "
                         "Set APP_DB_USER and APP_DB_PASSWORD (or point DATABASE_URL at the restricted role).")
         return Response({"status": "unsafe_database_role"}, status=503)
+    if role["unrestricted"] and not settings.DEBUG:
+        logger.warning("API is connected as a database role that bypasses row-level security; "
+                       "ALLOW_OWNER_DB_ROLE is set")
     return Response({"status": "ok"})
 
 
