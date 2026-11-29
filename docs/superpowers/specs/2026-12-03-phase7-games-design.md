@@ -1,6 +1,6 @@
 # Phase 7 design: table games
 
-Date: 2026-12-03. Status: awaiting review. Sources checked 2026-11-29 (section 11).
+Date: 2026-12-03. Status: awaiting review. Sources checked 2026-11-29 (section 11). Revised on 2026-12-04 while the implementation plan was written; the last section lists the revisions.
 
 ## Context
 
@@ -13,15 +13,15 @@ What exists and is used:
 | From | Used here | Change this phase asks of it |
 |---|---|---|
 | Phase 1 guest identity: a `browser_access` per scan, bound to a table and a visit generation (`expected_visit_number`), revoked when the visit closes | A player is a browser access. A table's players are the accesses of its current visit | None |
-| Phase 3 "the guest's current visit" (`services.guest_visit`) and visit states | Games need a visit that is `OPEN` or `CHECKOUT` | None |
+| Phase 3 "the guest's current visit" (`services.guest_visit`) and visit states | Games need a visit that is `OPEN` or `CHECKOUT`. `guest_visit` also returns a `PENDING` visit (`services.ACTIVE_VISIT`), so the games gate checks the status itself | None |
 | Phase 2 guest stream (`GET /events/stream`, `api/streams.py`) | Left exactly as it is. It keeps telling the guest app about orders while a game is open | **None, deliberately** |
 | Phase 2 `guest_route(stream=True)`, `StreamCap`, `Limit` | The game stream and its limits | New caps and limits |
 | Phase 2 Redis | Live game state and the game signals | None in configuration; section 5 notes what its eviction policy means |
 | Phase 3 Floor view | A Games panel for managers | One panel |
-| Phase 4 `hypothesis` (development dependency) | Property tests of the game rules | None |
+| `hypothesis` (development dependency) | Property tests of the game rules | Phase 4 adds it on its own branch; this phase adds the same package to the `dev` group, so the two branches join without a conflict of intent |
 | `frontend/Caddyfile.aws` | The game stream is proxied like the other two streams | One more path in the two matchers |
 
-One migration, `032_games`, assuming phase 6 takes 030–031.
+One migration, `032_games`, assuming phase 6 takes 030–031. On this phase's branch the newest earlier migration is `020`; `db/migrate.py` applies files in name order and keeps no expectation of consecutive numbers, so the gap is harmless.
 
 ## Goals
 
@@ -57,11 +57,12 @@ A player is one `browser_access` whose table has a visit in `OPEN` or `CHECKOUT`
 - A guest who has scanned but whose table has no visit sees "Games open once your table has ordered."
 - The server gives each access a **player ID**: 16 random URL-safe characters, kept in Redis for the life of the access. The `browser_access` ID is never sent to any client, as in every earlier phase.
 - One access is one player in one match at a time. Two tabs of one phone are the same player.
+- A table's room holds at most 12 players (the largest game takes 8); a thirteenth access is answered 409 `GAMES_BUSY`.
 
 ### Nicknames
 
 - Every player starts with a generated nickname of two words from fixed lists ("Mango Tiger", "Spicy Panda"): 40 food words × 40 animal words, both lists reviewed. Nobody has to type anything to play.
-- A player may replace it: 2–12 characters after Unicode NFKC normalisation; letters of any script, spaces, and at most two digits; no other characters; no leading or trailing space; unique at the table (a clash gets the next generated name instead).
+- A player may replace it: 2–12 characters after Unicode NFKC normalisation; letters of any script, spaces, and at most two digits; no other characters; no leading or trailing space; unique at the table, compared after folding (a clash gets the next generated name instead). Leading, trailing and repeated spaces are removed before the rules are applied.
 - **Rejected:** any name containing three or more digits (it could be part of a phone number), anything matching the blocklist after folding (lower case, accents stripped, repeated letters collapsed, common look-alike digits and symbols mapped to letters), and any name equal to a staff role word ("waiter", "manager", "staff", "admin", "DineBridge").
 - The blocklist is a file in the repository (`api/games/content/blocklist.txt`): English profanity and slurs, plus common Hindi, Telugu, Tamil, Kannada and Malayalam profanity in Latin transliteration and native script. It is matched as substrings for the strongest terms and as whole words for the rest, to limit false refusals. A refused name gets one message, "Please pick a different name", with a **Suggest one** button; the reason is not given.
 - A blocklist is not a guarantee. The backstops are that a nickname is short, is seen only by the table and, during a versus match, by one other table in the same room, and that a manager can see nicknames and remove a table from games (section 7).
@@ -89,7 +90,7 @@ Common to all:
 - **Sequence number.** Every stored state has `seq`, increased by one on every change. A move names the `seq` it was made against.
 - **Server time only.** Deadlines are timestamps set by the server. Clients show a countdown from the server's deadline and the time offset measured at load; a client's clock decides nothing.
 - **Timeouts without a ticker.** There is no background process per game. Every rule engine has `advance(state, now)`, a pure function that applies whatever time has caused (a turn timeout, the end of a reveal, a forfeit). It runs before every read and every move. When a client's countdown reaches zero it calls `POST …/tick`; the server ignores the client's opinion and runs `advance` with its own clock. A live game always has at least one connected client, so time always moves; a game with none is ended by its idle expiry.
-- **Presence.** While a player's game stream is open, the server refreshes a 30-second presence key every 15 seconds. `advance` treats a player with no presence as away: skipped in turn order, not counted in a quiz round. A returning player is back the moment their stream reopens.
+- **Presence.** While a player's game stream is open, the server refreshes a 30-second presence key every 15 seconds. `advance` treats a player with no presence as away: skipped in turn order, not counted in a quiz round. A returning player is back the moment their stream reopens. (Presence keys arrive with Quick Quiz, the first game that needs them. Pairs alone uses its own rule, three timeouts in a row, and a player marked away is back at their next request.)
 - **Reconnection.** The client keeps nothing authoritative. On load, or after any gap, it fetches the player's view and continues. A turn holder who returns inside their timer still has the turn.
 - **Pause.** In a within-table game any player may pause (for the food arriving). A pause lasts at most 3 minutes and then resumes by itself; a match paused three times ends. Versus matches cannot be paused.
 - **End.** A finished match shows the result for 60 seconds with **Play again** (a new match, same players) and **Done**.
@@ -102,11 +103,11 @@ The memory game. Cards lie face down; turn two; keep the turn on a match.
 | | |
 |---|---|
 | Board | 16 cards (8 pairs) for 1–3 players; 20 cards (10 pairs) for 4–6. Faces are food pictures drawn as emoji from a fixed list of 24 |
-| State | `board` (the face of each card: **server only**), `matched[]`, `open[]` (0–2 cards face up this turn), `reveal_until`, `order[]` (player IDs), `turn`, `scores{}`, `deadline_at`, `misses{}`, `seed` |
+| State | `board` (the face of each card: **server only**), `matched[]`, `open[]` (0–2 cards face up this turn), `reveal_until`, `order[]` (player IDs), `turn`, `scores{}`, `deadline_at`, `misses{}`, `away[]`, `turns`, `over`, `outcome`, `seed` (hex text: a 128-bit integer does not survive JSON in Lua) |
 | Move | `{"flip": cell}` |
 | Legal when | Status `PLAYING`; the mover holds the turn; `cell` is on the board, not matched, not already open; fewer than two cards are open; no reveal is running |
 | Effect | First card: face up. Second card, same face: both matched, +1 to the mover, the mover keeps the turn. Second card, different: both stay up until `reveal_until = now + 1.5 s`; then `advance` turns them down and passes the turn |
-| Turn timer | 20 seconds, restarted by each flip. On timeout the open card is turned down and the turn passes. Three timeouts in a row mark the player away |
+| Turn timer | 20 seconds, restarted by each flip. On timeout the open card is turned down and the turn passes. Three timeouts in a row mark the player away; when every player is away the match ends (`ABANDONED`) |
 | Win | All cards matched. Highest score wins; equal scores share it. With one player the result is the number of turns taken |
 | Hidden information | A player's view contains a card's face only if it is matched or currently open. The board itself never leaves the server |
 | Shuffle | `random.Random(seed)` with a 128-bit seed from `secrets`; the seed stays in the state so a finished match can be replayed in a test |
@@ -214,7 +215,7 @@ WebSockets earn their cost for fast two-way traffic. Turn-based games on a resta
 ### Three things kept apart from ordering
 
 1. **Game signals never enter `domain_event` or the outbox.** `append_event` takes the outlet's event mutex, which every order and every status change also takes; a card flip must not queue behind, or ahead of, a kitchen ticket. Game signals are published straight to Redis and are not durable.
-2. **A separate stream route.** `GET /games/stream` is a new generator in `api/games/stream.py`. The ordering stream's code (`api/streams.py`) and route are not touched, so the guest's order updates keep arriving through the path that phases 2 and 3 tested.
+2. **A separate stream route.** `GET /games/stream` is a new generator in `api/games/stream.py`, with its own view in `api/games/views.py` (it does not use `views._open_stream`). The ordering stream's code (`api/streams.py`) and route are not touched, so the guest's order updates keep arriving through the path that phases 2 and 3 tested.
 3. **Separate caps.** Game streams count against their own limits (section 6), so a room full of players cannot use up the stream slots that order tracking needs.
 
 ### Protocol
@@ -231,18 +232,18 @@ data: {"t":"end","m":"Qm3…","why":"STAFF_ENDED"}       the match is over
 
 A signal never carries game state. State is returned only by requests that build the **player's view**, in one function per game (`view_for(state, player_id)`), which is the single place hidden information is removed.
 
-Each stream subscribes to two Redis channels: its table's (`gt:{outlet}:{table}:{generation}`) and, when versus play is on, the outlet's lobby (`gl:{outlet}`). A versus match publishes to both tables' channels. Every 15 seconds the stream checks that the access is still valid and its visit still active, and ends itself if not.
+Each stream subscribes to two Redis channels: its table's (`gt:{tenant}:{outlet}:{visit}`) and, when versus play is on, the outlet's lobby (`gl:{tenant}:{outlet}`). A versus match publishes to both tables' channels. Every 15 seconds the stream checks that the access is still valid, its visit still `OPEN` or `CHECKOUT` and games still on; if not it ends the table's live match (`VISIT_CLOSED` or `SWITCHED_OFF`), sends the `end` frame and ends itself.
 
 **Requests.** All `guest_route`; all JSON.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `/games` | | `{enabled, reason?, me: {player_id, nickname}, table: {team_name, players: [{player_id, nickname, present}]}, catalogue: [{game, min, max}], match: view or null, versus: {enabled, challenge: … or null}}` |
+| GET | `/games` | | 200 also when games are off for this guest (`{enabled: false, reason}` and nothing else), so the screen can say why. When on: `{enabled, me: {player_id, nickname}, table: {team_name, players: [{player_id, nickname, present}]}, catalogue: [{game, min, max}], match: view or null, versus: {enabled, challenge: … or null}}` |
 | PUT | `/games/me` | `{nickname}` or `{suggest: true}` | `{player_id, nickname}`; 422 `NICKNAME_REJECTED` |
 | POST | `/games/matches` | `{game}` | 201 `view`; 409 `TABLE_IN_MATCH` |
 | GET | `/games/matches/{match_id}` | | `view` |
 | POST | `/games/matches/{match_id}/join`, `/leave`, `/start`, `/pause`, `/resume` | `{seq}` | `view` |
-| POST | `/games/matches/{match_id}/moves` | `{seq, move}` | 200 `view`; 409 `STALE_SEQ` with the current view; 422 `ILLEGAL_MOVE` with the current view; 409 `MATCH_ENDED` |
+| POST | `/games/matches/{match_id}/moves` | `{seq, move}` | 200 `view`; 409 `STALE_SEQ` with the current view; 422 `ILLEGAL_MOVE` with the current view; 409 `MATCH_ENDED`. The view travels in the error body's `details.view` (`api/errors.py` puts extra data under `details`) |
 | POST | `/games/matches/{match_id}/tick` | `{seq}` | `view` (runs `advance`; never an error for being early) |
 | POST | `/games/matches/{match_id}/reactions` | `{emoji}` | 204 |
 | GET | `/games/lobby` | | `{challenges: [{challenge_id, game, team_name, players, expires_at}]}` |
@@ -251,7 +252,7 @@ Each stream subscribes to two Redis channels: its table's (`gt:{outlet}:{table}:
 | POST | `/games/challenges/{challenge_id}/accept` | | 201 `view`; 409 `CHALLENGE_GONE` |
 | POST | `/games/challenges/{challenge_id}/hide` | | 204 |
 
-A `view` always has `{match_id, game, mode, status, seq, server_now, deadline_at, players, you, result?}` plus the game's own fields.
+A `view` always has `{match_id, game, mode, status, seq, server_now, deadline_at, players, you, result?}` plus the game's own fields. Times are seconds since the epoch as numbers. `you` is `{player_id, joined}`: a player of the table who has not joined the match may read its view, which holds nothing hidden.
 
 `match_id` and `challenge_id` are 128-bit random values. They are not relied on for secrecy: every request checks that the caller's table and visit generation are among the match's.
 
@@ -261,16 +262,17 @@ A `view` always has `{match_id, game, mode, status, seq, server_now, deadline_at
 
 | Key | Holds | Expiry |
 |---|---|---|
-| `g:player:{access_id}` | Player ID, nickname | 12 hours |
-| `g:table:{outlet}:{table}:{generation}` | Player IDs, team name, live match ID, hidden teams, blocked flag | 12 hours, refreshed on use |
+| `g:room:{tenant}:{outlet}:{visit}` | The table's room: its players (access ID → player ID and nickname), team name, live match ID, hidden teams, blocked flag | 12 hours, refreshed on use |
 | `g:match:{match_id}` | The whole match state as JSON, including hidden parts | 30 minutes, refreshed on every change |
 | `g:present:{match_id}:{player_id}` | Presence | 30 seconds |
-| `g:lobby:{outlet}` | Open challenges | Each challenge 3 minutes |
-| `g:live:{outlet}` | IDs of live matches, for the staff panel and the per-outlet cap | Pruned on read |
-| `g:seen:{outlet}:{table}:{generation}` | Quiz questions already asked | 12 hours |
+| `g:lobby:{tenant}:{outlet}` | Open challenges | Each challenge 3 minutes |
+| `g:live:{tenant}:{outlet}` | IDs of live matches, for the staff panel and the per-outlet cap | Pruned on write |
+| `g:seen:{tenant}:{outlet}:{visit}` | Quiz questions already asked | 12 hours |
 
-- **Atomic moves.** A move is applied by one Lua script: read the match, compare `seq`, write the new state, publish the signal. The script is given the new state computed by Python from the state it read, so the rules stay in Python and the swap is atomic; on a mismatch the request reloads and, for a `tick`, simply returns the newer view.
-- **Size.** A match is under 4 KB; a player under 200 bytes. Forty matches and three hundred players in an outlet are a quarter of a megabyte.
+Every key is a JSON document with a version field `v`; a match's `seq` is its `v`.
+
+- **Atomic moves.** A move is applied by one Lua script: read the match, compare `seq`, write the new state, publish the signal. The same compare-and-set is the only way any key is written, so the store has four operations: get, compare-and-set (with an optional signal), delete, publish. The script is given the new state computed by Python from the state it read, so the rules stay in Python and the swap is atomic; on a mismatch the request reloads and, for a `tick`, simply returns the newer view.
+- **Size.** A match is under 4 KB; a player under 200 bytes; the store refuses any document over 16 KB. Forty matches and three hundred players in an outlet are a quarter of a megabyte.
 - **Eviction and restarts.** Redis runs without persistence and with `allkeys-lru` at 128 MB. A restart ends every live game; under memory pressure a game could be evicted. Both are acceptable for a casual game and are handled as one case: a request for a match that is not there answers 409 `MATCH_ENDED` and the screen says "That game has ended — start another?". No game data is important enough to change the Redis configuration that rate limits and event delivery rely on.
 - **Redis unavailable.** Every games route answers 503 `GAMES_UNAVAILABLE`, the tab shows "Games are taking a break", and nothing else in the guest app is affected: ordering does not depend on Redis for correctness (phase 2).
 - The store is an interface, `GameStore`, with `RedisStore` and an in-process `MemoryStore` for tests and single-process development.
@@ -281,25 +283,25 @@ A `view` always has `{match_id, game, mode, status, seq, server_now, deadline_at
 
 | Column | Type, default, constraints |
 |---|---|
-| `outlet_id` | `uuid PRIMARY KEY`; with `tenant_id`, FK `outlet(tenant_id, id)` |
+| `outlet_id` | `uuid PRIMARY KEY`; with `tenant_id`, FK `outlet(tenant_id, id)`, `ON DELETE RESTRICT` |
 | `enabled` | `boolean NOT NULL DEFAULT false` |
 | `versus_enabled` | `boolean NOT NULL DEFAULT false`; `CHECK (NOT versus_enabled OR enabled)` |
 | `games` | `text[] NOT NULL DEFAULT '{PAIRS,QUICK_QUIZ,QUIZ_DUEL,FOUR_IN_A_ROW}'`, a subset of those four |
-| `quiet_hours` | `jsonb NOT NULL DEFAULT '[]'`: at most 6 entries `{days: [1–7], from: "HH:MM", to: "HH:MM"}` in the outlet's time zone; validated by the serializer |
+| `quiet_hours` | `jsonb NOT NULL DEFAULT '[]'`: at most 6 entries `{days: [1–7], from: "HH:MM", to: "HH:MM"}` in the outlet's time zone (`outlet.timezone`); day 1 is Monday; `from` is included and `to` is not; a window whose `to` is not after its `from` runs past midnight and belongs to the day it starts on; validated by the serializer, and the column has a CHECK that it is an array |
 | `paused_until` | `timestamptz` — "pause games for an hour" |
-| `version`, `updated_at`, `updated_by_id` | As on other settings tables |
+| `version`, `updated_at`, `updated_by_id` | `version integer NOT NULL DEFAULT 1` (raised by every update; a `PATCH` may send `expected_version`), `updated_at timestamptz NOT NULL DEFAULT now()`, `updated_by_id uuid REFERENCES staff_user(id) ON DELETE RESTRICT` (NULL until someone changes the row). No earlier settings table has all three; these are the definitions |
 
 **`game_match`** — one row per finished match, for the owner's question "does anyone use this" and as the record of staff interventions. Insert-only.
 
 `id`, `tenant_id`, `outlet_id`, `game`, `mode CHECK IN ('TABLE','VERSUS')`, `table_id`, `visit_id`, `opponent_table_id`, `opponent_visit_id` (composite foreign keys to `dining_table` and `dining_visit` in the existing style), `players smallint`, `opponent_players smallint`, `started_at`, `ended_at`, `end_reason CHECK IN ('FINISHED','FORFEIT','ABANDONED','VISIT_CLOSED','STAFF_ENDED','SWITCHED_OFF','EXPIRED')`, `ended_by_id` (staff, when `STAFF_ENDED`), `outcome CHECK IN ('A','B','DRAW','NONE')`.
 
-It holds **no nickname, no score per player and no move**. It is written once, when a match ends, by a plain insert in its own short transaction outside any ordering transaction, with no `domain_event`; if the insert fails it is logged and dropped. Index `game_match_outlet_time_idx ON game_match(outlet_id, started_at)`.
+It holds **no nickname, no score per player and no move**. It is written once, when a match ends, by a plain insert in its own short transaction outside any ordering transaction, with no `domain_event`; if the insert fails it is logged and dropped. The insert's foreign-key checks take a `FOR KEY SHARE` lock on the visit's and the table's rows for the length of that one statement: it can wait behind an ordering transaction that holds the table row `FOR UPDATE`, and it can make one wait for a moment. It is the only lock games ever take on an ordering table, once per match and never during play. Index `game_match_outlet_time_idx ON game_match(outlet_id, started_at)`.
 
-Both tables have `ENABLE ROW LEVEL SECURITY` and the `tenant_isolation` policy in the migration. Privileges for `dinebridge_app`: `outlet_games_settings` — `SELECT`, `INSERT`, `UPDATE`, no `DELETE`; `game_match` — `SELECT`, `INSERT` only, with `reject_ledger_mutation()` on update and delete.
+Both tables have `ENABLE ROW LEVEL SECURITY` in the migration. `game_match` has the `tenant_isolation` policy. `outlet_games_settings` is read by guests and written by staff, so its policies are split the way `floor_duty`'s are: `tenant_read` (`SELECT`) and `tenant_insert` (`INSERT`, for the outlet trigger, which runs as whoever inserts the outlet) need only the tenant; `staff_update` (`UPDATE`) needs the tenant and `app_staff_in_tenant()`, so a guest's context can never change a switch. Privileges for `dinebridge_app`: `outlet_games_settings` — `SELECT`, `INSERT`, `UPDATE`, no `DELETE`; `game_match` — `SELECT`, `INSERT` only (`UPDATE` and `DELETE` revoked), with `reject_ledger_mutation()` on update and delete.
 
 **Exception to the house rule, stated plainly:** game moves and results are not business state. They write no `audit_event` and no `domain_event` and take no row lock on any ordering table. Staff actions on games (settings, ending a match, blocking a table) are business state and follow the rule: `audit_event` plus `append_event`, in one transaction.
 
-Settings are read from PostgreSQL through the Django cache with a 30-second lifetime, cleared on update, so a move does not add a settings query to the two that authenticate the guest.
+Settings are read from PostgreSQL through the Django cache with a 30-second lifetime, cleared on update, so a move does not add a settings query. A game request therefore runs three `SELECT`s: the two that authenticate the guest and `guest_visit` (the table's visit and its status), plus one settings read per outlet every 30 seconds. With the shared Redis cache a switch takes effect at the next request; in a single process without Redis (development) likewise.
 
 ## 6. Isolation, limits and safety
 
@@ -307,12 +309,12 @@ Settings are read from PostgreSQL through the Django cache with a 30-second life
 
 | Rule | How it is enforced |
 |---|---|
-| A guest reaches only their own table's games | The table, outlet and visit generation in every key come from the authenticated access, never from the request. A request names only a `match_id` or `challenge_id`, and the handler checks the caller's `(table, generation)` is in the match |
+| A guest reaches only their own table's games | The tenant, outlet and visit in every key come from the authenticated access (`services.guest_visit`), never from the request. The visit ID, not the table and generation: a party moved to another table (`visits.move_visit`) keeps its visit and its game. A request names only a `match_id` or `challenge_id`, and the handler checks the caller's room is one of the match's |
 | A guest reaches only versus matches their table joined | The same check; the opposing table is in the match only because someone at it accepted |
 | Another outlet or tenant cannot be reached | Outlet-scoped keys; lobby and challenge lookups are inside `g:lobby:{own outlet}` |
-| A previous visit's guests cannot rejoin | Keys include the visit generation; the access of a closed visit is revoked and gets 401 from `guest_route` |
-| Games end when the visit closes | Closing a visit revokes its accesses (existing behaviour, unchanged). Every game request and the stream's 15-second check then fail; the players' presence lapses; `advance` ends the match as `VISIT_CLOSED` (or forfeits it, in versus). **No code in the closing transaction knows about games** |
-| Nothing about another table's orders is exposed | Game views are built only from game state. No game module imports the order, bill or table-snapshot functions; a test asserts the import graph. A view contains nicknames, a team name, scores and the board — and no table label, visit ID, order, amount or staff name |
+| A previous visit's guests cannot rejoin | Keys include the visit ID; the access of a closed or voided visit is revoked and gets 401 from `guest_route` |
+| Games end when the visit closes | Closing a visit revokes its accesses (existing behaviour, unchanged). Every game request then fails with 401. The first game stream of the table to reach its 15-second check ends the match as `VISIT_CLOSED` (or forfeits it, in versus) and tells the other streams; with no stream open the match can no longer be reached by anyone and expires. **No code in the closing transaction knows about games** |
+| Nothing about another table's orders is exposed | Game views are built only from game state. No game module uses the order, bill or table-snapshot functions; a test asserts the import graph: from `api.services` the games package uses `guest_visit` and, in the staff settings module only, `audit` and `append_event`. A view contains nicknames, a team name, scores and the board — and no table label, visit ID, order, amount or staff name |
 | Staff reach only their outlet's games | `staff_route(entity="outlet")`; the match is looked up inside `g:live:{that outlet}` |
 
 ### Limits
@@ -326,11 +328,12 @@ Settings are read from PostgreSQL through the Django cache with a 30-second life
 | `GAME_NICK` | access | 5 per 10 minutes |
 | Game streams | access | 2 at once (`StreamCap`) |
 | Game streams | client address | 150 at once, counted apart from the 150 ordering streams |
-| Game streams | outlet | 120 at once; beyond it the tab says "Games are busy — try again in a few minutes" |
+| Game streams | outlet | 120 at once; beyond it 429 `GAMES_BUSY` and the tab says "Games are busy — try again in a few minutes" |
 | Live matches | outlet | 40 |
 | Live matches | table | 1 |
+| Players | table's room | 12 |
 
-Game requests also count against the existing `GUEST_DEFAULT` (120 per minute per access). A player who exhausts it cannot place an order for the rest of that minute; the game client therefore sends at most one tick per deadline and never polls while its stream is open, which keeps a normal game under 20 requests a minute.
+Game requests also count against the existing `GUEST_DEFAULT` (120 per minute per access). A player who exhausts it cannot place an order for the rest of that minute; the game client therefore sends at most one tick per deadline and never polls while its stream is open, which keeps a normal game under 20 requests a minute. The games client fetches the CSRF token once and reuses it: `api.ts::mutate` asks `/api/v1/csrf` before every write, and that public route is limited per client address, which a whole dining room shares.
 
 ### No chat
 
@@ -365,9 +368,9 @@ Floor view → **Games** panel (owner and manager; waiters see the count only):
 - **End** on any match (`STAFF_ENDED`; the players see "The restaurant has ended this game").
 - **Remove from games** on a table: ends its match and blocks games for that table until its visit closes. This is the remedy for an offensive nickname or a rowdy table.
 
-What switching off does: the next request of every client gets `GAMES_OFF`; `advance` ends every live match as `SWITCHED_OFF`; open challenges are deleted; the guest app's Games tab disappears at its next config fetch, which the `outlet.` event triggers at once.
+What switching off does: the next request of every client gets `GAMES_OFF`; `advance` ends every live match as `SWITCHED_OFF`; open challenges are deleted; the guest app's Games tab disappears at its next config fetch, which the `outlet.` event triggers at once (from this phase on the guest app refetches the public config, as well as the menu, on `menu.changed`).
 
-**Kill switches**, outermost first: `GAMES_ENABLED` on the deployment (default `0`; when `0` the routes answer 404 and the guest bundle never requests the games chunk); the outlet's `enabled`; `paused_until` and quiet hours; a table's block.
+**Kill switches**, outermost first: `GAMES_ENABLED` on the deployment (default `0`; when `0` the routes answer 404 `NOT_FOUND` to an authenticated caller — an unauthenticated one gets the decorator's 401 first — the public config says `games.enabled: false`, and the guest bundle never requests the games chunk); the outlet's `enabled`; `paused_until` and quiet hours; a table's block.
 
 ## 8. Routes, roles and events
 
@@ -387,11 +390,11 @@ All paths have the `/api/v1` prefix.
 | PATCH | `/staff/outlets/{outlet_id}/games/settings` | staff | outlet | `OWNER`, `MANAGER` | `GAMES_CONFIG` 30/hour per user |
 | POST | `/staff/outlets/{outlet_id}/games/matches/{match_id}/end` | staff | outlet | `OWNER`, `MANAGER` | staff default |
 | POST | `/staff/tables/{table_id}/games/block` | staff | table | `OWNER`, `MANAGER` | staff default |
-| GET | `/outlets/{outlet_id}/config` (existing) | public | — | — | adds `games: {enabled, versus}` |
+| GET | `/outlets/{outlet_id}/config` (existing) | public | — | — | adds `games: {enabled, versus}`: `enabled` means playable now (the deployment switch, the outlet's switch, no pause, outside quiet hours) |
 
 - **No new `resolve_entity` kind.** Matches and challenges are not database entities; guest routes take no entity, and staff routes authorise on `outlet` or `table`, which exist.
 - Every guest route first requires: `GAMES_ENABLED`, the outlet's settings allowing play now, an access with an `OPEN` or `CHECKOUT` visit, and a table that is not blocked. Otherwise 409 `GAMES_OFF` with `reason` in `DISABLED`, `QUIET_HOURS`, `PAUSED`, `NO_VISIT`, `TABLE_BLOCKED`.
-- Error codes: `GAMES_OFF`, `GAMES_UNAVAILABLE` (503), `GAMES_BUSY`, `TABLE_IN_MATCH`, `MATCH_ENDED`, `NOT_IN_MATCH` (403), `STALE_SEQ`, `ILLEGAL_MOVE` (422), `NICKNAME_REJECTED` (422), `CHALLENGE_GONE`.
+- Error codes: `GAMES_OFF`, `GAMES_UNAVAILABLE` (503), `GAMES_BUSY` (409; 429 for the outlet's stream cap), `TABLE_IN_MATCH`, `MATCH_ENDED`, `MATCH_FULL` (409), `NOT_IN_MATCH` (403), `STALE_SEQ`, `ILLEGAL_MOVE` (422), `INVALID_REQUEST` (400, a malformed body), `NICKNAME_REJECTED` (422), `CHALLENGE_GONE`.
 
 | Action | Owner, manager | Waiter | Kitchen, cashier | Guest |
 |---|---|---|---|---|
@@ -405,7 +408,7 @@ All paths have the `/api/v1` prefix.
 
 | Event type | Payload | Guest allow-list |
 |---|---|---|
-| `outlet.games_settings_updated` | `{outlet_id}` | Reaches guests as `menu.changed` through the existing `outlet.` prefix, so the guest app refetches the public config and shows or hides the tab |
+| `outlet.games_settings_updated` | `{outlet_id}` | Reaches guests as `menu.changed` through the existing `outlet.` prefix. The guest app refetched only the menu on that signal; from this phase it refetches the public config too, and so shows or hides the tab |
 | `games.match_ended_by_staff` | `{match_id, table_id}` | No |
 | `games.table_blocked` | `{table_id}` | No |
 
@@ -415,9 +418,9 @@ These three are the only `domain_event` rows this phase writes, all from staff a
 
 ### Living beside ordering
 
-- **A tab, never a takeover.** "Games" is a tab in the guest app beside the menu and "Your table". It appears only when the public config says games are on.
-- **Order status stays on screen.** While the Games tab is open, a strip at the top shows the table's order state from the same `/table` snapshot the rest of the app uses ("3 dishes being prepared · about 8 min", "Food is ready", "Bill requested"); tapping it goes to "Your table". The cart button and **Call waiter** stay in the header.
-- **Food interrupts the game.** The guest app already refetches `/table` when the ordering stream signals `line.progress`. When that refetch shows units of the table newly `READY`, a banner slides over the game: "Your food is on its way". When units are newly `SERVED`: "Your food has arrived — pause the game?" with **Pause** and **Keep playing** (in a versus match: **Step away**, which marks the player absent). The same banner announces "Your bill is ready" on `bill.issued`.
+- **A tab, never a takeover.** "Play" is a tab in the guest app's bottom navigation beside "Menu", "Our table" and "Basket" (`activeTab` gains `'games'`). It appears only when the public config says games are on.
+- **Order status stays on screen.** While the Games tab is open, a strip at the top shows the table's order state from the same `/table` snapshot the rest of the app uses ("3 dishes being prepared · about 8 min", "Food is ready", "Bill requested"); tapping it goes to "Our table". The cart button and **Call waiter** stay in the header.
+- **Food interrupts the game.** The guest app already refetches `/table` when the ordering stream signals `line.progress`. When that refetch shows units of the table newly `READY`, a banner slides over the game: "Your food is on its way". When units are newly `SERVED`: "Your food has arrived — pause the game?" with **Pause** and **Keep playing** (in a versus match: **Step away**, which marks the player absent). A waiter answering the table's call is announced the same way ("Ravi is on the way", from the snapshot's request). The same banner announces "Your bill is ready" on `bill.issued` once phase 4 is joined.
 - **Failure is contained.** The games code is a separate lazily loaded chunk inside its own error boundary. If it fails to load or throws, the tab shows "Games are not available right now" and the rest of the app is untouched. With `GAMES_ENABLED=0` or games off at the outlet, the chunk is never requested.
 - **When the visit closes**, the app's existing handling of a revoked access takes over; the game screen shows "Thanks for playing" for a moment first.
 
@@ -462,7 +465,7 @@ A pilot outlet runs step 1 for two weeks before step 3 is switched on anywhere.
 |---|---|
 | `032_games` | `outlet_games_settings` with a row per existing outlet (everything off) and the outlet trigger; `game_match` with its guard trigger and index; policies and privileges |
 
-Nothing existing is altered. `frontend/Caddyfile.aws` adds `/api/v1/games/stream` to the `@not_stream` and `@stream` matchers. Compose adds `GAMES_ENABLED` to `api`. Code lives in `api/games/` (`engines/pairs.py`, `engines/quiz.py`, `engines/four.py`, `store.py`, `players.py`, `lobby.py`, `stream.py`, `views.py`, `content/`) and `frontend/src/guest/games/`.
+Nothing existing is altered. `frontend/Caddyfile.aws` adds `/api/v1/games/stream` to the `@not_stream` and `@stream` matchers. Compose adds `GAMES_ENABLED` to `api`. Code lives in `api/games/` (`engines/pairs.py`, `engines/quiz.py`, `engines/four.py`, `match.py`, `store.py`, `players.py`, `service.py`, `config.py`, `lobby.py`, `stream.py`, `views.py`, `staff_views.py`, `content/`) and `frontend/src/games/` (the guest app's components live directly in `frontend/src/`; there is no `guest/` directory).
 
 Rollout:
 
@@ -554,3 +557,29 @@ Work proceeds on the recommended default for each.
 | 8 | Should a restaurant be able to add its own quiz questions (about its food, its city) | Not in this phase; content is reviewed centrally |
 | 9 | Should games be blocked automatically at busy times | No automatic rule; the manager sets quiet hours or presses "Pause games" |
 | 10 | May a guest play before staff have confirmed the table | No: games need a confirmed visit, so a photo of a QR code cannot be used to join a room's lobby |
+
+## Revisions made while planning (2026-12-04)
+
+Made while writing `docs/superpowers/plans/2026-12-04-phase7-games.md` against the finished phase 3 code. Each is applied in place above.
+
+| # | Was | Is | Why |
+|---|---|---|---|
+| 1 | Room, channel and "seen" keys named `{outlet}:{table}:{generation}` | Keys name `{tenant}:{outlet}:{visit}`, the visit ID coming from `services.guest_visit(access)` | `visits.move_visit` gives a moved visit a new table and a new visit number (the accesses follow by cascade). Keys by table and generation would orphan a live game at every table move; the visit ID survives it and is just as unreachable for another table or an earlier visit |
+| 2 | A separate `g:player:{access_id}` key | Players live inside the room document | Nickname uniqueness at a table becomes one compare-and-set on one document; nothing else read the player key |
+| 3 | Games need "a visit" from `guest_visit` | The gate checks `status IN ('OPEN','CHECKOUT')` itself | `guest_visit` returns `PENDING` visits too (`services.ACTIVE_VISIT`) |
+| 4 | Closing a visit: "presence lapses; `advance` ends the match" | The game stream's 15-second check ends the match and signals `end`; otherwise the match is unreachable and expires | Every access of a closed visit is revoked, so no request is left to run `advance` |
+| 5 | `hypothesis` comes from phase 4 | This phase adds it to the `dev` group too | Phase 4 is on another branch |
+| 6 | "A move does not add a settings query to the two that authenticate the guest" | Three `SELECT`s per game request: two for authentication, one for the visit | The visit's status has to be read on every request for the kill switch and the isolation rule; it is one indexed read |
+| 7 | `outlet.games_settings_updated` "so the guest app refetches the public config" | The guest app is changed to refetch the config on `menu.changed` | `App.tsx::onStreamEvent` refetches only the menu |
+| 8 | `GAMES_ENABLED=0`: "the routes answer 404" | 404 `NOT_FOUND` for an authenticated caller; 401 first for anyone else | `guest_route` and `staff_route` authenticate before the view runs, and the routes stay declared so the declaration test sees them |
+| 9 | Both tables: the `tenant_isolation` policy | `outlet_games_settings` has `tenant_read`, `tenant_insert` and `staff_update` | Guests read the row under a tenant-only context and must never be able to change it (the pattern of `floor_duty`, migration 016) |
+| 10 | `version`, `updated_at`, `updated_by_id` "as on other settings tables" | Defined in the table | No earlier settings table has the three |
+| 11 | `game_match` "takes no row lock on any ordering table" | States the `FOR KEY SHARE` its foreign keys take for one statement | A composite foreign key to `dining_visit` and `dining_table` cannot be checked without it |
+| 12 | Tab called "Games", beside "Your table"; code in `frontend/src/guest/games/` | Tab "Play" beside "Menu", "Our table", "Basket"; code in `frontend/src/games/` | The names and layout of the phase 3 guest app |
+| 13 | Nothing about the CSRF fetch | The games client reuses one CSRF token | `api.ts::mutate` fetches `/api/v1/csrf` before each write; per-address `PUBLIC_DEFAULT` is shared by the dining room |
+| 14 | `GET /games` refused with 409 when games are off | 200 `{enabled: false, reason}` | The spec gave the route both behaviours; the screen needs the reason ("Games open once your table has ordered") |
+| 15 | Error codes | Adds `MATCH_FULL` and `INVALID_REQUEST`; `GAMES_BUSY` is 429 on the stream cap; error bodies carry the view under `details.view` | Cases the list did not name; the shape `api/errors.py` gives every error |
+| 16 | Quiet hours: days and times only | Monday is 1, `from` inclusive, `to` exclusive, wrap past midnight defined | Needed to implement and test them |
+| 17 | Pairs state | Adds `away`, `turns`, `over`, `outcome`; the seed is hex text; all players away ends the match | What the rules already implied; a 128-bit integer is not safe in JSON handled by Lua |
+| 18 | No cap on a table's players | 12 per room | An access is minted per scan, so the room needs a bound |
+| 19 | Banner on food and bill only | Also when a waiter answers the table's call | Asked for with the first increment; the snapshot already carries it |
