@@ -78,7 +78,12 @@ export default function StaffApp() {
   // The unseen-order total of the last refresh, and the outlet it was for.
   const unseenBefore = useRef<{ outlet: string; count: number } | null>(null)
   const kitchenAlert = useKitchenAlert()
+  // Until when a stream `order.placed` has already sounded for the refetch that follows it.
+  const streamAlertUntil = useRef(0)
   const streamStatus = useEventStream(outletId && user ? `/api/v1/staff/outlets/${outletId}/events/stream` : null, onStreamEvent)
+  // Only this boolean drives the poll below: a failing stream flips between connecting and down
+  // every few seconds, and an interval recreated on each flip would never fire.
+  const streamLive = streamStatus === 'live'
   useEffect(() => {
     if (!outletId || !user) return
     unseenBefore.current = null
@@ -89,9 +94,9 @@ export default function StaffApp() {
   useEffect(() => {
     if (!outletId || !user) return
     // With a live stream this is only a safety net; without one it is the old 10-second poll.
-    const timer = window.setInterval(() => void refresh(outletId, true), streamStatus === 'live' ? 60000 : 10000)
+    const timer = window.setInterval(() => void refresh(outletId, true), streamLive ? 60000 : 10000)
     return () => window.clearInterval(timer)
-  }, [outletId, user?.id, streamStatus])
+  }, [outletId, user?.id, streamLive])
 
   async function bootstrap() {
     setChecking(true)
@@ -114,9 +119,10 @@ export default function StaffApp() {
       ])
       // Orders that arrive by polling (streams off, down, or this tab over the stream cap) must
       // sound too. Not on the first load after sign-in or an outlet switch: nothing to compare with.
+      // Not when the stream has just sounded for the same order: one order, one beep.
       const unseen = tableData.tables.reduce((sum, table) => sum + Number(table.unseen_orders || 0), 0)
       const before = unseenBefore.current
-      if (before && before.outlet === id && unseen > before.count) kitchenAlert.play()
+      if (before && before.outlet === id && unseen > before.count && Date.now() > streamAlertUntil.current) kitchenAlert.play()
       unseenBefore.current = { outlet: id, count: unseen }
       setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig)
       if (!quiet) { setBrandName(outletConfig.display_name); setPrimaryColor(outletConfig.primary_color); setAccentColor(outletConfig.accent_color) }
@@ -134,7 +140,7 @@ export default function StaffApp() {
     }
   }
   function onStreamEvent(event: StreamEvent) {
-    if (event.type === 'order.placed') kitchenAlert.play()
+    if (event.type === 'order.placed') { kitchenAlert.play(); streamAlertUntil.current = Date.now() + 5000 }
     // A burst of events (one order can emit several) becomes one refetch.
     window.clearTimeout(refreshTimer.current)
     refreshTimer.current = window.setTimeout(() => void refresh(outletId, true), 250)

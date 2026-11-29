@@ -75,6 +75,11 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
       window.location.assign('/staff')
     })
   }
+  // The sidebar that holds the usual sign-out button is hidden on a phone.
+  async function signOut() {
+    setBusy(true)
+    try { await api.post('/api/v1/staff/logout', {}) } finally { window.location.assign('/staff') }
+  }
   const signOutEverywhere = () => run(async () => { await api.delete('/api/v1/staff/sessions'); window.location.assign('/staff') })
 
   return <div className="account-grid">
@@ -103,6 +108,7 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
         <label>New password (12+ characters)<input type="password" autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} required minLength={12} /></label>
         <button type="submit" className="account-button" disabled={busy}>Change password</button>
         <span className="staff-muted">Changing your password signs you out on every device.</span>
+        <button type="button" className="account-button" disabled={busy} onClick={() => void signOut()}>Sign out</button>
         <button type="button" className="account-button quiet" disabled={busy} onClick={() => void signOutEverywhere()}>Sign out of all devices</button>
       </form>
     </section>

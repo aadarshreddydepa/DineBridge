@@ -181,14 +181,16 @@ export default function App() {
   // restartKey: a browser that had not ordered is bound to no visit, so its stream carries only
   // menu changes. Reopening after the first order makes the server read the visit again.
   const streamStatus = useEventStream(hasAccess && !demo ? '/api/v1/events/stream' : null, onStreamEvent, { restartKey: orders.length ? 1 : 0, pauseWhenHidden: true })
+  // Only this boolean drives the poll below, so connecting/down flips of a failing stream do not restart it.
+  const streamLive = streamStatus === 'live'
   const streamWork = useRef({ timer: 0, menu: false, orders: false })
   useEffect(() => () => window.clearTimeout(streamWork.current.timer), [])
   useEffect(() => {
     if (activeTab !== 'orders' || demo || !hasAccess) return
     refreshOrders()
-    const timer = window.setInterval(refreshOrders, streamStatus === 'live' ? 60000 : 15000)
+    const timer = window.setInterval(refreshOrders, streamLive ? 60000 : 15000)
     return () => window.clearInterval(timer)
-  }, [activeTab, hasAccess, streamStatus])
+  }, [activeTab, hasAccess, streamLive])
 
   function closeIntro() { setIntroOpen(false); sessionStorage.setItem(`dinebridge:intro:${demo ? 'demo' : outletId}`, '1') }
   async function refreshOrders() {
@@ -200,8 +202,11 @@ export default function App() {
   function onStreamEvent(event: StreamEvent) {
     // A burst of events (a reconnect can replay several) becomes one refetch of each kind.
     const work = streamWork.current
-    if (event.type === 'menu.changed') work.menu = true
-    else if (activeTab === 'orders' || orders.length) work.orders = true
+    // A stream that opens or resumes may have missed anything: menu changes too, since the
+    // stream is closed while the tab is hidden.
+    const reconnected = event.type === 'stream.open' || event.type === 'stream.resync'
+    if (event.type === 'menu.changed' || reconnected) work.menu = true
+    if (event.type !== 'menu.changed' && (activeTab === 'orders' || orders.length)) work.orders = true
     window.clearTimeout(work.timer)
     work.timer = window.setTimeout(() => {
       if (work.menu) api.menu(outletId).then(setMenu).catch(() => {})

@@ -17,7 +17,7 @@ export default function KitchenPace({ parallelism, unitMinutes, busy, onSave }: 
     onSave({ kitchen_parallelism: stations ? Number(stations) : null, avg_unit_minutes: minutes ? Number(minutes) : null })
   }
 
-  return <form className="staff-form" onSubmit={submit}>
+  return <form className="staff-form" style={{ marginTop: 18 }} onSubmit={submit}>
     <div className="setting-row"><span><strong>Kitchen pace</strong><small>Used to tell guests when their order should be ready.</small></span></div>
     <div className="staff-form-pair">
       <label>Dishes cooked at once<input type="number" min="1" max="20" placeholder="3" value={stations} onChange={event => setStations(event.target.value)} /></label>

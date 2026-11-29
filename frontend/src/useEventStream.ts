@@ -28,6 +28,7 @@ export function useEventStream(
     let timer = 0
     let watchdog = 0
     let failures = 0
+    let errors = 0 // consecutive stream errors since the last delivered frame, across reconnects
     let lastId = 0
     let lastActivity = 0
     let stopped = false
@@ -47,7 +48,7 @@ export function useEventStream(
       // Only something actually delivered proves the connection works (the server sends an `hb`
       // at once): a stream that opens and then stays silent, as behind a buffering proxy, is never
       // called live and keeps backing off.
-      const delivered = () => { lastActivity = Date.now(); failures = 0; setStatus('live') }
+      const delivered = () => { lastActivity = Date.now(); failures = 0; errors = 0; setStatus('live') }
       watchdog = window.setInterval(() => { if (Date.now() - lastActivity > SILENCE_MS) retryLater() }, 5000)
       stream.onopen = () => { lastActivity = Date.now(); handler.current({ id: lastId, type: 'stream.open' }) }
       // A named event: it reaches this listener only, never onmessage below.
@@ -62,9 +63,13 @@ export function useEventStream(
         handler.current(event)
       }
       stream.onerror = () => {
-        // Still CONNECTING: the browser is retrying by itself and will send Last-Event-ID.
-        if (stream.readyState !== EventSource.CLOSED) { setStatus('connecting'); return }
-        // CLOSED: the server refused (signed out, too many tabs, unavailable). Retry slowly ourselves.
+        errors += 1
+        // Still CONNECTING after one error (the server ends a healthy stream every 5 minutes): the
+        // browser reconnects by itself and sends Last-Event-ID.
+        if (stream.readyState !== EventSource.CLOSED && errors < 2) { setStatus('connecting'); return }
+        // CLOSED: the server refused (signed out, too many tabs, unavailable). Or nothing has been
+        // delivered between two errors: the network or a proxy is failing, and the browser would
+        // retry every 3 seconds for ever. Retry ourselves, a little later each time.
         retryLater()
       }
     }
