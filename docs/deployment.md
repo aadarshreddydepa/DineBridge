@@ -107,7 +107,7 @@ Both Compose files follow the same split. `api`, `worker` and `ops` run the same
 | `db` | Always | The owner password (`POSTGRES_PASSWORD`). |
 | `api` | Always | Database: `dinebridge_app` only (`APP_DB_PASSWORD`). `POSTGRES_PASSWORD` is not in its environment. Also `DJANGO_SECRET_KEY`, `QR_SIGNING_KEY`, the `S3_*` keys, `GROQ_API_KEY`, `SENTRY_DSN`. |
 | `worker` | Always | Database: `dinebridge_worker` only (`WORKER_DB_PASSWORD`). A placeholder Django secret, and `SENTRY_DSN`. |
-| `ops` | Only as `docker compose run --rm ops …` | Database owner (`POSTGRES_PASSWORD`), plus `APP_DB_PASSWORD` and `WORKER_DB_PASSWORD` so that `db/set_app_password.py` can apply them, `DJANGO_SECRET_KEY`, `QR_SIGNING_KEY`, the `S3_*` keys and the media volume. Use it for `python db/migrate.py`, `python db/set_app_password.py` and every `python manage.py` command (`bootstrap_tenant`, `staff_reset_link`, `seed_local_demo`, `copy_media_to_bucket`). `docker compose exec api python manage.py …` no longer works: the API container cannot connect as the owner. |
+| `ops` | Only as `docker compose run --rm ops …` | Database owner (`POSTGRES_PASSWORD`), plus `APP_DB_PASSWORD` and `WORKER_DB_PASSWORD` so that `db/set_app_password.py` can apply them, `DJANGO_SECRET_KEY`, `QR_SIGNING_KEY`, the `S3_*` keys and the media volume. Use it for `python db/migrate.py`, `python db/set_app_password.py` and every `python manage.py` command (`bootstrap_tenant`, `staff_reset_link`, `copy_media_to_bucket`, and on a development machine `seed_local_demo` and `seed_e2e_tenant`). `docker compose exec api python manage.py …` no longer works: the API container cannot connect as the owner. The two seed commands create a restaurant with staff accounts and must never be run against a production database; both refuse to run unless `DJANGO_DEBUG=1`, and `compose.aws.yaml` fixes `DJANGO_DEBUG` to `0`. |
 | `backup` | Always on the server; only as `docker compose run --rm backup …` locally | Database owner (`pg_dump` must read every tenant's rows, and the restore check creates and drops a scratch database), and the `BACKUP_S3_*` keys. |
 | `web` (server only) | Always | None. |
 
@@ -261,3 +261,137 @@ docker compose ps
 - **Nobody has verified the new screens in a browser**: stream-driven refresh, the kitchen alert sound, the ready-time labels and the kitchen pace form.
 - **The rollback above has not been rehearsed.** The fresh install, the restore onto an empty server and the local upgrade have been run once each on a development machine, not on EC2.
 - **One server.** The restore check proves a dump restores on the same PostgreSQL server; rehearse a restore onto a different machine before a pilot.
+- **The phase 1 and phase 2 releases can run PostgreSQL out of connections.** They keep each database connection open for 60 seconds after a request (`CONN_MAX_AGE` 60). Under ASGI every request runs in a thread of its own, so a kept connection is never used again and only waits to be closed; a busy minute holds one connection per recent request until PostgreSQL refuses new ones ("remaining connection slots are reserved") and requests fail. It was seen when the browser suite ran against the API, not in a restaurant. The fix is in the phase 3 release (see "Database connections" below); a deployment still on phase 1 or 2 should upgrade rather than raise `max_connections`.
+
+## Changes in the phase 3 release
+
+Phase 3 adds the service flow: a visit gate, waiter calls with one responsible person, delivery tasks, duty and table sections, undo, staff order entry, moving a party, a table-wide guest view and role-specific staff screens. Routes and rules are in [api.md](api.md) ("Service flow"), tables in [schema.md](schema.md). It adds migrations 015 to 020 and **no new environment setting**: nothing has to be added to `.env` or `deploy/aws.env`. The timings of the service flow (`SERVICE_TIMINGS` in `dinebridge/settings.py`) are fixed in the code, one set for every restaurant.
+
+### Database connections
+
+`DB_CONN_MAX_AGE = 0` in `dinebridge/settings.py`: the API keeps no database connection after a request. It is a constant, not an environment setting, and applies to `DATABASE_URL` configurations too. The reason is the one given under the phase 2 limitations: under ASGI a connection kept after its request belongs to a thread that is gone and can never be reused. Every request now opens and closes one connection. If that set-up cost ever matters, put a connection pooler (PgBouncer, or the database provider's) in front of PostgreSQL; do not raise the constant.
+
+### Security notes
+
+A table's QR code is the only thing a guest needs, and since this release it shows more. Anyone who scans a table's QR code, or holds a photo of it, while that table has an active visit can read that table's orders, the notes on them, its calls and the first name of the waiter who answered, and can call or order as that table. Under the visit gate `NONE`, which every existing outlet keeps, the same person can also order to an empty table and the order reaches the kitchen. The gate settings (`ACCEPT_FIRST_ORDER`, `STAFF_OPENS`) protect only a visit's first order: once staff have accepted or opened a table, any phone that scans it orders straight to the kitchen. The only remedy today is for a manager to regenerate the table's QR code in the portal, which ends every phone's access to that table and makes the printed code useless until it is reprinted. A per-table join code is not implemented. The rate limits in [api.md](api.md) bound how fast one phone or one table can call and order; they do not tell a guest from a stranger.
+
+## Upgrading an existing deployment to the phase 3 release
+
+For the single-server Compose path (`compose.aws.yaml`). **Requirement: the phase 2 upgrade is finished and the deployment is healthy.** Check before you begin:
+
+```sh
+cd ~/dinebridge
+curl -fsS https://YOUR_HOSTNAME/readyz
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml ps
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec -T db \
+  psql -At -U dinebridge -d dinebridge -c "SELECT max(version) FROM schema_migration"
+```
+
+`/readyz` must answer `"status":"ok"`, `api` and `worker` must be `healthy`, and the last command must print `014_kitchen_pace`. If it prints an earlier version, finish "Upgrading an existing deployment to the phase 2 release" first.
+
+Do this outside service hours. Three things have to change together:
+
+- **Migration 017 and the new API.** Migrations 015, 016, 018, 019 and 020 only add things as far as the phase 2 code is concerned, but once 017 is applied the phase 2 API answers 500 when a second phone at a table calls a waiter while the first call is open. Step 4 therefore applies the migrations and starts the new code in one command.
+- **The API and the frontend.** The new screens need routes the phase 2 API does not have. On this path both are replaced by the same `up -d`; never deploy one without the other. A staff or guest tab that was open before the upgrade keeps the old screens until it is reloaded. Tabs from the phase 2 release mostly keep working meanwhile, because every route they call still exists; the exception is a waiter resolving a call, which now needs the waiter to be on duty, and only the new screen has that switch. A staff tab loaded from an earlier build of phase 3 itself (a test deployment of the branch) is different: its "Served" button posts an empty body and gets 400 until the tab is reloaded.
+- **Existing outlets keep `visit_gate = NONE`.** Nothing about how a visit starts changes for them until a manager changes the setting. Outlets created after the upgrade (`bootstrap_tenant`) start with `ACCEPT_FIRST_ORDER`: their first orders wait for staff to accept the table.
+
+The site is unavailable for some seconds in step 4 while the `api` and `web` containers are replaced. Nobody has to sign in again.
+
+1. Take a manual dump and copy it off the server. It is the only way back to the phase 2 schema (see "Rolling back").
+
+   ```sh
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec -T db \
+     pg_dump --format=custom -U dinebridge dinebridge > ~/dinebridge-before-phase3.dump
+   ```
+
+2. See what migration 017 will remove. Until now a table could hold one open call per phone; from now on it holds one per visit and kind. The migration keeps the oldest open call of each visit and kind and deletes the later ones, writing an `audit_event` row (`service_request.duplicate_removed`) for each. This lists the visits concerned; outside service hours it normally prints no rows:
+
+   ```sh
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec -T db psql -U dinebridge -d dinebridge -c \
+     "SELECT visit_id, kind, count(*) FROM service_request WHERE status = 'OPEN' GROUP BY 1, 2 HAVING count(*) > 1"
+   ```
+
+   A row with count 3 means two calls will be deleted. Resolve the calls in the portal first if you would rather nothing were deleted.
+
+3. Update the checkout and build (for a private repository, prefix `git pull` with the `GIT_SSH_COMMAND` used for cloning). The running containers are not touched yet.
+
+   ```sh
+   git pull --ff-only origin main
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml config --quiet
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build
+   ```
+
+4. Apply migrations 015 to 020 and start the new code, as one command so that nothing runs in between for longer than it must:
+
+   ```sh
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops python db/migrate.py \
+     && sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d
+   ```
+
+   The first half must print `Already applied:` for 001 to 014 and `Applied:` for each of `015_visit_gate_and_states`, `016_floor_duty_and_sections`, `017_service_request_dispatch`, `018_delivery_task`, `019_line_progress_undo` and `020_visit_move_cascades`. Each migration is one transaction, so a failed one changes nothing, the ones before it stay applied, and `up -d` does not run. Migrations 019 and 020 give up after 5 seconds if they cannot lock their table (`Migration failed: … lock timeout`): run the same command again at once. If a migration from 017 on fails for any other reason, the phase 2 code is still running with the limitation described above: fix the cause and run the same command again.
+
+5. Check:
+
+   ```sh
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml ps
+   curl -fsS https://YOUR_HOSTNAME/readyz
+   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec -T db psql -At -U dinebridge -d dinebridge \
+     -c "SELECT max(version) FROM schema_migration" \
+     -c "SELECT count(*) FROM audit_event WHERE action = 'service_request.duplicate_removed'"
+   ```
+
+   `api` and `worker` must be `healthy`, `/readyz` must say `"status":"ok"`, and the last command must print `020_visit_move_cascades` and the number of calls step 2 said would be removed.
+
+6. Ask everyone to reload the staff portal, then smoke test on one table: scan, call a waiter before ordering, order, move the order to ready on the kitchen display, mark the delivery served on the Waiter or Floor screen, check out and complete billing.
+
+How a visit starts has not changed at this point: `visit_gate` is `NONE` for every existing outlet. Nobody is on duty and no table has a waiter, so calls and ready food appear as unassigned work. What does change at once, for every restaurant: the staff portal shows the new screens by role; guests can call a waiter before ordering, and a table has one call of each kind, not one per phone; everyone at a table sees the whole table's orders (see "Security notes"); and a waiter has to be on duty to answer or finish a call or a delivery task (owners and managers finish them without being on duty, cashiers resolve calls as before, and marking a single line served needs no duty). Then, per restaurant, in the portal:
+
+7. Waiters switch "On duty" on the Waiter screen and take their tables; from then on calls and ready food at those tables go to them. A waiter must be on duty to claim or finish a task.
+8. When the team is ready, a manager chooses "Confirm the first order" under Settings → "Starting a table". It applies to tables that have no visit yet.
+
+### Rolling back
+
+Say what you mean by rolling back, because only some of it is possible.
+
+- **Switching the new behaviour off, without changing code.** A manager sets "Starting a table" back to "No check"; tables already waiting can still be accepted or rejected. Waiters go off duty; work is then unassigned again. This is always possible and is the first thing to try.
+- **Returning to the phase 2 code on the new schema.** Possible, with conditions. The phase 2 code does not know `PENDING` visits (it cannot take an order at such a table: it tries to start a second visit, which the database refuses) and can neither show nor resolve an answered call (and the guest who made it gets an error on calling again). Both of these must print 0 first; accept or reject waiting tables and resolve answered calls in the portal until they do:
+
+  ```sql
+  SELECT count(*) FROM dining_visit WHERE status = 'PENDING';
+  SELECT count(*) FROM service_request WHERE status = 'ACKNOWLEDGED';
+  ```
+
+  Then set every outlet's gate back so that no new `PENDING` visit can appear, and go back:
+
+  ```sh
+  sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec -T db \
+    psql -U dinebridge -d dinebridge -c "UPDATE outlet SET visit_gate = 'NONE' WHERE visit_gate <> 'NONE'"
+  git checkout PREVIOUS_COMMIT
+  sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build
+  sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d
+  ```
+
+  While on the phase 2 code: a second phone calling a waiter at a table that already has an open call gets an error (the per-visit unique index stays); guests see only their own phone's orders again; duty, sections and delivery tasks are ignored. The phase 2 code also keeps database connections open (see the limitation above). Delivery tasks it leaves open are closed by the phase 3 code at the next change to that visit's food, and are not listed once their visit has ended.
+- **Returning to the phase 2 schema. Not possible in place.** There are no down migrations. The only way back is to restore the dump from step 1 onto an empty database (see "Backups and restore"), which loses every order, bill and menu change made since it was taken. The calls migration 017 deleted exist only in that dump; the `audit_event` rows record their IDs, not their contents.
+
+Prefer fixing forward. None of these rollbacks, nor the upgrade itself from a phase 2 deployment on a server, has been rehearsed: the migrations have been applied to development databases only.
+
+For a local Compose checkout the same upgrade is:
+
+```sh
+docker compose build
+docker compose run --rm ops python db/migrate.py
+docker compose up -d
+docker compose ps
+```
+
+## Known limitations of the phase 3 release
+
+- **A table's QR code gives access to the whole table**: see "Security notes" above. A phone that scanned a free table also sees the visit of a party that is later moved to it.
+- **Alerts are in-app only.** A waiter whose phone is locked or whose tab is closed hears nothing; that is what the escalation times and the manager's "Needs attention" list are for.
+- **The browser tests are not part of CI.** They run against a local stack (`frontend/e2e/README.md`), in Chromium only; nobody has yet run a service on real phones.
+- **Undo is on the kitchen screen only**, for 10 seconds after one's own tap. The longer windows (2 minutes for one's own move, 15 minutes for a manager with a reason) and undoing a "served" are reachable only through the API.
+- **A deactivated member can still sign in**; they see a "no restaurant access" screen and nothing else.
+- **Merging two tables into one bill is not possible**; move one party, or settle two visits together at the counter.
+- **The timings are the same for every restaurant** and can be changed only in the code.
+- **Every request opens its own database connection** (see "Database connections"); there is no pooler in either Compose file.

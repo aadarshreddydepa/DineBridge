@@ -620,3 +620,26 @@ Phase 2 was finished after this document was written. Its assumptions were check
 | 9 | Four more error codes; when `service_request.released` and `visit.opened` are appended. |
 | Migrations | 017 audits each removed duplicate; 019 adds `UNIQUE (line_id, id)`. |
 | Tests | Frontend behaviour is covered by a Playwright suite instead of component tests. |
+
+## As built
+
+Where the implementation on `phase3-service-flow` differs from the design as first written. Items 1, 2, 4 and 5 were also corrected in place above; the others are recorded only here. `docs/api.md` and `docs/schema.md` describe the result.
+
+| # | Where | As built |
+|---|---|---|
+| 1 | 2, "Served" on a delivery task | The design moved every ready unit of the visit. The route now requires a body, `{"lines": {"<line_id>": <quantity>}}`, listing what the waiter's screen showed (400 without it), serves exactly those units, answers 409 `REVISION_CONFLICT` if a listed line has fewer ready units or is not of the visit, always closes that task `DONE`, and opens a new task for anything else that is ready. Food plated after the waiter left the pass is never marked served unseen. |
+| 2 | 2, duty | Duty ends when the person's last session ends, not at any sign-out: one device signing out while another session lives changes nothing; the last sign-out, "sign out of all devices" and a new password (change, setup link, reset link) end it. `on_duty_until` is capped at the expiry of the session duty was switched on from. A duty that ran out by itself leaves its section in place until that person next goes on duty, when it is cleared first. |
+| 3 | 3 and 5, seen marks | A held order cannot be marked seen (409 `VISIT_PENDING`); accepting a table clears the seen marks of its orders, so they arrive in the kitchen as new. |
+| 4 | 1 and 2, claims | An answered call or delivery whose holder is no longer on duty can be claimed by anyone on duty (the guest must not keep reading the name of someone who has left). A manager cannot claim a task answered by someone still on duty; they reassign it. |
+| 5 | 1, the waiter's name | `acknowledged_name` is the first word of the name that contains a letter, after skipping leading titles ending in "." when another word follows, cut to 40 characters; "Your waiter" otherwise. |
+| 6 | 9, limits | Guest calls are limited per phone (6 a minute) and per table (12 a minute, all phones together): one device can obtain a new access with every scan, so the per-phone limit alone bounded nothing. |
+| 7 | 3, held orders | The limit of 5 orders on a `PENDING` visit applies under every gate value, not only `ACCEPT_FIRST_ORDER` (a visit stays `PENDING` if the gate is changed while it waits). |
+| 8 | 5, Floor tile state | The order is: waiting for confirmation, checkout, calling (a call that is not a bill request), food ready, bill requested, dining, seated, free. Checkout comes before calls, and a bill request after ready food. |
+| 9 | 5 and 6, undo on screen | Only the kitchen display offers undo, for 10 seconds after one's own tap. The 2-minute and 15-minute windows, and undoing a "served", exist in the API only. |
+| 10 | 5, table sheet | "Release table" is offered only when the table has no live order (the API refuses it otherwise with 409 `VISIT_HAS_ORDERS`). The guest tab is labelled "Our table"; its page heading is "Your table". |
+| 11 | 9, `/tasks` | The snapshot also returns `now` (the server's clock) and, per task, `assignee_on_duty`; the screens colour ages against the server's clock, not the device's. |
+| 12 | 8, move | A target that is inactive or of another outlet answers 404 `TABLE_NOT_FOUND`; moving to the table the visit is already at answers 409 `TABLE_OCCUPIED`. |
+| 13 | Rollout | "Nothing changes for a restaurant on deploy" holds for how a visit starts, not for everything: from the deploy on, a table shows all its orders to every phone at it, a call is possible before ordering, and a waiter must be on duty to answer or finish a call or delivery task. A code rollback is unsafe while a `PENDING` visit or an `ACKNOWLEDGED` call exists (`VOID` visits are harmless: they have ended). The procedure is in `docs/deployment.md`. |
+| 14 | Runtime | The API keeps no database connection after a request (`DB_CONN_MAX_AGE = 0`): under ASGI kept connections were never reused and exhausted PostgreSQL during the browser suite. Not part of the design; found while running it. |
+
+The privacy position of section 4 is unchanged and open question 6 is still open: no join code exists, and the visit gate protects only a visit's first order.
