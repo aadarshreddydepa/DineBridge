@@ -16,6 +16,7 @@ ALLOWED_HOSTS = [s.strip() for s in os.environ.get("DJANGO_ALLOWED_HOSTS", "loca
 
 INSTALLED_APPS = ["api", "corsheaders", "rest_framework"]
 MIDDLEWARE = [
+    "api.logs.request_log_middleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -57,6 +58,30 @@ def _database():
 
 DATABASES = {"default": _database()}
 
+
+# OPTIONS keys that are Django's own settings, not connection parameters.
+_DJANGO_ONLY_DB_OPTIONS = {"pool", "isolation_level", "server_side_binding", "assume_role"}
+
+
+def _worker_database(default):
+    """psycopg options for the outbox worker (api/outbox.py). It never uses DATABASES.
+
+    Without WORKER_DATABASE_URL it reaches the default database's server with the same connection
+    OPTIONS (sslmode and the like, so the worker's TLS is never weaker), as its own role.
+    """
+    url = os.environ.get("WORKER_DATABASE_URL")
+    if url:
+        return {"conninfo": url}
+    options = {key: value for key, value in (default.get("OPTIONS") or {}).items()
+               if key not in _DJANGO_ONLY_DB_OPTIONS}
+    options.update({"host": default.get("HOST"), "port": default.get("PORT"), "dbname": default.get("NAME"),
+                    "user": os.environ.get("WORKER_DB_USER", "dinebridge_worker"),
+                    "password": os.environ.get("WORKER_DB_PASSWORD", "")})
+    return {key: value for key, value in options.items() if value not in ("", None)}
+
+
+WORKER_DATABASE = _worker_database(DATABASES["default"])
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
@@ -81,6 +106,20 @@ QR_PUBLIC_BASE_URL = os.environ.get("QR_PUBLIC_BASE_URL", "").rstrip("/")
 QR_SIGNING_KEY = os.environ.get("QR_SIGNING_KEY") or SECRET_KEY
 ASSET_BASE_URL = os.environ.get("ASSET_BASE_URL", "")
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "uploads"))
+# Where uploaded menu photos go: "local" (MEDIA_ROOT) or "s3" (any S3-compatible bucket).
+MEDIA_STORAGE = os.environ.get("MEDIA_STORAGE") or "local"
+S3_BUCKET = os.environ.get("S3_BUCKET", "")
+S3_REGION = os.environ.get("S3_REGION", "")
+S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "")
+# Empty: boto3's default chain (for example an EC2 instance role).
+S3_ACCESS_KEY_ID = os.environ.get("S3_ACCESS_KEY_ID", "")
+S3_SECRET_ACCESS_KEY = os.environ.get("S3_SECRET_ACCESS_KEY", "")
+# Public URL prefix of the bucket or its CDN; photos are read from there, never through the API.
+MEDIA_PUBLIC_BASE_URL = os.environ.get("MEDIA_PUBLIC_BASE_URL", "").rstrip("/")
+if MEDIA_STORAGE not in ("local", "s3"):
+    raise ImproperlyConfigured("MEDIA_STORAGE must be 'local' or 's3'")
+if MEDIA_STORAGE == "s3" and not (S3_BUCKET and MEDIA_PUBLIC_BASE_URL):
+    raise ImproperlyConfigured("MEDIA_STORAGE=s3 needs S3_BUCKET and MEDIA_PUBLIC_BASE_URL")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 
@@ -105,6 +144,10 @@ else:
     # A per-process cache would give every worker its own rate-limit counters.
     raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=0")
 
+# /readyz: age of the oldest undelivered outbox entry. "degraded" still answers 200.
+OUTBOX_LAG_WARN_SECONDS = float(os.environ.get("OUTBOX_LAG_WARN_SECONDS") or 10)
+OUTBOX_LAG_FAIL_SECONDS = float(os.environ.get("OUTBOX_LAG_FAIL_SECONDS") or 60)
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
@@ -113,3 +156,40 @@ AUTH_PASSWORD_VALIDATORS = [
 X_FRAME_OPTIONS = "DENY"
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
+
+# One JSON object per line in production; readable text while developing.
+LOG_FORMAT = os.environ.get("LOG_FORMAT") or ("text" if DEBUG else "json")
+if LOG_FORMAT not in ("json", "text"):
+    raise ImproperlyConfigured("LOG_FORMAT must be 'json' or 'text'")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {"()": "api.logs.JsonFormatter"},
+        "text": {"()": "api.logs.TextFormatter", "fmt": "%(asctime)s %(levelname)s %(name)s %(message)s"},
+    },
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": LOG_FORMAT}},
+    "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL") or "INFO"},
+    # Django's own handlers would print everything a second time, unformatted.
+    "loggers": {
+        "django": {"handlers": [], "level": "INFO", "propagate": True},
+        # uvicorn's access line holds the full path and query string; ours (api/logs.py) replaces it.
+        "uvicorn.access": {"handlers": [], "level": "WARNING", "propagate": False},
+    },
+}
+
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN:
+    import sentry_sdk
+
+    from api.logs import scrub_event
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=os.environ.get("SENTRY_ENVIRONMENT") or "production",
+        send_default_pii=False,
+        max_request_body_size="never",
+        include_local_variables=False,  # stack frames hold tokens and passwords
+        traces_sample_rate=0.0,
+        before_send=scrub_event,
+    )

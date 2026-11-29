@@ -1,10 +1,10 @@
-"""Tenant-scoped menu photos stored on the configured media volume."""
+"""Tenant-scoped menu photos, kept in the configured storage (api/storage.py)."""
 
 import io
+import logging
 import uuid
-from pathlib import Path
+from contextlib import suppress
 
-from django.conf import settings
 from django.db import transaction
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
@@ -16,9 +16,11 @@ from api.db import all_rows, one
 from api.errors import DomainError
 from api.security import limits
 from api.security.policy import MANAGERS, staff_route
+from api.storage import StorageError, get_storage
 
 
 register_heif_opener(thumbnails=False)
+logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
 MAX_PIXELS = 20_000_000
@@ -75,7 +77,8 @@ def item_images(request, principal, target, item_id):
     if not uploads or len(uploads) > MAX_IMAGES_PER_ITEM:
         raise DomainError("INVALID_IMAGES", "Select up to 10 photos.", 422)
     prepared = [_prepare(upload) for upload in uploads]
-    created_paths: list[Path] = []
+    storage = get_storage()
+    created_keys: list[str] = []
     committed = False
     try:
         with transaction.atomic():
@@ -86,14 +89,12 @@ def item_images(request, principal, target, item_id):
                 raise DomainError("IMAGE_LIMIT", "A dish can have up to 10 photos.", 422)
             for offset, (content, width, height) in enumerate(prepared, start=1):
                 key = f"uploaded/{item['tenant_id']}/{uuid.uuid4().hex}.webp"
-                path = settings.MEDIA_ROOT / key
                 try:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    with path.open("xb") as file:
-                        file.write(content)
-                except OSError:
+                    storage.save(key, content, "image/webp")
+                except StorageError:
+                    logger.exception("Photo storage failed")
                     raise DomainError("PHOTO_STORAGE_UNAVAILABLE", "Photo storage is unavailable. Try again shortly.", 503)
-                created_paths.append(path)
+                created_keys.append(key)
                 asset = one(
                     """INSERT INTO media_asset(tenant_id, storage_key, mime_type, width_px, height_px,
                                                size_bytes, alt_text, status)
@@ -110,8 +111,10 @@ def item_images(request, principal, target, item_id):
         committed = True
     finally:
         if not committed:
-            for path in created_paths:
-                path.unlink(missing_ok=True)
+            # The rows rolled back; do not leave their files behind.
+            for key in created_keys:
+                with suppress(StorageError):
+                    storage.delete(key)
     return Response({"images": _images(item_id)}, status=201)
 
 

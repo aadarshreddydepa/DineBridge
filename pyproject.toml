@@ -15,7 +15,9 @@ dependencies = [
   "uvicorn-worker>=0.4,<1",
   "pillow>=11,<13",
   "pillow-heif>=1.8,<2",
-  "redis>=5",
+  "redis>=5.0.1",
+  "boto3>=1.35,<2",
+  "sentry-sdk>=2,<3",
 ]
 
 [dependency-groups]

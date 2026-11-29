@@ -23,8 +23,8 @@ with os.fdopen(os.open(path, flags, 0o600), "w") as file:
     file.write(f"APP_DOMAIN={domain}\n")
     file.write(f"POSTGRES_PASSWORD={secrets.token_urlsafe(36)}\n")
     file.write(f"DJANGO_SECRET_KEY={secrets.token_urlsafe(48)}\n")
-    file.write("APP_DB_USER=\n")
     file.write(f"APP_DB_PASSWORD={secrets.token_urlsafe(36)}\n")
+    file.write(f"WORKER_DB_PASSWORD={secrets.token_urlsafe(36)}\n")
     file.write("ASSET_BASE_URL=\n")
 print(f"Created {path} with private credentials (mode 600).")
 PY

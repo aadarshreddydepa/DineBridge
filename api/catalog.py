@@ -4,11 +4,12 @@ from django.conf import settings
 
 from api.db import all_rows, one
 from api.errors import DomainError
+from api.storage import get_storage
 
 
 def _asset_url(key):
     if key and key.startswith("uploaded/"):
-        return f"/uploads/{quote(key, safe='/')}"
+        return get_storage().url(key)
     base = getattr(settings, "ASSET_BASE_URL", "")
     return f"{base.rstrip('/')}/{quote(key, safe='/')}" if base and key else None
 
@@ -18,6 +19,7 @@ def outlet_config(outlet_id):
         """SELECT o.id, o.tenant_id, o.brand_id, o.slug, o.name, o.address,
                   o.timezone, o.currency, o.ordering_enabled, o.delay_message,
                   o.menu_version, o.active, t.active AS tenant_active, b.active AS brand_active,
+                  o.kitchen_parallelism, o.avg_unit_minutes,
                   coalesce(obo.display_name, b.display_name) AS display_name,
                   coalesce(obo.primary_color, b.primary_color) AS primary_color,
                   coalesce(obo.accent_color, b.accent_color) AS accent_color,

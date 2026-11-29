@@ -4,6 +4,8 @@ from contextlib import suppress
 
 from django.db import DatabaseError, connection
 
+from api import logs
+
 
 def _uuid_text(value):
     """Canonical UUID text or ''. Raises ValueError so garbage never reaches the ::uuid cast."""
@@ -19,6 +21,7 @@ class TenantContext:
                 "SELECT set_config('app.tenant_id', %s, false), set_config('app.staff_id', %s, false)",
                 values,
             )
+        logs.bind(tenant_id=values[0], staff_id=values[1])
 
     @staticmethod
     def clear():
