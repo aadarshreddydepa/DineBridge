@@ -9,16 +9,20 @@ Lock order of every billing transaction: the dining_table row, the dining_visit 
 (staff.locked_visit), order_line and service_request rows, the bill row, the invoice_series row,
 and the outlet's event mutex last (services.emit).
 """
+import uuid
 from dataclasses import asdict, dataclass
 
 from django.db import transaction
+from psycopg.types.json import Jsonb
 
-from api.billing import guard, integrity, tax
+from api.billing import guard, integrity, numbering, tax
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.policy import MANAGERS
 from api.services import audit, emit
 from api.staff import locked_visit
+
+TEMPLATE_VERSION = 1   # the version of templates/billing/ a bill issued now is printed with
 
 DOCUMENT_TYPE = {"REGULAR": "TAX_INVOICE", "COMPOSITION": "BILL_OF_SUPPLY", "UNREGISTERED": "BILL"}
 # Rule 46: the buyer's name and address are needed where the value of the supply is Rs 50,000 or more.
@@ -379,3 +383,193 @@ def remove_adjustment(adjustment_id, actor_id, roles):
                           "value_paise": row["value_paise"], "units": row["units"]})
             _changed(target, row["visit_id"])
     return found["visit_id"]
+
+
+# --- issuing -----------------------------------------------------------------------------------
+
+def clock():
+    """The current transaction's time. Its own function so that a test can issue "on 1 April"."""
+    return one("SELECT now() AS at")["at"]
+
+
+def _insert(table, row):
+    """INSERT one row given as {column: value}. Table and column names are fixed in this file."""
+    execute(f"INSERT INTO {table}({', '.join(row)}) VALUES ({', '.join(['%s'] * len(row))})", list(row.values()))
+
+
+def _resolve_requests(visit_id, actor_id, only_bill):
+    """Resolve the visit's unresolved calls (only the "bill, please" ones at issue). Returns events."""
+    rows = all_rows(
+        f"""UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s
+            WHERE visit_id = %s AND status <> 'RESOLVED' {"AND kind = 'BILL'" if only_bill else ""} RETURNING id""",
+        [actor_id, visit_id])
+    return [("service_request.resolved", {"request_id": str(row["id"])}) for row in rows]
+
+
+def close_visit(target, table, visit, actor_id, action="visit.closed", after=None):
+    """End a visit the way staff.complete_billing ends it: CLOSED, the table's next generation,
+    every phone of this visit signed out. The caller holds the table and visit locks and appends
+    the returned events."""
+    execute("UPDATE dining_visit SET status = 'CLOSED', closed_at = now(), revision = revision + 1 WHERE id = %s",
+            [visit["id"]])
+    execute("UPDATE dining_table SET next_visit_number = next_visit_number + 1, updated_at = now() WHERE id = %s",
+            [table["id"]])
+    execute("""UPDATE browser_access SET revoked_at = now()
+               WHERE table_id = %s AND expected_visit_number = %s AND revoked_at IS NULL""",
+            [table["id"], visit["visit_number"]])
+    audit(target["tenant_id"], target["outlet_id"], actor_id, action, "dining_visit", visit["id"], after=after)
+    return [("visit.closed", {"visit_id": str(visit["id"])})]
+
+
+def settle(target, table, visit, bill, actor_id):
+    """ISSUED -> PAID, and the visit closes in the same transaction. Call when the payments reach
+    the bill's total (payments.record), or at issue for a bill of zero. bill: at least id,
+    invoice_number and total_paise. The caller holds the table, visit and bill locks and appends
+    the returned events."""
+    execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [bill["id"]])
+    events = _resolve_requests(visit["id"], actor_id, only_bill=False)
+    events.append(("bill.paid", {"bill_id": str(bill["id"]), "visit_id": str(visit["id"]),
+                                 "total_paise": bill["total_paise"]}))
+    return events + close_visit(target, table, visit, actor_id,
+                                after={"bill_id": str(bill["id"]), "invoice_number": bill["invoice_number"]})
+
+
+def issue(visit_id, actor_id, expected_total_paise, buyer=None):
+    """Issue the visit's bill: compute it once more under the locks, take the next number, and write
+    the bill with its lines, tax groups and adjustments. Returns (bill_id, created); a visit that
+    already has an issued bill gets that bill back and nothing is written.
+
+    expected_total_paise: the total of the preview the cashier confirmed. If the bill has changed
+    since (an order line, an adjustment, a setting), the answer is 409 BILL_CHANGED with the new preview.
+    buyer: optional {"name", "gstin", "address"}."""
+    buyer = buyer or {}
+    with transaction.atomic():
+        target, table, visit = locked_visit(visit_id)
+        current = guard.bill_in_force(visit_id)
+        if current and current["status"] == "ISSUED":
+            return current["id"], False
+        if visit["status"] != "CHECKOUT":
+            raise DomainError("INVALID_VISIT_STATE", "Start checkout before issuing the bill.", 409)
+        # FOR SHARE: the owner's mode switch takes this row FOR UPDATE, so neither overtakes the other.
+        settings = one("SELECT * FROM outlet_billing_settings WHERE outlet_id = %s FOR SHARE", [target["outlet_id"]])
+        if settings["billing_mode"] != "DINEBRIDGE":
+            raise DomainError("BILLING_MODE_EXTERNAL", "This outlet bills on its own system. Complete the external "
+                              "bill instead.", 409)
+        # No unit moves between the computation and the insert.
+        all_rows("""SELECT ol.id FROM order_line ol JOIN orders o ON o.id = ol.order_id
+                    WHERE o.visit_id = %s ORDER BY ol.id FOR UPDATE OF ol""", [visit_id])
+        draft = draft_of(visit, settings)
+        if draft.seller is None:
+            raise DomainError("LEGAL_PROFILE_MISSING", "Complete the outlet's legal profile first.", 409)
+        if draft.outstanding:
+            raise DomainError("VISIT_NOT_READY", "Serve or cancel every unit before issuing the bill.", 409,
+                              {"outstanding_units": draft.outstanding})
+        if not draft.lines:
+            raise DomainError("NO_BILLABLE_UNITS", "Nothing on this table can be billed. A manager can close it "
+                              "without a bill.", 409)
+        if draft.figures is None:
+            raise DomainError("TAX_SETTINGS_MISSING", "Choose the outlet's default tax category in Settings.", 409)
+        figures, seller = draft.figures, draft.seller
+        if figures.total_paise != expected_total_paise:
+            raise DomainError("BILL_CHANGED", "The bill has changed. Check the new total.", 409,
+                              {"preview": figures_json(draft)})
+        if settings["einvoice_applicable"] and buyer.get("gstin"):
+            raise DomainError("EINVOICE_REQUIRED", "An invoice to a GST-registered buyer must come from your "
+                              "e-invoicing system. Issue the bill without the buyer's GSTIN.", 409)
+        if figures.taxable_paise >= BUYER_DETAILS_FROM_PAISE and not (buyer.get("name") and buyer.get("address")):
+            raise DomainError("BUYER_DETAILS_REQUIRED", "A bill of ₹50,000 or more needs the buyer's name and address.", 422)
+
+        events = _resolve_requests(visit_id, actor_id, only_bill=True)
+        outlet = one("""SELECT o.timezone, dt.label FROM outlet o JOIN dining_table dt ON dt.outlet_id = o.id
+                        WHERE dt.id = %s""", [table["id"]])
+        issued_at = clock()
+        fy = numbering.fy_start_year(issued_at, outlet["timezone"])
+        issuer_key = seller["gstin"] or str(target["outlet_id"])
+        series_id, serial, number = numbering.allocate(target["tenant_id"], target["outlet_id"], "BILL", fy,
+                                                       issuer_key, settings["invoice_prefix"])
+        earlier = one("""SELECT count(*) AS n, (SELECT id FROM bill WHERE visit_id = %s
+                                                 ORDER BY sequence_in_visit DESC LIMIT 1) AS last
+                         FROM bill WHERE visit_id = %s""", [visit_id, visit_id])
+        cashier = one("SELECT full_name FROM staff_user WHERE id = %s", [actor_id])
+        scope = {"tenant_id": target["tenant_id"], "outlet_id": target["outlet_id"]}
+        bill_id = uuid.uuid4()
+        snapshot = {
+            **{key: seller[key] for key in SNAPSHOT_KEYS}, "logo_key": seller["logo_key"],
+            "profile_version": seller["version"], "timezone": outlet["timezone"],
+            # The first word of the cashier's name, for the footer of the document.
+            "cashier_name": ((cashier["full_name"] if cashier else "").split() or [""])[0][:40]}
+        bill = {
+            "id": bill_id, **scope, "visit_id": visit_id, "sequence_in_visit": earlier["n"] + 1,
+            "replaces_bill_id": earlier["last"], "table_label": outlet["label"],
+            "document_type": DOCUMENT_TYPE[seller["registration_type"]], "series_id": series_id, "serial_no": serial,
+            "invoice_number": number, "fy_start_year": fy, "issuer_key": issuer_key, "issued_at": issued_at,
+            "issued_by_id": actor_id,
+            "business_date": one("SELECT outlet_business_date(%s, %s) AS day", [target["outlet_id"], issued_at])["day"],
+            "seller_registration_type": seller["registration_type"], "seller_legal_name": seller["legal_name"],
+            "seller_trade_name": seller["trade_name"], "seller_gstin": seller["gstin"],
+            "seller_fssai_number": seller["fssai_number"], "seller_state_code": seller["state_code"],
+            "uses_utgst": seller["uses_utgst"], "seller_snapshot": Jsonb(snapshot),
+            "buyer_name": buyer.get("name") or None, "buyer_gstin": buyer.get("gstin") or None,
+            "buyer_address": buyer.get("address") or None,
+            "prices_include_tax": figures.prices_include_tax, "round_to_rupee": figures.round_to_rupee,
+            "calc_version": figures.calc_version, "template_version": TEMPLATE_VERSION,
+            **{name: getattr(figures, name) for name in integrity.MONEY}}
+        rows = {row["id"]: row for row in draft.lines}
+        line_ids = {line.key: uuid.uuid4() for line in figures.lines}
+        lines = [{
+            "id": line_ids[line.key], **scope, "bill_id": bill_id, "line_no": line.line_no, "order_line_id": line.key,
+            "item_name": rows[line.key]["item_name"], "variant_name": rows[line.key]["variant_name"],
+            "modifiers_text": rows[line.key]["modifiers_text"], "tax_category_id": rows[line.key]["tax_category_id"],
+            "hsn_sac": line.hsn_sac, "tax_rate_bp": line.tax_rate_bp, "unit_price_paise": line.unit_price_paise,
+            "quantity": line.quantity, "complimentary_qty": line.complimentary_qty, "gross_paise": line.gross_paise,
+            "line_discount_paise": line.line_discount_paise,
+            "bill_discount_share_paise": line.bill_discount_share_paise, "net_paise": line.net_paise}
+            for line in figures.lines]
+        groups = [{"bill_id": bill_id, **scope, **asdict(group)} for group in figures.groups]
+        granted = {row["id"]: row for row in draft.adjustments}
+        adjustments = [{
+            "id": uuid.uuid4(), **scope, "bill_id": bill_id, "kind": entry.adjustment.kind,
+            "bill_line_id": line_ids.get(entry.adjustment.line_key), "method": entry.adjustment.method,
+            "value_bp": entry.adjustment.value_bp, "value_paise": entry.adjustment.value_paise,
+            "units": entry.adjustment.units, "amount_paise": entry.amount_paise,
+            "reason": granted[entry.adjustment.ref]["reason"],
+            "granted_by_id": granted[entry.adjustment.ref]["created_by_id"],
+            "granted_at": granted[entry.adjustment.ref]["created_at"], "visit_adjustment_id": entry.adjustment.ref}
+            for entry in figures.adjustments]
+        bill["content_hash"] = integrity.content_hash(bill, lines, groups, adjustments)
+        _insert("bill", bill)
+        for table_name, written in (("bill_line", lines), ("bill_tax_group", groups), ("bill_adjustment", adjustments)):
+            for row in written:
+                _insert(table_name, row)
+        # Read it back: what was stored must hash and recompute to what was meant, or nothing is issued.
+        wrong = integrity.problems(load_bill(bill_id))
+        if wrong:
+            raise RuntimeError(f"bill {bill_id} failed its own integrity check: {'; '.join(wrong)}")
+        audit(target["tenant_id"], target["outlet_id"], actor_id, "bill.issued", "bill", bill_id,
+              after={"invoice_number": number, "total_paise": figures.total_paise,
+                     "sequence_in_visit": bill["sequence_in_visit"]})
+        events.append(("bill.issued", {"bill_id": str(bill_id), "visit_id": str(visit_id), "invoice_number": number,
+                                       "total_paise": figures.total_paise,
+                                       "sequence_in_visit": bill["sequence_in_visit"]}))
+        if figures.total_paise == 0:
+            # Nothing to collect (everything complimentary or discounted away): paid, and the table is free.
+            events += settle(target, table, visit, bill, actor_id)
+        # The same check the deferred triggers run at commit, here so that a failure names its bill.
+        execute("SELECT bill_assert_consistent(%s)", [bill_id])
+        emit(target["tenant_id"], target["outlet_id"], events, visit_id)
+    return bill_id, True
+
+
+def outlet_bills(outlet_id, business_date=None, status=None):
+    """The bills of one business day (today's when no date is given), newest number first."""
+    day = business_date or one("SELECT outlet_business_date(%s, now()) AS day", [outlet_id])["day"]
+    bills = all_rows(
+        """SELECT b.id, b.visit_id, b.invoice_number, b.status, b.table_label, b.total_paise, b.issued_at,
+                  coalesce((SELECT sum(p.amount_paise) FROM payment p WHERE p.bill_id = b.id), 0)::bigint AS paid_paise,
+                  (SELECT c.credit_note_number FROM credit_note c WHERE c.bill_id = b.id) AS credit_note_number
+           FROM bill b
+           WHERE b.outlet_id = %s AND b.business_date = %s AND (%s::text IS NULL OR b.status = %s)
+           ORDER BY b.issued_at DESC, b.serial_no DESC""", [outlet_id, day, status, status])
+    for bill in bills:
+        bill["due_paise"] = bill["total_paise"] - bill["paid_paise"] if bill["status"] == "ISSUED" else 0
+    return {"outlet_id": outlet_id, "business_date": day, "bills": bills}

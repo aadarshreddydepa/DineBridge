@@ -106,3 +106,22 @@ class AdjustmentInput(serializers.Serializer):
             if not value or not attrs.get(value):
                 raise serializers.ValidationError({"method": "A discount is PERCENT with value_bp or FIXED with value_paise."})
         return attrs
+
+
+class IssueInput(serializers.Serializer):
+    expected_total_paise = serializers.IntegerField(min_value=0)
+    buyer_name = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+    buyer_gstin = serializers.CharField(max_length=15, allow_blank=True, required=False, default="")
+    buyer_address = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+
+    def validate_buyer_gstin(self, value):
+        from api.billing import gstin
+        value = value.strip().upper()
+        if value and not gstin.valid_buyer(value):
+            raise serializers.ValidationError("This GSTIN is not well formed. Check it for a typing mistake.")
+        return value
+
+
+class BillListInput(serializers.Serializer):
+    date = serializers.DateField(required=False, allow_null=True, default=None)
+    status = serializers.ChoiceField(choices=["ISSUED", "PAID", "VOID"], required=False, allow_null=True, default=None)

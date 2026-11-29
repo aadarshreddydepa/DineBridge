@@ -184,3 +184,51 @@ def flush_constraints():
 def violations(bill_id):
     """The names of the consistency checks a bill fails."""
     return {row["check_name"] for row in all_rows("SELECT check_name FROM billing_violations(%s)", [bill_id])}
+
+
+# --- through the services (from Task 8 on) -----------------------------------------------------
+
+def issue(r, visit_id, **buyer):
+    """Issue the visit's bill at whatever the preview says, as the owner. Returns the bill ID."""
+    from api.billing import service
+    set_ctx(r.tenant_id, r.owner_id)
+    total = service.visit_bill(visit_id)["preview"]["total_paise"]
+    return service.issue(visit_id, r.owner_id, total, buyer or None)[0]
+
+
+def billed_visit(r, qr_raw=None, key="bill-order"):
+    """served_visit() and its issued bill. Returns (order, bill_id)."""
+    order = served_visit(r, qr_raw=qr_raw, key=key)
+    return order, issue(r, order["visit_id"])
+
+
+def table_of(r, dishes, key="dishes-order"):
+    """A visit ready to be billed whose one order has a line per dish: [(name, quantity, price_paise)].
+    Every unit is served and the visit is in CHECKOUT. Returns {dish name: order line ID}, with the
+    visit under "visit_id"."""
+    from tests.factory import post, scan
+    set_ctx(r.tenant_id, r.owner_id)
+    lines = []
+    for name, quantity, price_paise in dishes:
+        item = one("""INSERT INTO menu_item(tenant_id, brand_id, category_id, name) VALUES (%s, %s, %s, %s) RETURNING id""",
+                   [r.tenant_id, r.brand_id, r.category_id, name])["id"]
+        variant = one("""INSERT INTO item_variant(tenant_id, brand_id, item_id, name)
+                         VALUES (%s, %s, %s, 'Regular') RETURNING id""", [r.tenant_id, r.brand_id, item])["id"]
+        offering = one("""INSERT INTO outlet_offering(tenant_id, brand_id, outlet_id, variant_id, price_paise,
+                                                      estimate_max_minutes)
+                          VALUES (%s, %s, %s, %s, %s, 30) RETURNING id""",
+                       [r.tenant_id, r.brand_id, r.outlet_id, variant, price_paise])["id"]
+        lines.append({"offering_id": str(offering), "quantity": quantity, "expected_version": 1,
+                      "expected_price_paise": price_paise, "option_ids": [], "notes": ""})
+    guest = Client()
+    placed = post(guest, "/api/v1/orders", {"lines": lines}, scan(guest, r), HTTP_IDEMPOTENCY_KEY=key)
+    assert placed.status_code == 201, placed.content
+    order = placed.json()
+    set_ctx(r.tenant_id, r.owner_id)
+    found = {"visit_id": order["visit_id"]}
+    for line in all_rows("SELECT id, item_name_snapshot AS name, quantity FROM order_line WHERE order_id = %s", [order["id"]]):
+        for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
+            staff.progress_line(line["id"], r.owner_id, state, line["quantity"], revision, "")
+        found[line["name"]] = str(line["id"])
+    staff.start_checkout(order["visit_id"], r.owner_id)
+    return found

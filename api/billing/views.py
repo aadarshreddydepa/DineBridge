@@ -2,8 +2,8 @@
 from rest_framework.response import Response
 
 from api.billing import config, service
-from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, LegalProfileInput, TaxCategoryInput,
-                                     TaxCategoryUpdateInput)
+from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, IssueInput,
+                                     LegalProfileInput, TaxCategoryInput, TaxCategoryUpdateInput)
 from api.security import limits
 from api.security.policy import AccessPolicy, staff_route
 
@@ -50,10 +50,20 @@ def tax_category_update(request, principal, target, tax_category_id):
                                                serializer.validated_data))
 
 
-@staff_route(["GET"], entity="visit")
+@staff_route(["GET", "POST"], entity="visit", limit=limits.BILL_WRITE)
 def visit_bill(request, principal, target, visit_id):
-    """The estimate while the visit is open, the bill once one is issued. Every staff role reads it."""
-    return Response(service.visit_bill(visit_id))
+    """GET: the estimate while the visit is open, the bill once one is issued; every staff role.
+    POST: issue the bill; owner, manager, cashier."""
+    status = 200
+    if request.method == "POST":
+        AccessPolicy.require_role(target, TILL)
+        serializer = IssueInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        _, created = service.issue(visit_id, principal.id, data["expected_total_paise"], {
+            "name": data["buyer_name"].strip(), "gstin": data["buyer_gstin"], "address": data["buyer_address"].strip()})
+        status = 201 if created else 200
+    return Response(service.visit_bill(visit_id), status=status)
 
 
 @staff_route(["POST"], entity="visit", roles=TILL)
@@ -68,3 +78,15 @@ def adjustments(request, principal, target, visit_id):
 def adjustment_remove(request, principal, target, adjustment_id):
     visit_id = service.remove_adjustment(adjustment_id, principal.id, target.roles)
     return Response(service.visit_bill(visit_id))
+
+
+@staff_route(["GET"], entity="outlet", roles=TILL)
+def outlet_bills(request, principal, target, outlet_id):
+    serializer = BillListInput(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    return Response(service.outlet_bills(outlet_id, serializer.validated_data["date"], serializer.validated_data["status"]))
+
+
+@staff_route(["GET"], entity="bill")
+def bill_detail(request, principal, target, bill_id):
+    return Response(service.bill_detail(bill_id))
