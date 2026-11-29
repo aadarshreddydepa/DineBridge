@@ -1,4 +1,6 @@
 import { ArrowLeft, Menu as MenuIcon, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import GuestBillSection from './GuestBillSection'
+import type { GuestBill } from './billing/types'
 import { formatMoney } from './MenuBrowser'
 import type { Order, TableView } from './types'
 import './guest-table.css'
@@ -18,8 +20,8 @@ function statusOf(order: Order) {
 
 // "Your table": every order of the table's visit, whichever phone or team member placed it.
 // A table is one bill, so everyone at it sees everything ordered at it, notes included.
-export default function TableOrders({ view, currency, loading, error, message, canCall, onBack, onCall, onBill }: {
-  view: TableView | null; currency: string; loading: boolean; error: string; message: string; canCall: boolean
+export default function TableOrders({ view, bill, currency, loading, error, message, canCall, onBack, onCall, onBill }: {
+  view: TableView | null; bill: GuestBill | null; currency: string; loading: boolean; error: string; message: string; canCall: boolean
   onBack: () => void; onCall: () => void; onBill: () => void
 }) {
   const orders = view?.orders || []
@@ -27,6 +29,8 @@ export default function TableOrders({ view, currency, loading, error, message, c
   // Only the first load says "Loading": the snapshot is refetched every few seconds, and an empty
   // table must not flicker between "Loading" and "No orders yet" each time.
   const firstLoad = loading && !view
+  // DineBridge issues this outlet's bills: the estimate, then the bill, replace the subtotal and the tax note.
+  const billsHere = bill?.mode === 'DINEBRIDGE'
   return <section className="orders-page" data-testid="table-orders">
     <button type="button" className="back-link" onClick={onBack}><ArrowLeft size={18} /> Back to menu</button>
     <span className="eyebrow">{view?.table_label ? `TABLE ${view.table_label}` : 'YOUR TABLE'}</span><h1>Your table</h1>
@@ -34,7 +38,7 @@ export default function TableOrders({ view, currency, loading, error, message, c
     {pending && <div className="notice" data-testid="pending-banner"><UtensilsCrossed size={18} /><span>Waiting for the team to confirm your table. Your order goes to the kitchen as soon as they do.</span></div>}
     {firstLoad && <div className="orders-loading">Loading your table…</div>}
     {error && <p className="inline-error">{error}</p>}
-    {!orders.length && !firstLoad && <div className="orders-empty"><ShoppingBag size={38} strokeWidth={1.3} /><h3>No orders yet</h3><p>Whatever your table orders will appear here.</p><button type="button" className="secondary-button" onClick={onBack}>Explore the menu</button></div>}
+    {!orders.length && !firstLoad && !bill?.bill && <div className="orders-empty"><ShoppingBag size={38} strokeWidth={1.3} /><h3>No orders yet</h3><p>Whatever your table orders will appear here.</p><button type="button" className="secondary-button" onClick={onBack}>Explore the menu</button></div>}
     {orders.map(order => <article className="order-card" key={order.id} data-testid="order-card">
       <div className="order-card-head"><div>
         <span className="eyebrow">ORDER {order.display_ref || order.id.slice(0, 8)}</span>
@@ -44,8 +48,9 @@ export default function TableOrders({ view, currency, loading, error, message, c
       {order.lines.map(line => <div className="order-item" key={line.id}><span>{line.quantity} × {line.item_name}{line.notes ? <small> · “{line.notes}”</small> : null}</span><span>{formatMoney((line.base_unit_paise + line.modifier_unit_paise) * line.quantity, currency)}</span></div>)}
       <div className="order-total"><span>Total</span><strong>{formatMoney(order.subtotal_paise, currency)}</strong></div>
     </article>)}
-    {!!orders.length && <div className="order-total table-total" data-testid="table-subtotal"><span>Table subtotal</span><strong>{formatMoney(view?.table_subtotal_paise || 0, currency)}</strong></div>}
-    {!!orders.length && <p className="bill-note">Taxes and any service charges are handled by the restaurant at billing.</p>}
+    {!!orders.length && !billsHere && <div className="order-total table-total" data-testid="table-subtotal"><span>Table subtotal</span><strong>{formatMoney(view?.table_subtotal_paise || 0, currency)}</strong></div>}
+    {!!orders.length && !billsHere && <p className="bill-note">Taxes and any service charges are handled by the restaurant at billing.</p>}
+    <GuestBillSection data={bill} />
     <div className="order-actions"><button type="button" disabled={!canCall} onClick={onCall}><UtensilsCrossed size={17} /> Call a waiter</button>{!!orders.length && !pending && <button type="button" disabled={!canCall} onClick={onBill}><MenuIcon size={17} /> Ask for the bill</button>}</div>
     {message && <p className="service-message" role="status">{message}</p>}
   </section>

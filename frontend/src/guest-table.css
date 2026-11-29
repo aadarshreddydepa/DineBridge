@@ -46,3 +46,9 @@
   .app .header-inner{padding:0 12px;gap:8px}
   .app .brand-lockup{gap:9px;flex:1 1 0}
 }
+.guest-bill{margin-top:18px;display:grid;gap:12px}
+.guest-bill-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 16px;border:1px solid #e3e6dc;border-radius:14px;background:#fffefa;color:#263b32;font-size:15px;font-weight:700}
+.guest-bill-toggle strong{margin-left:auto;font-variant-numeric:tabular-nums}
+.guest-bill-toggle:disabled{opacity:1}
+.guest-bill-download{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;text-decoration:none}
+.footer-legal{display:block;margin-top:6px;font-size:11px;line-height:1.5;opacity:.8}

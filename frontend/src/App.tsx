@@ -4,6 +4,7 @@ import { api, ApiError } from './api'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { demoConfig, demoMenu } from './demo'
 import type { CartLine, Config, Menu, MenuItem, TableView, Variant } from './types'
+import type { GuestBill } from './billing/types'
 import CallWaiter from './CallWaiter'
 import TableOrders from './TableOrders'
 import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } from './MenuBrowser'
@@ -47,6 +48,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu')
   // The one snapshot of this table: its visit, every order of it, and its calls.
   const [tableView, setTableView] = useState<TableView | null>(null)
+  // The table's estimate or bill, where DineBridge issues the outlet's bills (GET /api/v1/bill).
+  const [guestBill, setGuestBill] = useState<GuestBill | null>(null)
+  const billsHere = config?.billing?.mode === 'DINEBRIDGE'
+  // A ref as well: polls and stream events run from older renders.
+  const billsHereNow = useRef(false)
+  billsHereNow.current = billsHere
+  // Whether this page load found no table access (never scanned, or a visit that has ended).
+  const [accessRefused, setAccessRefused] = useState(false)
   const [calling, setCalling] = useState(false)
   const [accessEnded, setAccessEnded] = useState('')
   const lastVisitStatus = useRef('')
@@ -70,9 +79,18 @@ export default function App() {
       setConfig(cfg); setMenu(catalog); setLoading(false)
       document.title = `${cfg.display_name} · Menu`
     }).catch((error: Error) => { if (live) { setLoadError(error.message); setLoading(false) } })
-    api.access().then(access => { if (live && access.outlet_id === outletId) { knownLabel.current = access.table_label; setHasAccess(true); setTableLabel(access.table_label) } }).catch(() => {})
+    api.access().then(access => { if (live && access.outlet_id === outletId) { knownLabel.current = access.table_label; setHasAccess(true); setTableLabel(access.table_label) } }).catch(() => { if (live) setAccessRefused(true) })
     return () => { live = false }
   }, [])
+
+  // No access any more, perhaps because the bill was paid: the paid bill can still be read.
+  // Asked once per page load, and only where DineBridge issues the outlet's bills.
+  useEffect(() => {
+    if (demo || !billsHere || !accessRefused) return
+    let live = true
+    api.bill().then(found => { if (live && found.bill) setGuestBill(found) }).catch(() => {})
+    return () => { live = false }
+  }, [billsHere, accessRefused])
 
   useEffect(() => {
     if (demo || !outletId) return
@@ -117,7 +135,7 @@ export default function App() {
     // whenever the stream is down; once a minute as a safety net while it is live.
     const timer = window.setInterval(() => void refreshTable(), streamLive && visitId ? 60000 : 15000)
     return () => window.clearInterval(timer)
-  }, [hasAccess, streamLive, visitId])
+  }, [hasAccess, streamLive, visitId, billsHere])
 
   function closeIntro() { setIntroOpen(false); sessionStorage.setItem(`dinebridge:intro:${demo ? 'demo' : outletId}`, '1') }
   async function refreshTable() {
@@ -131,6 +149,7 @@ export default function App() {
       if (knownLabel.current && view.table_label !== knownLabel.current) setServiceMessage(`You are now at ${view.table_label}.`)
       knownLabel.current = view.table_label
       setTableLabel(view.table_label); setTableView(view); setOrderError('')
+      if (billsHereNow.current) api.bill().then(found => { if (request === tableRequest.current) setGuestBill(found) }).catch(() => {})
       lastVisitStatus.current = view.visit?.status || ''
       lastVisitLive.current = view.orders.some(order => order.lines.some(line => line.cancelled_qty < line.quantity))
     } catch (error) {
@@ -146,6 +165,12 @@ export default function App() {
             ? 'This table was cleared. Scan the table code again to start a new order.'
             : 'This visit has ended. Scan the table code again to order.')
         setHasAccess(false); setTableView(null)
+        // Reading the bill is still allowed with an access that has ended: asked once, here. Only
+        // when there is one does the message point to it (a table that was released has none).
+        if (billsHereNow.current) api.bill().then(found => {
+          setGuestBill(found)
+          if (found.bill) setAccessEnded('This visit has ended. Your bill is under “Our table”. Scan the table code again to order.')
+        }).catch(() => setGuestBill(null))
       } else setOrderError((error as Error).message)
     } finally { if (request === tableRequest.current) setOrderLoading(false) }
   }
@@ -221,7 +246,8 @@ export default function App() {
     setCalling(true); setServiceMessage('')
     try {
       await api.post('/api/v1/service-requests', { kind, reasons, note })
-      if (kind === 'BILL') setServiceMessage('We have let the team know you are ready for the bill.')
+      if (kind === 'BILL') setServiceMessage(billsHereNow.current ? 'We have let the team know you are ready for the bill. You can view your bill here.' : 'We have let the team know you are ready for the bill.')
+      if (kind === 'BILL' && billsHereNow.current) setActiveTab('orders')
       await refreshTable()
       return true
     } catch (error) { setServiceMessage((error as Error).message); return false }
@@ -262,12 +288,12 @@ export default function App() {
           <MenuList menu={menu} currency={currency} onSelect={setSelectedItem} />
         </section>
         <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => void callTeam('WAITER')} disabled={!hasAccess || demo || calling || !!waiterCall}>{waiterCall ? 'The team knows' : 'Call a waiter'} <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
-      </> : <TableOrders view={tableView} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} />}
+      </> : <TableOrders view={tableView} bill={guestBill} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} />}
     </main>
-    <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge</small></footer>
+    <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
     {cartCount > 0 && activeTab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
     <nav className="mobile-nav" aria-label="Main navigation"><button className={activeTab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={activeTab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button><button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
     {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} onClose={() => setSelectedItem(null)} onAdd={addItem} />}
-    {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} />}
+    {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
   </div>
 }
