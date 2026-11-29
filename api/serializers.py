@@ -176,3 +176,7 @@ class MembershipUpdateInput(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError("Provide role or active.")
         return attrs
+
+
+class VoidInput(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")

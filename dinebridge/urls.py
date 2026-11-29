@@ -2,7 +2,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
-from api import admin_views, ai_views, media_views, team_views, views
+from api import admin_views, ai_views, floor_views, media_views, team_views, views
 
 
 urlpatterns = [
@@ -60,6 +60,9 @@ urlpatterns = [
     path("api/v1/staff/tables/<uuid:table_id>/rotate-qr", admin_views.table_rotate_qr),
     path("api/v1/staff/tables/<uuid:table_id>/qr", admin_views.table_current_qr),
     path("api/v1/staff/tables/<uuid:table_id>", admin_views.table_delete),
+    path("api/v1/staff/tables/<uuid:table_id>/open", floor_views.table_open),
+    path("api/v1/staff/visits/<uuid:visit_id>/accept", floor_views.visit_accept),
+    path("api/v1/staff/visits/<uuid:visit_id>/void", floor_views.visit_void),
 ]
 
 if settings.DEBUG:

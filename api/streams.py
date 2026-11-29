@@ -37,6 +37,7 @@ HEARTBEAT_FRAME = "event: hb\ndata: 1\n\n"  # a named event: JavaScript never se
 GUEST_VISIT_EVENTS = frozenset({
     "order.placed", "line.progress", "visit.checkout", "visit.checkout_cancelled", "visit.closed",
     "service_request.opened", "service_request.resolved",
+    "visit.pending", "visit.opened", "visit.voided", "order.held",
 })
 # Outlet-wide events that change what the public menu shows.
 GUEST_MENU_PREFIXES = ("brand.", "catalogue.", "offering.", "outlet.", "outlet_modifier.")

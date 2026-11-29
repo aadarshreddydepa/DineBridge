@@ -61,5 +61,5 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             assert response.status_code == 403, label
             assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked == 40
+    assert checked == 43
     assert _fingerprint(beta) == before
