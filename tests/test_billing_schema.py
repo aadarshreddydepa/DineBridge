@@ -416,3 +416,195 @@ def test_the_columns_and_indexes_that_phase_6_reports_will_read_are_there():
         """SELECT table_name FROM information_schema.columns
            WHERE table_schema = 'public' AND column_name = 'business_date' AND data_type = 'date'""")}
     assert dated == {"bill", "payment", "tip", "credit_note"}
+
+
+# --- consistency, guards and resolvers (migration 024) -----------------------------------------
+
+def test_new_entity_kinds_resolve_to_their_tenant_and_outlet(alpha):
+    visit_id, bill_id = billed(alpha, discount=True)
+    payment_id = billing.raw_payment(alpha, bill_id, 10000)
+    adjustment_id = one("SELECT id FROM visit_adjustment")["id"]
+    category_id = billing.category(alpha)
+    set_ctx()   # resolvers work before any context exists
+    at_outlet = {"tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id, "brand_id": None}
+    for kind, entity_id in (("bill", bill_id), ("payment", payment_id), ("adjustment", adjustment_id)):
+        assert one("SELECT * FROM resolve_entity(%s, %s)", [kind, entity_id]) == at_outlet, kind
+    assert one("SELECT * FROM resolve_entity('tax_category', %s)", [category_id]) == {
+        "tenant_id": alpha.tenant_id, "outlet_id": None, "brand_id": None}
+    # Every earlier kind is still there: the function is one CASE and was restated in full.
+    assert one("SELECT * FROM resolve_entity('visit', %s)", [visit_id]) == at_outlet
+    assert one("SELECT outlet_id FROM resolve_entity('table', %s)", [alpha.table_id])["outlet_id"] == alpha.outlet_id
+    assert one("SELECT brand_id FROM resolve_entity('item', %s)", [alpha.item_id])["brand_id"] == alpha.brand_id
+    assert one("SELECT * FROM resolve_entity('bill', %s)", [visit_id]) is None
+
+
+def test_a_share_token_resolves_only_while_it_is_neither_expired_nor_revoked(alpha):
+    visit_id, bill_id = billed(alpha)
+
+    def link(token, created="now()", expires="now() + interval '30 days'"):
+        return one(f"""INSERT INTO bill_share_link(tenant_id, outlet_id, bill_id, token_hash, created_by_id,
+                                                   created_at, expires_at)
+                       VALUES (%s, %s, %s, sha256(%s::bytea), %s, {created}, {expires}) RETURNING id""",
+                   [alpha.tenant_id, alpha.outlet_id, bill_id, token, alpha.owner_id])["id"]
+
+    def resolve(token):
+        set_ctx()   # the public route has no context yet
+        found = one("SELECT tenant_id, bill_id FROM resolve_bill_share(sha256(%s::bytea))", [token])
+        set_ctx(alpha.tenant_id, alpha.owner_id)
+        return found
+
+    live = link(b"live-token")
+    link(b"old-token", created="now() - interval '31 days'", expires="now() - interval '1 day'")
+    assert resolve(b"live-token") == {"tenant_id": alpha.tenant_id, "bill_id": bill_id}
+    assert resolve(b"old-token") is None and resolve(b"never-issued") is None
+    execute("UPDATE bill_share_link SET revoked_at = now() WHERE id = %s", [live])
+    assert resolve(b"live-token") is None
+    row = one("""SELECT has_function_privilege('dinebridge_app', p.oid, 'EXECUTE') AS app,
+                        has_function_privilege('public', p.oid, 'EXECUTE') AS everyone, p.prosecdef, p.proconfig
+                 FROM pg_proc p WHERE p.oid = 'resolve_bill_share(bytea)'::regprocedure""")
+    assert row == {"app": True, "everyone": False, "prosecdef": True, "proconfig": ["search_path=public, pg_temp"]}
+
+
+def tampered(bill_id, expected, change):
+    """Apply change() to a consistent bill: the named checks now fail, and so would the commit.
+    Everything is rolled back, so the next case starts from the consistent bill again."""
+    with pytest.raises(DatabaseError), transaction.atomic():
+        change()
+        assert expected <= billing.violations(bill_id), (expected, billing.violations(bill_id))
+        billing.flush_constraints()
+    assert billing.violations(bill_id) == set()
+
+
+def test_a_hand_made_inconsistent_bill_cannot_commit(alpha):
+    """C1 to C9 of the design, section 9: one deliberately wrong row each."""
+    guest = Client()
+    first = scan_and_order(guest, alpha, key="first-order")
+    second = scan_and_order(guest, alpha, key="second-order")
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    line_id, cancelled_line = first["lines"][0]["id"], second["lines"][0]["id"]
+    for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
+        staff.progress_line(line_id, alpha.owner_id, state, 2, revision, "")
+    staff.progress_line(cancelled_line, alpha.owner_id, "CANCELLED", 2, 1, "Ordered twice", "QUEUED")
+    visit_id = first["visit_id"]
+    staff.start_checkout(visit_id, alpha.owner_id)
+    scope = {"tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id}
+    # Three adjustments that were removed again before the bill: the wrong rows below point at them.
+    spare = {}
+    for kind, columns in (("LINE_DISCOUNT", {"order_line_id": line_id, "method": "FIXED", "value_paise": 100}),
+                          ("BILL_DISCOUNT", {"method": "FIXED", "value_paise": 100}),
+                          ("SERVICE_CHARGE", {"method": "PERCENT", "value_bp": 1000})):
+        spare[kind] = adjustment(alpha, visit_id, kind=kind, **columns)
+    execute("UPDATE visit_adjustment SET removed_at = now(), removed_by_id = %s", [alpha.owner_id])
+
+    bill_id = billing.raw_bill(alpha, visit_id)
+    bill_line = one("SELECT id FROM bill_line WHERE bill_id = %s", [bill_id])["id"]
+    assert billing.violations(bill_id) == set()
+    # The consistent bill passes the commit-time check. In a savepoint that is rolled back, so that
+    # the bill's deferred check is still queued, as it is at a real commit: bill_line, bill_tax_group
+    # and bill_adjustment have no trigger of their own, the wrong rows below are caught by the bill's.
+    with transaction.atomic():
+        billing.flush_constraints()
+        transaction.set_rollback(True)
+
+    def applied(kind, **columns):
+        billing.insert("bill_adjustment", {
+            **scope, "bill_id": bill_id, "kind": kind, "amount_paise": 100, "granted_by_id": alpha.owner_id,
+            "granted_at": "2026-12-02T10:00:00+00:00", "visit_adjustment_id": spare[kind], **columns})
+
+    def group(rate_bp, **amounts):
+        billing.insert("bill_tax_group", {
+            **scope, "bill_id": bill_id, "rate_bp": rate_bp, "hsn_sac": "996331", "base_paise": 0,
+            "service_charge_share_paise": 0, "taxable_paise": 0, "cgst_paise": 0, "sgst_paise": 0,
+            "utgst_paise": 0, **amounts}, returning="bill_id")
+
+    tampered(bill_id, {"C1", "C4", "C11"}, lambda: billing.insert("bill_line", {
+        **scope, "bill_id": bill_id, "line_no": 2, "order_line_id": cancelled_line, "item_name": "Biryani",
+        "variant_name": "Regular", "tax_category_id": billing.category(alpha), "hsn_sac": "996331",
+        "tax_rate_bp": 500, "unit_price_paise": 29900, "quantity": 1, "gross_paise": 29900,
+        "line_discount_paise": 0, "bill_discount_share_paise": 0, "net_paise": 29900}))
+    tampered(bill_id, {"C2"}, lambda: applied("LINE_DISCOUNT", bill_line_id=bill_line, method="FIXED", value_paise=100))
+    tampered(bill_id, {"C3"}, lambda: applied("BILL_DISCOUNT", method="FIXED", value_paise=100))
+    tampered(bill_id, {"C5"}, lambda: applied("SERVICE_CHARGE", method="PERCENT", value_bp=1000))
+    tampered(bill_id, {"C6"}, lambda: group(1200))
+    tampered(bill_id, {"C6", "C7", "C8"}, lambda: group(1800, cgst_paise=5, sgst_paise=5))
+    tampered(bill_id, {"C7", "C8"}, lambda: group(1800, taxable_paise=100))
+    tampered(bill_id, {"C9"}, lambda: billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"] + 1))
+    tampered(bill_id, {"C9"}, lambda: (execute(VOID, [alpha.owner_id, bill_id]),
+                                       billing.raw_payment(alpha, bill_id, 100)))
+    # Paying in full without marking the bill PAID is as wrong as marking it PAID without the money.
+    tampered(bill_id, {"C9"}, lambda: billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"]))
+    tampered(bill_id, {"C9"}, lambda: execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [bill_id]))
+
+
+def test_the_failed_check_is_reported_without_figures_in_the_message(alpha, caplog):
+    visit_id, bill_id = billed(alpha)
+    with transaction.atomic():
+        billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"] + 1)
+        with pytest.raises(DatabaseError) as caught, transaction.atomic():
+            execute("SELECT bill_assert_consistent(%s)", [bill_id])
+        transaction.set_rollback(True)
+    error = caught.value.__cause__
+    assert error.sqlstate == "DB001"
+    assert error.diag.message_primary == f"billing consistency check C9 failed for bill {bill_id}"
+    assert "62801" in error.diag.message_detail and "62801" not in error.diag.message_primary
+    # The API answers 500 and logs it as critical: a bug, not a user error. The figures stay out of the log.
+    caplog.set_level(logging.CRITICAL, logger="api.errors")
+    assert exception_handler(caught.value, {}) is None
+    assert f"check C9 failed for bill {bill_id}" in caplog.text and "62801" not in caplog.text
+
+
+def test_no_unit_moves_and_none_is_added_while_a_bill_is_in_force(alpha):
+    visit_id, bill_id = billed(alpha)
+    line = one("SELECT ol.id, ol.order_id FROM order_line ol JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = %s",
+               [visit_id])
+    refused("UPDATE order_line SET served_qty = 1, ready_qty = 1 WHERE id = %s", [line["id"]])
+    refused("UPDATE order_line SET cancelled_qty = 2, served_qty = 0 WHERE id = %s", [line["id"]])
+    refused("UPDATE order_line SET base_unit_paise = 1 WHERE id = %s", [line["id"]])
+    refused("""INSERT INTO order_line(tenant_id, outlet_id, order_id, offering_id, item_name_snapshot,
+                                      variant_name_snapshot, dietary_type_snapshot, base_unit_paise, quantity,
+                                      queued_qty, estimate_min_minutes_snapshot, estimate_max_minutes_snapshot)
+               VALUES (%s, %s, %s, %s, 'Late dish', 'Regular', 'UNSPECIFIED', 100, 1, 1, 0, 10)""",
+            [alpha.tenant_id, alpha.outlet_id, line["order_id"], alpha.offering_id])
+    assert execute("UPDATE order_line SET notes = 'Extra plates', updated_at = now() WHERE id = %s", [line["id"]]) == 1
+    execute(VOID, [alpha.owner_id, bill_id])   # with the bill void the order can change again
+    assert execute("UPDATE order_line SET served_qty = 1, ready_qty = 1 WHERE id = %s", [line["id"]]) == 1
+
+
+def test_a_visit_keeps_step_with_its_bill(alpha):
+    visit_id, bill_id = billed(alpha)
+    reopen = "UPDATE dining_visit SET status = 'OPEN', checkout_at = NULL, revision = revision + 1 WHERE id = %s"
+    close = "UPDATE dining_visit SET status = 'CLOSED', closed_at = now(), revision = revision + 1 WHERE id = %s"
+    for statement in (reopen, close):   # an issued bill holds the visit in checkout
+        with pytest.raises(DatabaseError), transaction.atomic():
+            execute(statement, [visit_id])
+            billing.flush_constraints()
+    execute(VOID, [alpha.owner_id, bill_id])
+    with pytest.raises(DatabaseError), transaction.atomic():   # billable units, no paid bill, no external record
+        execute(close, [visit_id])
+        billing.flush_constraints()
+    with transaction.atomic():   # back to ordering is fine once the bill is void
+        execute(reopen, [visit_id])
+        billing.flush_constraints()
+        transaction.set_rollback(True)
+    paid = billing.raw_bill(alpha, visit_id)
+    billing.raw_payment(alpha, paid, billing.BASE["total_paise"], key="raw-payment-2")
+    execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [paid])
+    execute(close, [visit_id])
+    billing.flush_constraints()   # a paid bill closes the visit
+
+
+def test_the_integrity_report_is_empty_for_consistent_books_and_names_what_is_wrong(alpha):
+    bill_id = billing.raw_settled_bill(alpha, billing.served_visit(alpha)["visit_id"])
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    report = "SELECT bill_id, check_name FROM billing_integrity_report()"
+    assert all_rows(report) == []
+    tip_id = one("SELECT id FROM tip")["id"]
+    with transaction.atomic():
+        execute("""INSERT INTO tip_share(tenant_id, outlet_id, tip_id, staff_user_id, amount_paise, basis)
+                   SELECT tenant_id, outlet_id, id, %s, 1, 'MANUAL' FROM tip WHERE id = %s""",
+                [make_staff(alpha, "WAITER", "extra@alpha.invalid")[0], tip_id])
+        billing.raw_payment(alpha, bill_id, 100, key="raw-payment-3")
+        assert sorted((row["bill_id"], row["check_name"]) for row in all_rows(report)) == [
+            (bill_id, "C9"), (bill_id, "S4")]
+        transaction.set_rollback(True)
+    assert all_rows(report) == []
