@@ -54,31 +54,33 @@ export const tableOf = (tenant: Tenant, label: string) => tenant.tables.find(tab
 // errors, requests that failed, and every 4xx or 5xx answer to a request the page itself made
 // (requests the helpers make through `call` are checked where they are made). Each spec asserts in
 // afterEach, through `expectNoProblems()`, that there were none. A refusal a test provokes on purpose is named in that
-// test with `allow(...)`: nothing is allowed by default.
-export const problems: string[] = []
-const allowed: RegExp[] = []
+// test with `allowOn(page, ...)`, for the one page it is provoked on: nothing is allowed by default,
+// and the same refusal on any other page still fails the test.
+const problems: { page: Page; text: string }[] = []
+const allowed: { page: Page; pattern: RegExp }[] = []
 // Patterns are matched against lines like "401 GET /api/v1/table" or "console: ...".
-export function allow(...patterns: RegExp[]) { allowed.push(...patterns) }
+export function allowOn(page: Page, ...patterns: RegExp[]) { allowed.push(...patterns.map(pattern => ({ page, pattern }))) }
 // For afterEach. Nothing is cleared before a test, so what a page opened in beforeAll ran into
 // while it loaded is reported by the first test of its file.
 export function expectNoProblems() {
-  const unexpected = problems.filter(problem => !allowed.some(pattern => pattern.test(problem)))
+  const unexpected = problems.filter(problem => !allowed.some(entry => entry.page === problem.page && entry.pattern.test(problem.text))).map(problem => problem.text)
   problems.length = 0; allowed.length = 0
   expect(unexpected, 'page errors, console errors, failed requests and 4xx/5xx answers nobody asked for').toEqual([])
 }
 const pathOf = (url: string) => new URL(url).pathname.replace(/\/q\/.+/, '/q/<token>')
 export function watch(page: Page) {
-  page.on('pageerror', error => problems.push(`pageerror: ${error.message}`))
+  const note = (text: string) => problems.push({ page, text })
+  page.on('pageerror', error => note(`pageerror: ${error.message}`))
   page.on('console', message => {
     // Chromium also logs every failed response as a console error; the response listener has those.
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) problems.push(`console: ${message.text()}`)
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) note(`console: ${message.text()}`)
   })
-  page.on('response', response => { if (response.status() >= 400) problems.push(`${response.status()} ${response.request().method()} ${pathOf(response.url())}`) })
+  page.on('response', response => { if (response.status() >= 400) note(`${response.status()} ${response.request().method()} ${pathOf(response.url())}`) })
   page.on('requestfailed', request => {
     // ERR_ABORTED is the page cancelling its own request: a navigation, a reload, or an event
     // stream it closes to open a new one. Anything else (refused, reset, timed out) is a problem.
     const reason = request.failure()?.errorText || 'failed'
-    if (reason !== 'net::ERR_ABORTED') problems.push(`requestfailed: ${reason} ${request.method()} ${pathOf(request.url())}`)
+    if (reason !== 'net::ERR_ABORTED') note(`requestfailed: ${reason} ${request.method()} ${pathOf(request.url())}`)
   })
 }
 // A page with no session and no table access, for the tests that sign in through the form.

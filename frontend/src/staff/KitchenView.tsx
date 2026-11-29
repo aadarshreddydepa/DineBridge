@@ -104,7 +104,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
 
   const tickets = ticketsOf(queue)
   const warnAfter = tasks?.timings.DELIVERY_WARN_SECONDS ?? 120
-  return <section className="kds" data-testid="kitchen-view">
+  return <section className="kds" data-testid="kitchen-view" aria-busy={!tasks}>
     <header className="kds-head">
       <div><span className="staff-kicker">KITCHEN DISPLAY</span><h2>{tickets.length} {tickets.length === 1 ? 'ticket' : 'tickets'}</h2></div>
       <div className="kds-head-actions">

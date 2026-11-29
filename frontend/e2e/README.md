@@ -58,7 +58,8 @@ Run one file with `npx playwright test specs/03-waiter.spec.ts`, and watch it wi
 - **Nothing goes wrong quietly.** Every page made by the helpers is watched: an uncaught page
   error, a console error, a failed request, or any 4xx or 5xx answer to a request the page itself
   made fails the test in `afterEach` (`expectNoProblems()`). A refusal a test provokes on purpose
-  is named in that test with `allow(/^401 GET \/api\/v1\/table$/)`; nothing is allowed by default.
+  is named in that test, for the one page it is provoked on, with
+  `allowOn(page, /^401 GET \/api\/v1\/table$/)`; nothing is allowed by default.
   Pages are closed in `afterAll` (`closeAll()`), and a phone whose access a test ends is put away
   with `leave(page)`, so one file's pages never report into another's tests.
 - `timed(label, ...)` writes how long a pushed change took to reach another screen into the report

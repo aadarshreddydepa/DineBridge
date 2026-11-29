@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { beeps, tickets, closeAll, expectNoProblems, guestPage, allow, blankPage, openView, seedTenant, staffPage, type Tenant } from '../support/world'
+import { beeps, tickets, closeAll, expectNoProblems, guestPage, allowOn, blankPage, openView, seedTenant, staffPage, type Tenant } from '../support/world'
 
 // What already worked before the service flow: sign-in through the form, a guest's order through
 // the real menu, and the kitchen hearing about it at once. Later tasks must keep this green.
@@ -10,7 +10,7 @@ test.afterAll(async () => { await closeAll() })
 
 test('a staff member signs in through the form and signs out again', async ({ browser }) => {
   const page = await blankPage(browser)
-  allow(/^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
+  allowOn(page, /^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
   await page.goto('/staff')
   await page.fill('.staff-login-form input[type=email]', tenant.staff.owner.email)
   await page.fill('.staff-login-form input[type=password]', tenant.password)
@@ -25,6 +25,7 @@ test('a guest orders from the menu and the kitchen sees and hears it within seco
   const kitchen = await staffPage(browser, tenant, 'kitchen')
   await openView(kitchen, 'Kitchen')
   await kitchen.locator('.staff-topbar h1').click()  // any tap: browsers allow sound only after one
+  await expect(kitchen.getByTestId('kitchen-view')).toHaveAttribute('aria-busy', 'false')   // loaded: only now does "no tickets" mean none
   await expect(tickets(kitchen)).toHaveCount(0)
 
   const guest = await guestPage(browser, tenant, 'T1')

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, allow, beeps, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, guestPage, makeReady, openView, orderByApi, seedTenant, setGate, staffPage, tableOf, expectTapTargets, timed, leave, orderOnScreen, type Tenant } from '../support/world'
+import { PHONE, allowOn, beeps, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, goOnDuty, guestPage, makeReady, openView, orderByApi, seedTenant, setGate, staffPage, tableOf, expectTapTargets, timed, leave, orderOnScreen, type Tenant } from '../support/world'
 
+// The tests of this file build on one restaurant and on each other's pages: after a failure the
+// rest are skipped, not run against a fresh, empty restaurant.
+test.describe.configure({ mode: 'serial' })
 let tenant: Tenant
 let waiter: Page   // Ravi, on a phone
 let owner: Page
@@ -73,6 +76,49 @@ test('a call from a table with no waiter is up for grabs, and Can\'t do it hands
   await expect(now().getByTestId('task-call')).toHaveCount(0)
 })
 
+test('a tap that comes second is refused, and the waiter reads why before the card goes', async ({ browser }) => {
+  const asha = await staffPage(browser, tenant, 'waiter2', PHONE)
+  await goOnDuty(asha, tenant)
+  await openView(asha, 'Waiter')
+  const guest = await guestPage(browser, tenant, 'T6')   // nobody's table: the call is offered to both
+  await call(guest, 'POST', '/api/v1/service-requests', { kind: 'WAITER' })
+  const ravis = grabs().getByTestId('task-call').filter({ hasText: 'T6' })
+  const ashas = asha.getByTestId('grab-list').getByTestId('task-call').filter({ hasText: 'T6' })
+  await expect(ravis).toBeVisible({ timeout: 5_000 })
+  await expect(ashas).toBeVisible({ timeout: 5_000 })
+
+  // Asha's screen is held as it is: her next snapshots of the tasks are kept back, so she still
+  // sees the call as free after Ravi has taken it.
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  let asked = 0
+  asha.on('request', request => { if (request.url().endsWith('/tasks')) asked += 1 })
+  await asha.route('**/api/v1/staff/outlets/*/tasks', async route => { await held; await route.continue() })
+  await ravis.getByTestId('task-take').click()
+  const mine = now().getByTestId('task-call').filter({ hasText: 'T6' })
+  await expect(mine.getByTestId('task-done')).toBeVisible()
+
+  allowOn(asha, /^409 POST \/api\/v1\/staff\/service-requests\/[0-9a-f-]+\/claim$/)   // the refusal under test, on her phone only
+  const refused = asha.waitForResponse(response => response.url().endsWith('/claim'))
+  await ashas.getByTestId('task-take').click()
+  expect((await refused).status()).toBe(409)
+  expect((await (await refused).json()).code).toBe('TASK_TAKEN')
+  release()   // from here the route lets every snapshot through at once
+  const message = asha.locator('.staff-toast.error')
+  await expect(message).toContainText('Ravi has this one.')
+  await expect(asha.getByTestId('grab-list').getByTestId('task-call')).toHaveCount(0)   // the fresh list: it is Ravi's now
+  // The message outlives the next background refresh: Ravi finishes the call, Asha's phone is told
+  // and refetches, and a second later she can still read why her tap did nothing.
+  const before = asked
+  await mine.getByTestId('task-done').click()
+  await expect.poll(() => asked).toBeGreaterThan(before)
+  await asha.waitForTimeout(1_000)
+  await expect(message).toContainText('Ravi has this one.')
+  await expect(now().getByTestId('task-call')).toHaveCount(0)
+  expect((await call(asha, 'PUT', `/api/v1/staff/outlets/${tenant.outlet_id}/duty`, { on_duty: false })).status()).toBe(200)
+  await leave(asha)
+})
+
 test('the kitchen marks food ready, it becomes one delivery: Got it, then Served, and the guest sees it served', async ({ browser }) => {
   const kitchen = await staffPage(browser, tenant, 'kitchen')
   const guest = await guestPage(browser, tenant, 'T1')
@@ -124,7 +170,7 @@ test('a table waiting to be confirmed is accepted from the waiter\'s phone, or r
   await expect(grabs().getByTestId('pending-visit')).toHaveCount(0)
   expect((await second.request.get('/api/v1/table')).status()).toBe(401)   // their phone must scan again
   // The page of that phone finds out the same way: its next read of the table is refused.
-  allow(/^401 GET \/api\/v1\/(table|events\/stream)$/)
+  allowOn(second, /^401 GET \/api\/v1\/(table|events\/stream)$/)
   await expect(second.getByTestId('access-ended')).toContainText('The team could not confirm this table', { timeout: 20_000 })
   await leave(second)
   await setGate(owner, tenant, 'NONE')

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { PHONE, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectTapTargets, orderOnScreen, setGate, timed, type Tenant } from '../support/world'
 
+// The tests of this file build on one restaurant and on each other's pages: after a failure the
+// rest are skipped, not run against a fresh, empty restaurant.
+test.describe.configure({ mode: 'serial' })
 let tenant: Tenant
 let manager: Page
 let waiter: Page
@@ -93,6 +96,7 @@ test('under "confirm the first order" a held order waits on the floor; Accept se
   await expect(tile('T3')).toHaveAttribute('data-state', 'Waiting for confirmation')
   const row = manager.getByTestId('attention-list').locator('.attention-row', { hasText: 'Waiting for confirmation' })
   await expect(row).toContainText('T3')
+  await expect(kitchen.getByTestId('kitchen-view')).toHaveAttribute('aria-busy', 'false')   // a loaded display, showing no ticket
   await expect(kitchen.getByTestId('ticket')).toHaveCount(0)
   await row.getByRole('button', { name: 'Review' }).click()
   const sheet = manager.getByTestId('table-sheet')

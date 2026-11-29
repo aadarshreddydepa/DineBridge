@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { allow, call, closeAll, expectNoProblems, expectTapTarget, goOnDuty, guestPage, orderByApi, seedTenant, setGate, staffPage, tableOf, expectFullText, expectNoSidewaysScroll, expectTapTargets, leave, orderOnScreen, type Tenant } from '../support/world'
+import { allowOn, call, closeAll, expectNoProblems, expectTapTarget, goOnDuty, guestPage, orderByApi, seedTenant, setGate, staffPage, tableOf, expectFullText, expectNoSidewaysScroll, expectTapTargets, leave, orderOnScreen, type Tenant } from '../support/world'
 
+// The tests of this file build on one restaurant and on each other's pages: after a failure the
+// rest are skipped, not run against a fresh, empty restaurant.
+test.describe.configure({ mode: 'serial' })
 let tenant: Tenant
 let owner: Page
 let waiter: Page
@@ -27,7 +30,7 @@ test('one tap calls the waiter; the guest sees the waiter\'s first name once the
   await guest.getByTestId('call-sheet').getByRole('button', { name: 'Water' }).click()
   await expect.poll(async () => (await requests())[0]?.reasons).toEqual(['WATER'])
   await guest.getByTestId('call-sheet').getByRole('button', { name: 'Close' }).click()
-  await expect(guest.locator('body')).not.toContainText('on their way')   // nothing is promised before someone answers
+  await expect(guest.locator('body')).not.toContainText('on the way')   // nothing is promised before someone answers
   // 390 px, a two-word restaurant name ("E2E Kitchen"), the table and the basket: the pill still
   // says all of it, is thumb-sized, and nothing is pushed off the screen.
   await expectFullText(guest.locator('[data-testid="call-status"] span'))
@@ -102,7 +105,7 @@ test('under "confirm the first order" the guest waits, is told when the table is
   await orderOnScreen(rejected, 'Paneer Tikka')
   await ourTable(rejected)
   await expect(rejected.getByTestId('pending-banner')).toBeVisible()   // this phone knows it is waiting to be confirmed
-  allow(/^401 GET \/api\/v1\/(table|events\/stream)$/)              // the rejection ends its access: that is how it finds out
+  allowOn(rejected, /^401 GET \/api\/v1\/(table|events\/stream)$/)   // the rejection ends its access: that is how it finds out
   expect((await call(owner, 'POST', `/api/v1/staff/visits/${await visitOf('T4')}/void`, { reason: 'Nobody at the table' })).status()).toBe(200)
   await expect(rejected.getByTestId('access-ended')).toContainText('The team could not confirm this table', { timeout: 20_000 })
   await leave(rejected)
@@ -122,7 +125,7 @@ test('a guest whose table the team releases is told the table was cleared, not t
   await guest.reload()
   await expect.poll(() => seen).toBe('OPEN')
   await guest.locator('.dish-card').first().waitFor()
-  allow(/^401 GET \/api\/v1\/(table|events\/stream)$/)   // the release ends its access: that is how it finds out
+  allowOn(guest, /^401 GET \/api\/v1\/(table|events\/stream)$/)   // the release ends its access: that is how it finds out
   expect((await call(owner, 'POST', `/api/v1/staff/visits/${await visitOf('T5')}/void`, {})).status()).toBe(200)
   await expect(guest.getByTestId('access-ended')).toHaveText('This table was cleared. Scan the table code again to start a new order.', { timeout: 20_000 })
   await leave(guest)

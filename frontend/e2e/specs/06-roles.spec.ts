@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, call, closeAll, expectNoProblems, allow, blankPage, openView, seedTenant, staffPage, tableOf, type Tenant } from '../support/world'
+import { PHONE, call, closeAll, expectNoProblems, allowOn, blankPage, openView, seedTenant, staffPage, tableOf, type Tenant } from '../support/world'
 
 let tenant: Tenant
 test.beforeAll(() => { tenant = seedTenant() })
@@ -57,7 +57,7 @@ test('a manager lands on the floor, switches between every view, and the choice 
 
 test('someone removed from the team can sign in but sees only that they have no access, and can sign out', async ({ browser }) => {
   const page = await blankPage(browser, PHONE)
-  allow(/^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
+  allowOn(page, /^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
   await page.goto('/staff')
   await page.fill('.staff-login-form input[type=email]', tenant.staff.former.email)
   await page.fill('.staff-login-form input[type=password]', tenant.password)

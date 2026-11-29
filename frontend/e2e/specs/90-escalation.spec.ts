@@ -22,7 +22,11 @@ test('an unanswered call turns amber, then red; only then may another waiter tak
 
   const card = ravi.getByTestId('now-list').getByTestId('task-call')
   await expect(card).toHaveClass(/calm/, { timeout: 5_000 })
+  // Asha's list is loaded (it is drawn only once her duty is known) and the manager's floor shows
+  // the call: only then does "none" mean that the call is not offered and not yet escalated.
+  await expect(asha.getByTestId('grab-list')).toContainText('Nothing unassigned.')
   await expect(asha.getByTestId('grab-list').getByTestId('task-call')).toHaveCount(0)   // it is Ravi's: not up for grabs
+  await expect(manager.getByTestId('floor-tile').filter({ hasText: 'T1' })).toHaveAttribute('data-state', 'Calling', { timeout: 5_000 })
   await expect(manager.getByTestId('attention-task')).toHaveCount(0)
   await expect(card).toHaveClass(/warn/, { timeout: 70_000 })
   await expect(card).toHaveClass(/late/, { timeout: 70_000 })

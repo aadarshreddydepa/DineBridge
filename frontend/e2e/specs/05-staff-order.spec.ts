@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { PHONE, tickets, closeAll, expectNoProblems, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectNoSidewaysScroll, expectTapTargets, type Tenant } from '../support/world'
 
+// The tests of this file build on one restaurant and on each other's pages: after a failure the
+// rest are skipped, not run against a fresh, empty restaurant.
+test.describe.configure({ mode: 'serial' })
 let tenant: Tenant
 let waiter: Page
 test.beforeAll(async ({ browser }) => {
