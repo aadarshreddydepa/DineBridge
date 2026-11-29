@@ -183,6 +183,52 @@ export async function goOnDuty(staff: Page, tenant: Tenant, tables: string[] = [
   }
 }
 
+// The seller every billing spec uses. The GSTIN is well formed (state 29, a valid check character) and belongs to nobody.
+export const SELLER = { gstin: '29ABCDE1234F1ZW', fssai: '12345678901234' }
+
+// Make DineBridge the outlet's billing system without the screens (08-billing does it through
+// them once): a legal profile, the 5% category as the default, then the switch. `owner` is an owner's page.
+export async function enableBilling(owner: Page, tenant: Tenant, settings: Record<string, unknown> = {}) {
+  const base = `/api/v1/staff/outlets/${tenant.outlet_id}`
+  const profile = await call(owner, 'PUT', `${base}/legal-profile`, {
+    registration_type: 'REGULAR', legal_name: 'E2E Foods Private Limited', trade_name: 'E2E Kitchen', gstin: SELLER.gstin, pan: 'ABCDE1234F',
+    fssai_number: SELLER.fssai, address_line1: '12 MG Road', address_line2: '', city: 'Bengaluru', state_code: '29', pincode: '560001',
+    phone: '', email: '', certificates: [], bill_header: '', bill_footer: '', bill_logo_asset_id: null, serves_alcohol: false, expected_version: null,
+  })
+  expect(profile.status(), 'legal profile').toBe(200)
+  const current = await (await owner.request.get(`${base}/billing-settings`)).json()
+  const gst5 = current.tax_categories.find((category: { code: string }) => category.code === 'GST5').id
+  const switched = await call(owner, 'PATCH', `${base}/billing-settings`, { default_tax_category_id: gst5, billing_mode: 'DINEBRIDGE', ...settings, expected_version: current.settings.version })
+  expect(switched.status(), 'billing switched on').toBe(200)
+}
+
+// Kitchen and floor in one go: every unit of the order made, then carried to the table, as `staff`
+// (an owner's or manager's page). A bill can be issued only when nothing is left to serve.
+export async function serveEverything(staff: Page, order: { id: string; visit_id: string }) {
+  await makeReady(staff, order)
+  const detail = await (await staff.request.get(`/api/v1/staff/visits/${order.visit_id}/orders`)).json()
+  const lines = detail.orders.flatMap((entry: { lines: { id: string; ready_qty: number; revision: number }[] }) => entry.lines)
+  for (const line of lines) {
+    if (!line.ready_qty) continue
+    expect((await call(staff, 'PATCH', `/api/v1/staff/lines/${line.id}/progress`, { to_state: 'SERVED', quantity: line.ready_qty, expected_revision: line.revision })).status(), 'served').toBe(200)
+  }
+}
+
+// Start checkout and issue the visit's bill for exactly what the estimate says. Returns the bill.
+export async function billByApi(staff: Page, visitId: string): Promise<{ id: string; invoice_number: string; total_paise: number; due_paise: number }> {
+  expect((await call(staff, 'POST', `/api/v1/staff/visits/${visitId}/checkout`)).status(), 'checkout').toBe(200)
+  const estimate = await (await staff.request.get(`/api/v1/staff/visits/${visitId}/bill`)).json()
+  const issued = await call(staff, 'POST', `/api/v1/staff/visits/${visitId}/bill`, { expected_total_paise: estimate.preview.total_paise })
+  expect(issued.status(), 'bill issued').toBe(201)
+  return (await issued.json()).bill
+}
+
+// Pay what is due on a bill in cash; the table closes with it.
+export async function payByApi(staff: Page, bill: { id: string; due_paise: number }) {
+  const paid = await call(staff, 'POST', `/api/v1/staff/bills/${bill.id}/payments`, { tenders: [{ method: 'CASH', amount_paise: bill.due_paise }] }, { 'Idempotency-Key': randomUUID() })
+  expect(paid.status(), 'payment').toBe(201)
+}
+
 // Open a staff view from whichever navigation is on screen: the sidebar, or the phone's bottom bar
 // (and its "More" menu when the view is in there).
 export async function openView(page: Page, label: string) {
