@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.response import Response
 
-from api import admin_views, catalog, outbox, services, staff, streams
+from api import admin_views, catalog, eta, outbox, services, staff, streams
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -87,7 +87,8 @@ def orders(request, principal):
     access = principal.access
     if request.method == "GET":
         owned = all_rows("SELECT id FROM orders WHERE browser_access_id = %s ORDER BY placed_at, id", [access["id"]])
-        return Response({"orders": [services.order_snapshot(row["id"]) for row in owned]})
+        estimates = eta.line_estimates(access["outlet_id"])
+        return Response({"orders": [services.order_snapshot(row["id"], estimates) for row in owned]})
     serializer = OrderInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     order_id, created = services.place_order(access, serializer.validated_data,
@@ -265,8 +266,9 @@ def staff_requests(request, principal, target, outlet_id):
 @staff_route(["GET"], entity="visit")
 def staff_visit_orders(request, principal, target, visit_id):
     orders_for_visit = all_rows("SELECT id FROM orders WHERE visit_id = %s ORDER BY placed_at, id", [visit_id])
+    estimates = eta.line_estimates(target.outlet_id)
     return Response({"visit_id": visit_id,
-                     "orders": [services.order_snapshot(row["id"]) for row in orders_for_visit],
+                     "orders": [services.order_snapshot(row["id"], estimates) for row in orders_for_visit],
                      "reconciliation": staff.reconciliation(visit_id)})
 
 

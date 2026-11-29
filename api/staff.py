@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from api import eta
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.services import append_event, audit
@@ -64,6 +65,9 @@ def kitchen_queue(outlet_id):
         row["modifiers"] = []
     for modifier in modifiers:
         by_line[modifier.pop("line_id")]["modifiers"].append(modifier)
+    estimates = eta.line_estimates(outlet_id)
+    for row in lines:
+        row["expected_ready_at"] = estimates.get(row["line_id"])
     return lines
 
 

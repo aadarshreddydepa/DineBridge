@@ -104,12 +104,12 @@ def outlet_ordering_update(request, principal, target, outlet_id):
     serializer = OutletOrderingInput(data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    fields = _changes(data, ("ordering_enabled", "delay_message"))
+    fields = _changes(data, ("ordering_enabled", "delay_message", "kitchen_parallelism", "avg_unit_minutes"))
     with transaction.atomic():
         assignments = ", ".join(f"{field} = %s" for field in fields)
         updated = one(f"""UPDATE outlet SET {assignments}, menu_version = menu_version + 1,
                          updated_at = now() WHERE id = %s RETURNING id, ordering_enabled,
-                         delay_message, menu_version""",
+                         delay_message, menu_version, kitchen_parallelism, avg_unit_minutes""",
                       [*(data[field] for field in fields), outlet_id])
         audit(outlet["tenant_id"], outlet_id, principal.id, "outlet.ordering_updated", "outlet", outlet_id)
         append_event(outlet["tenant_id"], outlet_id, "outlet.ordering_updated", {"outlet_id": str(outlet_id)})

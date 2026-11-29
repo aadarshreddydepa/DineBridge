@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 from psycopg.types.json import Jsonb
 
+from api import eta
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.context import TenantContext
@@ -222,7 +223,8 @@ def place_order(access, payload, idempotency_key):
         return order["id"], True
 
 
-def order_snapshot(order_id):
+def order_snapshot(order_id, estimates=None):
+    """estimates: eta.line_estimates(outlet_id), passed in by callers that return several orders."""
     order = one(
         """SELECT id, outlet_id, visit_id, browser_access_id, source, display_ref,
                   subtotal_paise, placed_at, seen_at FROM orders WHERE id = %s""",
@@ -236,7 +238,7 @@ def order_snapshot(order_id):
                   base_unit_paise, modifier_unit_paise, quantity, queued_qty, preparing_qty,
                   ready_qty, served_qty, cancelled_qty, notes,
                   estimate_min_minutes_snapshot AS estimate_min_minutes,
-                  estimate_max_minutes_snapshot AS estimate_max_minutes, revision
+                  estimate_max_minutes_snapshot AS estimate_max_minutes, revision, ready_at
            FROM order_line WHERE order_id = %s ORDER BY created_at, id""",
         [order_id],
     )
@@ -247,11 +249,16 @@ def order_snapshot(order_id):
            WHERE ol.order_id = %s ORDER BY lm.id""",
         [order_id],
     )
+    if estimates is None:
+        estimates = eta.line_estimates(order["outlet_id"])
     by_line = {line["id"]: line for line in lines}
     for line in lines:
         line["modifiers"] = []
+        # A line of a closed visit is no longer in the queue: its recorded ready time stands.
+        line["expected_ready_at"] = estimates.get(line["id"], line.pop("ready_at"))
     for modifier in modifiers:
         by_line[modifier.pop("line_id")]["modifiers"].append(modifier)
     order.pop("browser_access_id")
     order["lines"] = lines
+    order["expected_ready_at"] = eta.order_estimate(line["expected_ready_at"] for line in lines)
     return order
