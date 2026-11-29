@@ -18,11 +18,23 @@ services:
       retries: 10
       start_period: 15s
 
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build: .
     restart: unless-stopped
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in deploy/aws.env}
@@ -43,6 +55,12 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       PORT: "8000"
+      APP_DB_USER: ${APP_DB_USER:-}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      REDIS_URL: redis://redis:6379/0
+      TRUSTED_PROXY_COUNT: "1"
+      QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
     volumes:
       - media_data:/app/uploads
     healthcheck:
