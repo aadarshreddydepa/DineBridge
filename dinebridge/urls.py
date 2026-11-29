@@ -3,6 +3,7 @@ from django.conf.urls.static import static
 from django.urls import path
 
 from api import admin_views, ai_views, floor_views, media_views, team_views, views
+from api.billing import views as billing_views
 
 
 urlpatterns = [
@@ -78,6 +79,10 @@ urlpatterns = [
     path("api/v1/staff/lines/<uuid:line_id>/undo", floor_views.line_undo),
     path("api/v1/staff/tables/<uuid:table_id>/orders", floor_views.table_orders),
     path("api/v1/staff/visits/<uuid:visit_id>/move", floor_views.visit_move),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/legal-profile", billing_views.legal_profile),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/billing-settings", billing_views.billing_settings),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/tax-categories", billing_views.tax_category_create),
+    path("api/v1/staff/tax-categories/<uuid:tax_category_id>", billing_views.tax_category_update),
 ]
 
 if settings.DEBUG:

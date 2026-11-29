@@ -7,6 +7,7 @@ from django.urls import get_resolver
 
 from api import staff
 from api.db import one
+from tests import billing
 from tests.factory import login, post, scan_and_order, set_ctx
 
 
@@ -29,6 +30,7 @@ def _beta_ids(beta):
         "table_id": beta.table_id, "visit_id": order["visit_id"], "order_id": order["id"],
         "line_id": order["lines"][0]["id"], "request_id": request_id,
         "membership_id": membership["id"], "delivery_id": delivery["id"], "offering_id": beta.offering_id, "image_id": uuid.uuid4(),
+        "tax_category_id": billing.category(beta),
     }
 
 
@@ -66,5 +68,5 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             assert response.status_code == 403, label
             assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked == 58
+    assert checked == 64
     assert _fingerprint(beta) == before

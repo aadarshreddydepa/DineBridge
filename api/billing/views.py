@@ -1,0 +1,50 @@
+"""Staff, guest and public routes of billing."""
+from rest_framework.response import Response
+
+from api.billing import config
+from api.billing.serializers import (BillingSettingsInput, LegalProfileInput, TaxCategoryInput,
+                                     TaxCategoryUpdateInput)
+from api.security import limits
+from api.security.policy import AccessPolicy, staff_route
+
+OWNERS = frozenset({"OWNER"})
+TILL = frozenset({"OWNER", "MANAGER", "CASHIER"})  # the people who handle money
+
+
+@staff_route(["GET", "PUT"], entity="outlet", roles=TILL, limit=limits.BILLING_CONFIG)
+def legal_profile(request, principal, target, outlet_id):
+    """GET: owner, manager, cashier. PUT: the owner alone."""
+    if request.method == "PUT":
+        AccessPolicy.require_role(target, OWNERS)
+        serializer = LegalProfileInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(config.save_legal_profile(target.tenant_id, outlet_id, principal.id, serializer.validated_data))
+    return Response(config.profile_response(target.tenant_id, outlet_id))
+
+
+@staff_route(["GET", "PATCH"], entity="outlet", limit=limits.BILLING_CONFIG)
+def billing_settings(request, principal, target, outlet_id):
+    """GET: every staff role (the screens need the mode and the service charge). PATCH: the owner."""
+    if request.method == "PATCH":
+        AccessPolicy.require_role(target, OWNERS)
+        serializer = BillingSettingsInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(config.save_settings(target.tenant_id, outlet_id, principal.id, serializer.validated_data))
+    return Response(config.settings_response(target.tenant_id, outlet_id))
+
+
+# Tax categories belong to the tenant: only a tenant-wide owner creates or renames one.
+@staff_route(["POST"], entity="outlet", roles=OWNERS, scope="tenant", limit=limits.BILLING_CONFIG)
+def tax_category_create(request, principal, target, outlet_id):
+    serializer = TaxCategoryInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    created = config.create_tax_category(target.tenant_id, outlet_id, principal.id, serializer.validated_data)
+    return Response(created, status=201)
+
+
+@staff_route(["PATCH"], entity="tax_category", roles=OWNERS, scope="tenant", limit=limits.BILLING_CONFIG)
+def tax_category_update(request, principal, target, tax_category_id):
+    serializer = TaxCategoryUpdateInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return Response(config.update_tax_category(target.tenant_id, tax_category_id, principal.id,
+                                               serializer.validated_data))

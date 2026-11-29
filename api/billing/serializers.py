@@ -1,0 +1,83 @@
+"""Inputs of the billing routes."""
+from rest_framework import serializers
+
+PREFIX = r"^[A-Z0-9]{1,4}$"
+
+
+class CertificateInput(serializers.Serializer):
+    label = serializers.CharField(max_length=40)
+    number = serializers.CharField(max_length=60)
+    valid_until = serializers.DateField(required=False, allow_null=True)
+
+
+class LegalProfileInput(serializers.Serializer):
+    # null or absent: the outlet has no profile yet. Otherwise the version the form was loaded with.
+    expected_version = serializers.IntegerField(min_value=1, allow_null=True, required=False, default=None)
+    registration_type = serializers.ChoiceField(choices=["REGULAR", "COMPOSITION", "UNREGISTERED"])
+    legal_name = serializers.CharField(max_length=200)
+    trade_name = serializers.CharField(max_length=200)
+    gstin = serializers.CharField(max_length=15, allow_null=True, allow_blank=True, required=False, default=None)
+    pan = serializers.RegexField(r"^[A-Z]{5}[0-9]{4}[A-Z]$", allow_null=True, required=False, default=None)
+    fssai_number = serializers.RegexField(r"^[0-9]{14}$")
+    address_line1 = serializers.CharField(max_length=200)
+    address_line2 = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+    city = serializers.CharField(max_length=100)
+    state_code = serializers.RegexField(r"^[0-9]{2}$")
+    pincode = serializers.RegexField(r"^[1-9][0-9]{5}$")
+    phone = serializers.CharField(max_length=40, allow_blank=True, required=False, default="")
+    email = serializers.EmailField(max_length=254, allow_blank=True, required=False, default="")
+    certificates = CertificateInput(many=True, required=False, default=list)
+    bill_header = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+    bill_footer = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+    bill_logo_asset_id = serializers.UUIDField(allow_null=True, required=False, default=None)
+    serves_alcohol = serializers.BooleanField(required=False, default=False)
+
+    def validate_gstin(self, value):
+        return (value or "").strip().upper() or None
+
+    def validate_certificates(self, value):
+        if len(value) > 6:
+            raise serializers.ValidationError("A bill can carry at most 6 certificates.")
+        return value
+
+
+class BillingSettingsInput(serializers.Serializer):
+    expected_version = serializers.IntegerField(min_value=1)
+    acknowledge_service_charge_notice = serializers.BooleanField(required=False)
+    billing_mode = serializers.ChoiceField(choices=["EXTERNAL", "DINEBRIDGE"], required=False)
+    prices_include_tax = serializers.BooleanField(required=False)
+    default_tax_category_id = serializers.UUIDField(allow_null=True, required=False)
+    round_to_rupee = serializers.BooleanField(required=False)
+    service_charge_enabled = serializers.BooleanField(required=False)
+    service_charge_bp = serializers.IntegerField(min_value=0, max_value=2000, required=False)
+    tip_enabled = serializers.BooleanField(required=False)
+    cashier_discount_limit_bp = serializers.IntegerField(min_value=0, max_value=10000, required=False)
+    invoice_prefix = serializers.RegexField(PREFIX, required=False)
+    credit_note_prefix = serializers.RegexField(PREFIX, required=False)
+    einvoice_applicable = serializers.BooleanField(required=False)
+    default_bill_template = serializers.ChoiceField(choices=["A4", "THERMAL_80"], required=False)
+    share_link_days = serializers.IntegerField(min_value=1, max_value=90, required=False)
+    day_start = serializers.TimeField(required=False)
+
+
+class TaxCategoryInput(serializers.Serializer):
+    code = serializers.RegexField(r"^[A-Z0-9_]{2,20}$")
+    name = serializers.CharField(max_length=120)
+    rate_bp = serializers.IntegerField(min_value=0, max_value=4000)
+    hsn_sac = serializers.RegexField(r"^[0-9]{4,8}$")
+
+    def validate_rate_bp(self, value):
+        if value % 2:
+            raise serializers.ValidationError("The rate must be an even number of basis points, so that CGST and "
+                                              "SGST are equal halves.")
+        return value
+
+
+class TaxCategoryUpdateInput(serializers.Serializer):
+    name = serializers.CharField(max_length=120, required=False)
+    active = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("Provide name or active.")
+        return attrs
