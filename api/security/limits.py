@@ -79,6 +79,7 @@ SERVICE_REQUEST_TABLE = Limit("service_request_table", 12, 60)
 STAFF_ORDER = Limit("staff_order", 30, 60)  # orders a staff member enters for guests; keyed on the staff user
 UPLOAD = Limit("upload", 30, 3600)
 AI_DRAFT = Limit("ai_draft", 20, 3600)
+GAMES_CONFIG = Limit("games_config", 30, 3600)  # changes to an outlet's games settings; keyed on the staff user
 GUEST_DEFAULT = Limit("guest", 120, 60)
 STAFF_DEFAULT = Limit("staff", 600, 60)
 PUBLIC_DEFAULT = Limit("public", 1200, 60)
