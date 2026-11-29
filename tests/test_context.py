@@ -1,3 +1,5 @@
+import pytest
+
 from api.db import one
 from api.security.context import TenantContext
 
@@ -16,4 +18,13 @@ def test_set_and_clear(alpha):
 def test_every_request_starts_and_ends_without_context(client, alpha):
     TenantContext.set(tenant_id=alpha.tenant_id)
     assert client.get("/healthz").status_code == 200
+    assert _current() == {"tenant": None, "staff": None}
+
+
+def test_malformed_ids_never_reach_the_database(alpha):
+    TenantContext.clear()  # the fixture leaves alpha's context set
+    with pytest.raises(ValueError):
+        TenantContext.set(tenant_id="not-a-uuid")
+    with pytest.raises(ValueError):
+        TenantContext.set(tenant_id=alpha.tenant_id, staff_id="'; DROP TABLE tenant; --")
     assert _current() == {"tenant": None, "staff": None}

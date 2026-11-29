@@ -29,18 +29,28 @@ USE_TZ = True
 TIME_ZONE = "UTC"
 APPEND_SLASH = False
 
-if os.environ.get("DATABASE_URL"):
-    DATABASES = {"default": dj_database_url.parse(os.environ["DATABASE_URL"], conn_max_age=60)}
-else:
-    DATABASES = {"default": {
+# The web process connects as the restricted role. manage.py sets DINEBRIDGE_DB_OWNER=1 so
+# management commands (bootstrap_tenant, seed_local_demo, staff_reset_link) connect as the owner.
+OWNER_MODE = os.environ.get("DINEBRIDGE_DB_OWNER") == "1"
+
+
+def _database():
+    url = (os.environ.get("OWNER_DATABASE_URL") if OWNER_MODE else None) or os.environ.get("DATABASE_URL")
+    if url:
+        return dj_database_url.parse(url, conn_max_age=60)
+    app_user = None if OWNER_MODE else os.environ.get("APP_DB_USER")
+    return {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "dinebridge"),
-        "USER": os.environ.get("POSTGRES_USER", "dinebridge"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
+        "USER": app_user or os.environ.get("POSTGRES_USER", "dinebridge"),
+        "PASSWORD": os.environ.get("APP_DB_PASSWORD", "") if app_user else os.environ.get("POSTGRES_PASSWORD", ""),
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-    }}
+    }
+
+
+DATABASES = {"default": _database()}
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],

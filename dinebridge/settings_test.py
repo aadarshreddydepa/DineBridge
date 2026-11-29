@@ -9,3 +9,5 @@ from dinebridge.settings import DATABASES  # noqa: E402
 
 DATABASES["default"]["NAME"] = os.environ.get("TEST_POSTGRES_DB", "dinebridge_test")
 DATABASES["default"]["CONN_MAX_AGE"] = 0
+DATABASES["default"]["USER"] = "dinebridge_app"
+DATABASES["default"]["PASSWORD"] = os.environ.get("APP_DB_PASSWORD", "local-test-app-password")

@@ -1,16 +1,23 @@
 """PostgreSQL session variables that row-level security policies read."""
+import uuid
 from contextlib import suppress
 
 from django.db import DatabaseError, connection
 
 
+def _uuid_text(value):
+    """Canonical UUID text or ''. Raises ValueError so garbage never reaches the ::uuid cast."""
+    return str(uuid.UUID(str(value))) if value else ""
+
+
 class TenantContext:
     @staticmethod
     def set(tenant_id=None, staff_id=None):
+        values = [_uuid_text(tenant_id), _uuid_text(staff_id)]
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT set_config('app.tenant_id', %s, false), set_config('app.staff_id', %s, false)",
-                [str(tenant_id or ""), str(staff_id or "")],
+                values,
             )
 
     @staticmethod

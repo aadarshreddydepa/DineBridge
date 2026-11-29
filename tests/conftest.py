@@ -6,6 +6,7 @@ from django.test import Client
 from psycopg import sql
 
 from db.migrate import apply_migrations, connection_options
+from db.set_app_password import set_password
 from tests.factory import make_restaurant
 
 
@@ -20,6 +21,7 @@ def django_db_setup():
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     with psycopg.connect(autocommit=True, **connection_options(dbname=name)) as conn:
         apply_migrations(conn, log=lambda message: None)
+        set_password(conn, settings.DATABASES["default"]["PASSWORD"])
 
 
 @pytest.fixture(autouse=True)
