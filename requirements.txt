@@ -34,6 +34,7 @@ gunicorn==24.1.1
     #   uvicorn-worker
 h11==0.16.0
     # via uvicorn
+hypothesis==6.170.24
 iniconfig==2.3.1
     # via pytest
 jmespath==1.1.0
@@ -73,6 +74,8 @@ sentry-sdk==2.77.0
     # via dinebridge-api
 six==1.17.0
     # via python-dateutil
+sortedcontainers==2.4.0
+    # via hypothesis
 sqlparse==0.6.0
     # via django
 tzdata==2026.5 ; sys_platform == 'win32'
