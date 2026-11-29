@@ -1,8 +1,9 @@
 from django.db import transaction
 
-from api import eta, lines
+from api import dispatch, eta, lines
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from api.security.policy import MANAGERS
 from api.services import append_event, audit, emit
 
 
@@ -29,7 +30,7 @@ def tables_snapshot(outlet_id):
                              dv.started_at, dv.checkout_at,
                              -- Held orders are not counted: nobody is asked to look at them before the table is accepted.
                              count(DISTINCT o.id) FILTER (WHERE o.seen_at IS NULL AND dv.status <> 'PENDING') AS unseen_orders,
-                             count(DISTINCT sr.id) FILTER (WHERE sr.status = 'OPEN') AS open_requests
+                             count(DISTINCT sr.id) FILTER (WHERE sr.status <> 'RESOLVED') AS open_requests
                       FROM dining_table dt
                       LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status IN ('PENDING','OPEN','CHECKOUT')
                       LEFT JOIN orders o ON o.visit_id = dv.id
@@ -190,7 +191,7 @@ def reconciliation(visit_id):
     )
     outstanding = one(
         """SELECT coalesce(sum(ol.queued_qty + ol.preparing_qty + ol.ready_qty), 0) AS units,
-                  (SELECT count(*) FROM service_request WHERE visit_id = %s AND status = 'OPEN') AS requests
+                  (SELECT count(*) FROM service_request WHERE visit_id = %s AND status <> 'RESOLVED') AS requests
            FROM order_line ol JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = %s""",
         [visit_id, visit_id],
     )
@@ -232,14 +233,5 @@ def complete_billing(visit_id, actor_id, billing):
 
 
 def resolve_request(request_id, actor_id):
-    with transaction.atomic():
-        request = one("SELECT * FROM service_request WHERE id = %s FOR UPDATE", [request_id])
-        if not request:
-            raise DomainError("REQUEST_NOT_FOUND", "Service request not found.", 404)
-        if request["status"] == "OPEN":
-            execute("UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s WHERE id = %s",
-                    [actor_id, request_id])
-            audit(request["tenant_id"], request["outlet_id"], actor_id, "service_request.resolved", "service_request", request_id)
-            append_event(request["tenant_id"], request["outlet_id"], "service_request.resolved",
-                         {"request_id": str(request_id)}, request["visit_id"])
-        return {"id": request_id, "status": "RESOLVED"}
+    """Resolve a call with a manager's authority. Routes use dispatch.resolve_request with the caller's roles."""
+    return dispatch.resolve_request(request_id, actor_id, MANAGERS)

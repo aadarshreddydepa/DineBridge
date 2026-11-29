@@ -11,14 +11,17 @@ from dataclasses import dataclass
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
+from api import services
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.context import TenantContext
 from api.security.policy import MANAGERS
-from api.services import append_event, audit
+from api.services import append_event, audit, emit
 
 DUTY_ROLES = frozenset({"OWNER", "MANAGER", "WAITER"})
+DESK_ROLES = frozenset({"OWNER", "MANAGER", "CASHIER"})  # may resolve any call
 
 
 @dataclass(frozen=True)
@@ -34,8 +37,17 @@ class Kind:
     names: bool      # whether the row keeps the acknowledging waiter's first name for guests
 
 
-# Filled in by the tasks that add each kind of task: calls (service_request), deliveries (delivery_task).
-KINDS = {}
+KINDS = {
+    "request": Kind("service_request", "service_request", "request_id", "CALL_ESCALATE_SECONDS",
+                    "Service request", "REQUEST_NOT_FOUND",
+                    "t.kind, t.reasons, t.note, t.requested_at AS created_at", True),
+}
+
+
+def first_name(full_name):
+    """What a guest is told about the waiter who answered: the first word of their name, no more."""
+    words = (full_name or "").split()
+    return words[0][:40] if words else "Your waiter"
 
 
 # --- duty and sections -------------------------------------------------------------------------
@@ -166,3 +178,275 @@ def set_table_waiter(table_id, actor_id, roles, user_id):
         append_event(table["tenant_id"], table["outlet_id"], "table.waiter_changed",
                      {"table_id": str(table_id), "waiter_id": str(user_id) if user_id else None})
     return {"table_id": table_id, "waiter_id": user_id}
+
+
+# --- the guest's side of a call ----------------------------------------------------------------
+
+def request_service(access, kind_code, reasons, note):
+    """A guest calls the team: allowed as soon as they have scanned, even while ordering is paused.
+    One active call per visit and kind: a second phone gets the first one's call back, with its
+    reasons merged in. Returns (the request as the guest may see it, created)."""
+    with transaction.atomic():
+        table = one(services.TABLE_FOR_UPDATE, [access["table_id"]])
+        guest = services.locked_access(table, access["id"])
+        if not services.serving(table):
+            raise DomainError("TABLE_UNAVAILABLE", "This table is not in use. Please ask a team member.", 409)
+        visit = services.active_visit(table["id"])
+        if guest["visit_id"] and (not visit or guest["visit_id"] != visit["id"]):
+            raise DomainError("VISIT_CLOSED", "This table visit has ended. Scan the QR code again.", 409)
+        if kind_code == "BILL":
+            billable = visit and visit["status"] != "PENDING" and one(
+                "SELECT 1 AS found FROM orders WHERE visit_id = %s LIMIT 1", [visit["id"]])
+            if not billable:
+                raise DomainError("NOTHING_TO_BILL", "There is nothing to bill at this table yet.", 409)
+        events = []
+        if not visit:
+            # Under either gate a call cannot confirm the guests are really here: staff do that.
+            visit = services.start_visit(table, "OPEN" if table["visit_gate"] == "NONE" else "PENDING")
+            if visit["status"] == "PENDING":
+                events.append(("visit.pending", {"visit_id": str(visit["id"]), "table_id": str(table["id"])}))
+        services.bind_access(guest, visit["id"])
+        existing = one(
+            """SELECT id, reasons, note FROM service_request
+               WHERE visit_id = %s AND kind = %s AND status <> 'RESOLVED' FOR UPDATE""",
+            [visit["id"], kind_code],
+        )
+        if existing:
+            request_id = existing["id"]
+            merged = existing["reasons"] + [reason for reason in reasons if reason not in existing["reasons"]]
+            kept_note = existing["note"] or note
+            if merged != existing["reasons"] or kept_note != existing["note"]:
+                execute("UPDATE service_request SET reasons = %s, note = %s WHERE id = %s",
+                        [merged, kept_note, request_id])
+                events.append(("service_request.updated", {"request_id": str(request_id)}))
+        else:
+            waiter_id = route(table["id"])
+            request_id = one(
+                """INSERT INTO service_request(tenant_id, outlet_id, visit_id, browser_access_id, kind,
+                                               reasons, note, assigned_to_id, assigned_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s::uuid IS NULL THEN NULL ELSE now() END)
+                   RETURNING id""",
+                [table["tenant_id"], table["outlet_id"], visit["id"], access["id"], kind_code,
+                 reasons, note, waiter_id, waiter_id],
+            )["id"]
+            events.append(("service_request.opened", {"request_id": str(request_id), "kind": kind_code}))
+        emit(table["tenant_id"], table["outlet_id"], events, visit["id"])
+        saved = one(
+            """SELECT id, kind, status, reasons, note, requested_at,
+                      CASE WHEN status = 'ACKNOWLEDGED' THEN acknowledged_name END AS acknowledged_name
+               FROM service_request WHERE id = %s""",
+            [request_id],
+        )
+    return saved, not existing
+
+
+# --- staff actions on a task -------------------------------------------------------------------
+
+def _locked(kind, task_id):
+    """Find the task's table without a lock, lock the table row, then the task, and read it again."""
+    found = one(f"SELECT dv.table_id FROM {kind.table} t JOIN dining_visit dv ON dv.id = t.visit_id WHERE t.id = %s",
+                [task_id])
+    if not found:
+        raise DomainError(kind.not_found, f"{kind.label} not found.", 404)
+    one("SELECT id FROM dining_table WHERE id = %s FOR UPDATE", [found["table_id"]])
+    task = one(
+        f"""SELECT t.*, dv.table_id, u.full_name AS assignee_name,
+                   (fd.on_duty_until > now()) IS TRUE AS assignee_on_duty,
+                   extract(epoch FROM now() - t.assigned_at) AS assigned_seconds
+            FROM {kind.table} t JOIN dining_visit dv ON dv.id = t.visit_id
+            LEFT JOIN staff_user u ON u.id = t.assigned_to_id
+            LEFT JOIN floor_duty fd ON fd.outlet_id = t.outlet_id AND fd.user_id = t.assigned_to_id
+            WHERE t.id = %s FOR UPDATE OF t""",
+        [task_id],
+    )
+    if task["table_id"] != found["table_id"]:
+        raise DomainError("REVISION_CONFLICT", "This visit has just moved to another table. Refresh and try again.", 409)
+    return task
+
+
+def _require_active(task):
+    if task["status"] not in ("OPEN", "ACKNOWLEDGED"):
+        raise DomainError("TASK_CLOSED", "This task is already finished.", 409)
+
+
+def _taken(task):
+    return DomainError("TASK_TAKEN", f"{first_name(task['assignee_name'])} has this one.", 409,
+                       {"holder_name": first_name(task["assignee_name"])})
+
+
+def _payload(kind, task, **extra):
+    payload = {kind.id_key: str(task["id"]), **extra}
+    if kind.table == "delivery_task":
+        payload["table_id"] = str(task["table_id"])
+    return payload
+
+
+def _summary(kind, task_id):
+    return one(f"SELECT id, status, assigned_to_id, assigned_at, acknowledged_at FROM {kind.table} WHERE id = %s",
+               [task_id])
+
+
+def _reset(kind, task_id, assignee_id, assigned_by_id):
+    """Back to OPEN with this assignee, or with none. Whoever now holds it has not reacted yet."""
+    clear_name = ", acknowledged_name = NULL" if kind.names else ""
+    execute(
+        f"""UPDATE {kind.table} SET status = 'OPEN', assigned_to_id = %s, assigned_by_id = %s,
+                assigned_at = CASE WHEN %s::uuid IS NULL THEN NULL ELSE now() END,
+                acknowledged_at = NULL{clear_name} WHERE id = %s""",
+        [assignee_id, assigned_by_id, assignee_id, task_id],
+    )
+
+
+def _waiter_may_finish(task, actor_id):
+    """A waiter finishes their own task, or one that nobody on duty holds while they are on duty
+    themselves. Returns True when they must be recorded as its assignee."""
+    if task["assigned_to_id"] == actor_id:
+        return False
+    if task["assigned_to_id"] is not None and task["assignee_on_duty"]:
+        raise _taken(task)
+    if not on_duty(task["outlet_id"], actor_id):
+        raise DomainError("NOT_ON_DUTY", "Go on duty to take tasks.", 409)
+    return True
+
+
+def assign(kind_name, task_id, actor_id, user_id):
+    """A manager gives a task to someone on duty, or returns it to the pool (user_id None).
+    An acknowledged task becomes OPEN again: its new holder has to claim it."""
+    kind = KINDS[kind_name]
+    with transaction.atomic():
+        task = _locked(kind, task_id)
+        _require_active(task)
+        if user_id is not None and not on_duty(task["outlet_id"], user_id):
+            raise DomainError("NOT_ON_DUTY", "That person is not on duty at this outlet.", 409)
+        _reset(kind, task_id, user_id, actor_id if user_id else None)
+        assignee = str(user_id) if user_id else None
+        audit(task["tenant_id"], task["outlet_id"], actor_id, f"{kind.event}.assigned", kind.table, task_id,
+              before={"assigned_to_id": str(task["assigned_to_id"]) if task["assigned_to_id"] else None,
+                      "status": task["status"]},
+              after={"assigned_to_id": assignee, "status": "OPEN"})
+        events = [(f"{kind.event}.assigned", _payload(kind, task, assigned_to_id=assignee))]
+        if task["status"] == "ACKNOWLEDGED":
+            # Guests were told a name. This event is on their allow-list; .assigned is not.
+            events.append((f"{kind.event}.released", _payload(kind, task)))
+        emit(task["tenant_id"], task["outlet_id"], events, task["visit_id"])
+        return _summary(kind, task_id)
+
+
+def claim(kind_name, task_id, principal, roles):
+    """ "On my way" / "Got it": the task now has one named person. Allowed for its assignee; for
+    anyone on duty when it is unassigned, its assignee is off duty, or the assignee has not reacted
+    within the escalation time; and for a manager on duty at any time."""
+    kind = KINDS[kind_name]
+    with transaction.atomic():
+        task = _locked(kind, task_id)
+        _require_active(task)
+        mine = task["assigned_to_id"] == principal.id
+        if task["status"] == "ACKNOWLEDGED":
+            if mine:
+                return _summary(kind, task_id)
+            raise _taken(task)
+        if not on_duty(task["outlet_id"], principal.id):
+            raise DomainError("NOT_ON_DUTY", "Go on duty to take tasks.", 409)
+        free = (task["assigned_to_id"] is None or mine or not task["assignee_on_duty"]
+                or task["assigned_seconds"] >= settings.SERVICE_TIMINGS[kind.escalate])
+        if not free and not roles & MANAGERS:
+            raise _taken(task)
+        set_name, name = (", acknowledged_name = %s", [first_name(principal.full_name)]) if kind.names else ("", [])
+        # The CASE expressions read the row as it was: a self-claim or take-over starts a new assignment.
+        execute(
+            f"""UPDATE {kind.table} SET status = 'ACKNOWLEDGED', assigned_to_id = %s,
+                    assigned_by_id = CASE WHEN assigned_to_id = %s THEN assigned_by_id END,
+                    assigned_at = CASE WHEN assigned_to_id = %s THEN assigned_at ELSE now() END,
+                    acknowledged_at = now(){set_name} WHERE id = %s""",
+            [principal.id, principal.id, principal.id, *name, task_id],
+        )
+        audit(task["tenant_id"], task["outlet_id"], principal.id, f"{kind.event}.acknowledged", kind.table, task_id,
+              before={"assigned_to_id": str(task["assigned_to_id"]) if task["assigned_to_id"] else None})
+        emit(task["tenant_id"], task["outlet_id"], [(f"{kind.event}.acknowledged", _payload(kind, task))],
+             task["visit_id"])
+        return _summary(kind, task_id)
+
+
+def release(kind_name, task_id, actor_id):
+    """ "Can't do it": the person holding a task hands it back to the pool."""
+    kind = KINDS[kind_name]
+    with transaction.atomic():
+        task = _locked(kind, task_id)
+        _require_active(task)
+        if task["assigned_to_id"] != actor_id:
+            raise DomainError("FORBIDDEN", "Only the person holding a task can release it.", 403)
+        _reset(kind, task_id, None, None)
+        audit(task["tenant_id"], task["outlet_id"], actor_id, f"{kind.event}.released", kind.table, task_id)
+        emit(task["tenant_id"], task["outlet_id"], [(f"{kind.event}.released", _payload(kind, task))],
+             task["visit_id"])
+        return _summary(kind, task_id)
+
+
+def resolve_request(request_id, actor_id, roles):
+    """ "Done". Owners, managers and cashiers resolve any call. A waiter resolves their own, or one
+    nobody on duty holds, and is then recorded as its assignee. Repeating it changes nothing."""
+    kind = KINDS["request"]
+    with transaction.atomic():
+        task = _locked(kind, request_id)
+        if task["status"] != "RESOLVED":
+            take = False if roles & DESK_ROLES else _waiter_may_finish(task, actor_id)
+            execute(
+                """UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s,
+                       assigned_to_id = CASE WHEN %s THEN %s ELSE assigned_to_id END,
+                       assigned_by_id = CASE WHEN %s THEN NULL ELSE assigned_by_id END,
+                       assigned_at = CASE WHEN %s THEN now() ELSE assigned_at END
+                   WHERE id = %s""",
+                [actor_id, take, actor_id, take, take, request_id],
+            )
+            audit(task["tenant_id"], task["outlet_id"], actor_id, "service_request.resolved", "service_request", request_id)
+            append_event(task["tenant_id"], task["outlet_id"], "service_request.resolved",
+                         {"request_id": str(request_id)}, task["visit_id"])
+        return {"id": request_id, "status": "RESOLVED"}
+
+
+# --- what the staff screens read ---------------------------------------------------------------
+
+def _tasks(kind, outlet_id):
+    return all_rows(
+        f"""SELECT t.id, t.visit_id, dv.table_id, dt.label AS table_label, t.status, {kind.columns},
+                   t.assigned_to_id, u.full_name AS assigned_to_name, t.assigned_by_id, t.assigned_at,
+                   t.acknowledged_at, (fd.on_duty_until > now()) IS TRUE AS assignee_on_duty
+            FROM {kind.table} t JOIN dining_visit dv ON dv.id = t.visit_id
+            JOIN dining_table dt ON dt.id = dv.table_id
+            LEFT JOIN staff_user u ON u.id = t.assigned_to_id
+            LEFT JOIN floor_duty fd ON fd.outlet_id = t.outlet_id AND fd.user_id = t.assigned_to_id
+            WHERE t.outlet_id = %s AND t.status IN ('OPEN','ACKNOWLEDGED') ORDER BY created_at, t.id""",
+        [outlet_id],
+    )
+
+
+def _pending_visits(outlet_id):
+    """Tables waiting for staff to confirm their guests, with what those guests asked for."""
+    visits = all_rows(
+        """SELECT dv.id AS visit_id, dv.table_id, dt.label AS table_label, dt.waiter_id, dv.started_at
+           FROM dining_visit dv JOIN dining_table dt ON dt.id = dv.table_id
+           WHERE dv.outlet_id = %s AND dv.status = 'PENDING' ORDER BY dv.started_at, dv.id""",
+        [outlet_id],
+    )
+    held = all_rows(
+        """SELECT o.visit_id, o.id AS order_id, o.display_ref, ol.item_name_snapshot AS item_name,
+                  ol.variant_name_snapshot AS variant_name, ol.quantity, ol.notes
+           FROM order_line ol JOIN orders o ON o.id = ol.order_id
+           WHERE o.visit_id = ANY(%s) ORDER BY o.placed_at, o.id, ol.created_at, ol.id""",
+        [[visit["visit_id"] for visit in visits]],
+    ) if visits else []
+    for visit in visits:
+        visit["lines"] = [line for line in held if line["visit_id"] == visit["visit_id"]]
+    return visits
+
+
+def tasks_snapshot(outlet_id):
+    """One read for the kitchen, waiter and floor screens. timings and now let them colour ages
+    exactly as the server judges them, whatever the device's clock says."""
+    return {"outlet_id": outlet_id,
+            "requests": _tasks(KINDS["request"], outlet_id),
+            "deliveries": [],  # delivery tasks arrive with migration 018
+            "pending_visits": _pending_visits(outlet_id),
+            "duty": duty_snapshot(outlet_id),
+            "timings": dict(settings.SERVICE_TIMINGS),
+            "now": timezone.now()}

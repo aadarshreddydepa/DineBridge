@@ -26,6 +26,12 @@ class OrderInput(serializers.Serializer):
 
 class ServiceRequestInput(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["WAITER", "BILL"])
+    reasons = serializers.ListField(child=serializers.ChoiceField(choices=["WATER", "CUTLERY", "OTHER"]),
+                                    required=False, default=list, max_length=3)
+    note = serializers.CharField(max_length=120, allow_blank=True, required=False, default="")
+
+    def validate_reasons(self, value):
+        return list(dict.fromkeys(value))  # each reason once, in the order given
 
 
 class StaffLoginInput(serializers.Serializer):

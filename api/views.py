@@ -5,7 +5,6 @@ from urllib.parse import urlencode
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
@@ -117,30 +116,9 @@ def service_requests(request, principal):
     access = principal.access
     serializer = ServiceRequestInput(data=request.data)
     serializer.is_valid(raise_exception=True)
-    kind = serializer.validated_data["kind"]
-    with transaction.atomic():
-        one("SELECT id FROM dining_table WHERE id = %s FOR UPDATE", [access["table_id"]])
-        current = one("SELECT * FROM browser_access WHERE id = %s FOR UPDATE", [access["id"]])
-        if current["revoked_at"] or not current["visit_id"]:
-            raise DomainError("NO_ACTIVE_VISIT", "Place an order before requesting service.", 409)
-        visit = one("SELECT status FROM dining_visit WHERE id = %s", [current["visit_id"]])
-        if visit["status"] == "CLOSED":
-            raise DomainError("VISIT_CLOSED", "Scan the QR code again.", 409)
-        existing = one(
-            """SELECT id, kind, status, requested_at FROM service_request
-               WHERE browser_access_id = %s AND kind = %s AND status = 'OPEN'""",
-            [access["id"], kind],
-        )
-        if existing:
-            return Response(existing, status=200)
-        saved = one(
-            """INSERT INTO service_request(tenant_id, outlet_id, visit_id, browser_access_id, kind)
-               VALUES (%s, %s, %s, %s, %s) RETURNING id, kind, status, requested_at""",
-            [access["tenant_id"], access["outlet_id"], current["visit_id"], access["id"], kind],
-        )
-        services.append_event(access["tenant_id"], access["outlet_id"], "service_request.opened",
-                              {"request_id": str(saved["id"]), "kind": kind}, current["visit_id"])
-        return Response(saved, status=201)
+    data = serializer.validated_data
+    saved, created = dispatch.request_service(access, data["kind"], data["reasons"], data["note"])
+    return Response(saved, status=201 if created else 200)
 
 
 @public_route(["POST"], limit=limits.LOGIN_IP)
@@ -267,10 +245,11 @@ def staff_queue(request, principal, target, outlet_id):
 @staff_route(["GET"], entity="outlet")
 def staff_requests(request, principal, target, outlet_id):
     rows = all_rows(
-        """SELECT sr.id, sr.visit_id, sr.kind, sr.requested_at, dt.label AS table_label
+        """SELECT sr.id, sr.visit_id, sr.kind, sr.status, sr.reasons, sr.note, sr.requested_at,
+                  sr.assigned_to_id, dt.label AS table_label
            FROM service_request sr JOIN dining_visit dv ON dv.id = sr.visit_id
            JOIN dining_table dt ON dt.id = dv.table_id
-           WHERE sr.outlet_id = %s AND sr.status = 'OPEN' ORDER BY sr.requested_at""",
+           WHERE sr.outlet_id = %s AND sr.status <> 'RESOLVED' ORDER BY sr.requested_at""",
         [outlet_id],
     )
     return Response({"outlet_id": outlet_id, "requests": rows})
@@ -324,7 +303,7 @@ def staff_complete_billing(request, principal, target, visit_id):
 
 @staff_route(["POST"], entity="request", roles={"OWNER", "MANAGER", "WAITER", "CASHIER"})
 def staff_resolve_request(request, principal, target, request_id):
-    return Response(staff.resolve_request(request_id, principal.id))
+    return Response(dispatch.resolve_request(request_id, principal.id, target.roles))
 
 
 @staff_route(["GET"], entity="outlet")

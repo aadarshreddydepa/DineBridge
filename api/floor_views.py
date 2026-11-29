@@ -56,3 +56,31 @@ def table_waiter(request, principal, target, table_id):
     serializer.is_valid(raise_exception=True)
     return Response(dispatch.set_table_waiter(table_id, principal.id, target.roles,
                                               serializer.validated_data["user_id"]))
+
+
+@staff_route(["GET"], entity="outlet")
+def tasks(request, principal, target, outlet_id):
+    return Response(dispatch.tasks_snapshot(outlet_id))
+
+
+def _assign(kind):
+    def view(request, principal, target, **ids):
+        serializer = AssignInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(dispatch.assign(kind, ids[f"{kind}_id"], principal.id, serializer.validated_data["user_id"]))
+    return staff_route(["POST"], entity=kind, roles=MANAGERS)(view)
+
+
+def _claim(kind):
+    def view(request, principal, target, **ids):
+        return Response(dispatch.claim(kind, ids[f"{kind}_id"], principal, target.roles))
+    return staff_route(["POST"], entity=kind, roles=FLOOR)(view)
+
+
+def _release(kind):
+    def view(request, principal, target, **ids):
+        return Response(dispatch.release(kind, ids[f"{kind}_id"], principal.id))
+    return staff_route(["POST"], entity=kind, roles=FLOOR)(view)
+
+
+request_assign, request_claim, request_release = _assign("request"), _claim("request"), _release("request")
