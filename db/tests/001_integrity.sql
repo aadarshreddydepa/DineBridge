@@ -20,6 +20,7 @@ DECLARE
   order_a uuid;
   line_a uuid;
   staff_a uuid;
+  moved_a bigint;
 BEGIN
   INSERT INTO tenant(slug, legal_name) VALUES ('integrity-alpha', 'Alpha') RETURNING id INTO tenant_a;
   INSERT INTO tenant(slug, legal_name) VALUES ('integrity-beta', 'Beta') RETURNING id INTO tenant_b;
@@ -144,6 +145,28 @@ BEGIN
     RAISE EXCEPTION 'cancellation without reason accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+  -- Undo (migration 019): a reverse pair must name the event it reverses, and an event is reversed once.
+  INSERT INTO line_progress_event(tenant_id, outlet_id, line_id, from_state, to_state,
+                                  quantity, line_revision, actor_id)
+    VALUES (tenant_a, outlet_a, line_a, 'QUEUED', 'PREPARING', 1, 2, staff_a) RETURNING id INTO moved_a;
+  BEGIN
+    INSERT INTO line_progress_event(tenant_id, outlet_id, line_id, from_state, to_state,
+                                    quantity, line_revision, actor_id, reason)
+      VALUES (tenant_a, outlet_a, line_a, 'PREPARING', 'QUEUED', 1, 3, staff_a, 'Undo');
+    RAISE EXCEPTION 'reverse pair without reverses_id accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  INSERT INTO line_progress_event(tenant_id, outlet_id, line_id, from_state, to_state,
+                                  quantity, line_revision, actor_id, reason, reverses_id)
+    VALUES (tenant_a, outlet_a, line_a, 'PREPARING', 'QUEUED', 1, 3, staff_a, 'Undo', moved_a);
+  BEGIN
+    INSERT INTO line_progress_event(tenant_id, outlet_id, line_id, from_state, to_state,
+                                    quantity, line_revision, actor_id, reason, reverses_id)
+      VALUES (tenant_a, outlet_a, line_a, 'PREPARING', 'QUEUED', 1, 4, staff_a, 'Undo', moved_a);
+    RAISE EXCEPTION 'second reversal of one event accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
   -- A pending visit is unconfirmed, and a table holds one active visit, pending included (migration 015).
   BEGIN
     INSERT INTO dining_visit(tenant_id, outlet_id, table_id, visit_number, status)

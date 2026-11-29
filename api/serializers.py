@@ -196,3 +196,12 @@ class DutyInput(serializers.Serializer):
 class AssignInput(serializers.Serializer):
     """Who gets a table or a task. null means nobody."""
     user_id = serializers.UUIDField(allow_null=True)
+
+
+class OrderProgressInput(serializers.Serializer):
+    to_state = serializers.ChoiceField(choices=["PREPARING", "READY"])
+
+
+class UndoInput(serializers.Serializer):
+    expected_revision = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")

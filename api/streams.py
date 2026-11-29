@@ -39,6 +39,7 @@ GUEST_VISIT_EVENTS = frozenset({
     "service_request.opened", "service_request.resolved",
     "visit.pending", "visit.opened", "visit.voided", "order.held",
     "service_request.updated", "service_request.acknowledged", "service_request.released",
+    "line.reverted",
 })
 # Outlet-wide events that change what the public menu shows.
 GUEST_MENU_PREFIXES = ("brand.", "catalogue.", "offering.", "outlet.", "outlet_modifier.")

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import transaction
 
 from api import dispatch, eta, lines
@@ -5,6 +6,11 @@ from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.policy import MANAGERS
 from api.services import ACTIVE_VISIT, append_event, audit, emit
+
+KITCHEN_MOVES = frozenset({"OWNER", "MANAGER", "KITCHEN"})
+SERVING_MOVES = frozenset({"OWNER", "MANAGER", "WAITER"})
+# Who may make, and so undo, a move into each state.
+MAY_MOVE_TO = {"PREPARING": KITCHEN_MOVES, "READY": KITCHEN_MOVES, "SERVED": SERVING_MOVES}
 
 
 def locked_visit(visit_id):
@@ -160,6 +166,76 @@ def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reas
             # Table, then line, then order: mark_seen takes the order lock alone, so no cycle.
             lines.see_order(target["order_id"], actor_id)
         events = [lines.progress_event(line_id, to_state, quantity)] + dispatch.sync_delivery(target["visit_id"], actor_id, to_state)
+        emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
+    return _line_buckets(line_id)
+
+
+def progress_order(order_id, actor_id, to_state):
+    """The kitchen's ticket button: every queued unit of the order to preparing ("Start all"), or
+    every unit being prepared to ready ("All ready"). One ledger row and one event per line."""
+    target = one(
+        """SELECT o.tenant_id, o.outlet_id, o.visit_id, dv.table_id
+           FROM orders o JOIN dining_visit dv ON dv.id = o.visit_id WHERE o.id = %s""",
+        [order_id],
+    )
+    if not target:
+        raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
+    source = lines.FORWARD[to_state]
+    column = lines.COLUMN[source]  # a fixed name, never from the request
+    with transaction.atomic():
+        _lock_table_of(target)
+        rows = all_rows(f"SELECT * FROM order_line WHERE order_id = %s AND {column} > 0 ORDER BY id FOR UPDATE",
+                        [order_id])
+        if not rows:
+            raise DomainError("INVALID_PROGRESS", "Nothing on this order is waiting for that step.", 409)
+        lines.see_order(order_id, actor_id)
+        moved, events = [], []
+        for line in rows:
+            revision = lines.apply_move(line, actor_id, source, to_state, line[column])
+            moved.append({"line_id": line["id"], "quantity": line[column], "revision": revision})
+            events.append(lines.progress_event(line["id"], to_state, line[column]))
+        events += dispatch.sync_delivery(target["visit_id"], actor_id, to_state)
+        emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
+    return {"order_id": order_id, "to_state": to_state, "moved": moved}
+
+
+def undo_line(line_id, actor_id, roles, expected_revision, reason):
+    """Take back the latest move of a line. Nothing is updated or deleted in the ledger: the undo is
+    a new line_progress_event row that points at the one it reverses."""
+    target = _line_target(line_id)
+    timings = settings.SERVICE_TIMINGS
+    with transaction.atomic():
+        _lock_table_of(target)
+        line = _locked_line(line_id, expected_revision)
+        last = one(
+            """SELECT id, from_state, to_state, quantity, line_revision, actor_id, reverses_id,
+                      extract(epoch FROM now() - occurred_at) AS age_seconds
+               FROM line_progress_event WHERE line_id = %s ORDER BY id DESC LIMIT 1""",
+            [line_id],
+        )
+        if not last or last["line_revision"] != line["revision"] or last["reverses_id"] is not None:
+            raise DomainError("UNDO_NOT_LATEST", "Only the latest move of a line can be undone, and only once.", 409)
+        if last["to_state"] == "CANCELLED":
+            raise DomainError("UNDO_NOT_ALLOWED", "A cancellation cannot be undone. Order the dish again.", 409)
+        if not roles & MAY_MOVE_TO[last["to_state"]]:
+            raise DomainError("FORBIDDEN", "No permitted role for this outlet.", 403)
+        own = last["actor_id"] == actor_id
+        manager = bool(roles & MANAGERS)
+        if own and last["age_seconds"] <= timings["UNDO_OWN_SECONDS"]:
+            reason = "Undo"
+        elif manager and last["age_seconds"] <= timings["UNDO_MANAGER_SECONDS"]:
+            reason = (reason or "").strip()
+            if not reason:
+                raise DomainError("REASON_REQUIRED", "Say why this move is being undone.", 422)
+        elif own or manager:
+            raise DomainError("UNDO_EXPIRED", "It is too late to undo this move.", 409)
+        else:
+            raise DomainError("FORBIDDEN", "Only the person who made this move, or a manager, can undo it.", 403)
+        lines.apply_move(line, actor_id, last["to_state"], last["from_state"], last["quantity"], reason,
+                         reverses_id=last["id"])
+        reverted = ("line.reverted", {"line_id": str(line_id), "from_state": last["to_state"],
+                                      "to_state": last["from_state"], "quantity": last["quantity"]})
+        events = [reverted] + dispatch.sync_delivery(target["visit_id"], actor_id, "UNDO")
         emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
     return _line_buckets(line_id)
 

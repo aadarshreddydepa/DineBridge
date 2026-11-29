@@ -2,10 +2,10 @@
 the kitchen's bulk move and undo, and orders entered by staff."""
 from rest_framework.response import Response
 
-from api import dispatch, visits
+from api import dispatch, staff, visits
 from api.errors import DomainError
 from api.security.policy import MANAGERS, AccessPolicy, staff_route
-from api.serializers import AssignInput, DutyInput, VoidInput
+from api.serializers import AssignInput, DutyInput, OrderProgressInput, UndoInput, VoidInput
 
 FLOOR = frozenset({"OWNER", "MANAGER", "WAITER"})  # the people who stand at tables
 
@@ -90,3 +90,18 @@ delivery_assign, delivery_claim, delivery_release = _assign("delivery"), _claim(
 @staff_route(["POST"], entity="delivery", roles=FLOOR)
 def delivery_served(request, principal, target, delivery_id):
     return Response(dispatch.serve_delivery(delivery_id, principal.id, target.roles))
+
+
+@staff_route(["POST"], entity="order", roles=staff.KITCHEN_MOVES)
+def order_progress(request, principal, target, order_id):
+    serializer = OrderProgressInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return Response(staff.progress_order(order_id, principal.id, serializer.validated_data["to_state"]))
+
+
+@staff_route(["POST"], entity="line", roles={"OWNER", "MANAGER", "KITCHEN", "WAITER"})
+def line_undo(request, principal, target, line_id):
+    serializer = UndoInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    return Response(staff.undo_line(line_id, principal.id, target.roles, data["expected_revision"], data["reason"]))
