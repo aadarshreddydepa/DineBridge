@@ -5,6 +5,9 @@
 -- with the same statements and ENABLE in place of DISABLE as soon as the cause is fixed.
 BEGIN;
 ALTER TABLE bill DISABLE TRIGGER bill_consistent;
+ALTER TABLE bill_line DISABLE TRIGGER bill_line_consistent;
+ALTER TABLE bill_tax_group DISABLE TRIGGER bill_tax_group_consistent;
+ALTER TABLE bill_adjustment DISABLE TRIGGER bill_adjustment_consistent;
 ALTER TABLE payment DISABLE TRIGGER payment_consistent;
 ALTER TABLE credit_note DISABLE TRIGGER credit_note_consistent;
 ALTER TABLE tip DISABLE TRIGGER tip_shared;

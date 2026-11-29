@@ -1,6 +1,7 @@
 """The billing tables themselves: constraints, triggers, privileges and policies, by SQL alone.
 What the API does with them is tested in the suites of the later tasks."""
 import logging
+import uuid
 
 import pytest
 from django.db import DatabaseError, transaction
@@ -11,7 +12,7 @@ from api import staff
 from api.db import all_rows, execute, one
 from api.errors import exception_handler
 from tests import billing
-from tests.factory import make_staff, scan_and_order, set_ctx, sibling_outlet
+from tests.factory import make_restaurant, make_staff, scan_and_order, set_ctx, sibling_outlet
 
 READ_WRITE_NO_DELETE = {"SELECT": True, "INSERT": True, "UPDATE": True, "DELETE": False}
 INSERT_ONLY = {"SELECT": True, "INSERT": True, "UPDATE": False, "DELETE": False}
@@ -125,6 +126,73 @@ def test_the_business_date_follows_the_outlets_clock_and_its_day_start(alpha):
     assert day() == "2026-03-31"   # still last night's service
 
 
+def test_a_guest_reads_the_three_settings_tables_and_only_staff_write_them(alpha):
+    """The public config and the guest's estimate read all three with the tenant alone. Writing
+    needs a signed-in member of the tenant: a guest's request cannot create a tax category or
+    touch the restaurant's legal profile or billing settings, even through a bug in a route."""
+    billing.profile_row(alpha)
+    category_id = billing.category(alpha)
+    second = sibling_outlet(alpha)   # an outlet without a legal profile yet
+    new_category = """INSERT INTO tax_category(tenant_id, code, name, rate_bp, hsn_sac)
+                      VALUES (%s, 'GST0', 'Free of tax', 0, '996331')"""
+    new_profile = """INSERT INTO outlet_legal_profile(outlet_id, tenant_id, registration_type, legal_name, trade_name,
+                                                      fssai_number, address_line1, city, state_code, pincode)
+                     VALUES (%s, %s, 'UNREGISTERED', 'Guest Foods', 'Guest Foods', '12345678901234', '1 Nowhere',
+                             'Bengaluru', '29', '560001')"""
+    # Every outlet has its settings row already; the policy refuses before the primary key is looked at.
+    new_settings = "INSERT INTO outlet_billing_settings(outlet_id, tenant_id) VALUES (%s, %s)"
+
+    def refused_by_policy(statement, params):
+        with pytest.raises(DatabaseError) as caught, transaction.atomic():
+            execute(statement, params)
+        assert caught.value.__cause__.sqlstate == "42501", statement   # insufficient_privilege: the policy
+
+    set_ctx(alpha.tenant_id)   # a guest's or a public request: the tenant, no staff member
+    assert one("SELECT count(*) AS n FROM tax_category")["n"] == 2
+    assert one("SELECT count(*) AS n FROM outlet_legal_profile")["n"] == 1
+    assert one("SELECT count(*) AS n FROM outlet_billing_settings")["n"] == 2
+    assert str(one("SELECT outlet_business_date(%s, now()) AS day", [alpha.outlet_id])["day"])   # reads the settings
+    refused_by_policy(new_category, [alpha.tenant_id])
+    refused_by_policy(new_profile, [second.outlet_id, alpha.tenant_id])
+    refused_by_policy(new_settings, [second.outlet_id, alpha.tenant_id])
+    # The update policies hide every row from a context without a staff member.
+    assert execute("UPDATE tax_category SET name = 'Hacked', active = false WHERE id = %s", [category_id]) == 0
+    assert execute("UPDATE outlet_legal_profile SET legal_name = 'Hacked' WHERE outlet_id = %s", [alpha.outlet_id]) == 0
+    assert execute("""UPDATE outlet_billing_settings SET prices_include_tax = true, tip_enabled = false
+                      WHERE outlet_id = %s""", [alpha.outlet_id]) == 0
+    # A signed-in account that is not a member of this tenant is no better off than a guest.
+    stranger = make_restaurant("gamma").owner_id
+    set_ctx(alpha.tenant_id, stranger)
+    refused_by_policy(new_category, [alpha.tenant_id])
+    refused_by_policy(new_profile, [second.outlet_id, alpha.tenant_id])
+    assert execute("UPDATE outlet_billing_settings SET tip_enabled = false WHERE outlet_id = %s", [alpha.outlet_id]) == 0
+    set_ctx(alpha.tenant_id, alpha.owner_id)   # a member writes all three
+    assert execute(new_category, [alpha.tenant_id]) == 1
+    assert execute(new_profile, [second.outlet_id, alpha.tenant_id]) == 1
+    assert execute("UPDATE tax_category SET name = 'Food 5%%' WHERE id = %s", [category_id]) == 1
+    assert execute("UPDATE outlet_legal_profile SET legal_name = 'Smoke Foods LLP' WHERE outlet_id = %s",
+                   [alpha.outlet_id]) == 1
+    assert execute("UPDATE outlet_billing_settings SET tip_enabled = false WHERE outlet_id = %s", [alpha.outlet_id]) == 1
+    assert one("SELECT legal_name FROM outlet_legal_profile WHERE outlet_id = %s", [alpha.outlet_id])["legal_name"] == "Smoke Foods LLP"
+
+
+def policies(table):
+    """The row-level security policies of a table, from the catalog: {name: command}."""
+    return {row["polname"]: row["polcmd"] for row in all_rows(
+        "SELECT polname, polcmd FROM pg_policy WHERE polrelid = %s::regclass", [table])}
+
+
+def test_every_billing_table_has_exactly_the_policies_it_should():
+    """r: SELECT, a: INSERT, w: UPDATE, *: every command. No table has a DELETE policy."""
+    read_staff_write = {"tenant_read": "r", "staff_insert": "a", "staff_update": "w"}
+    for table in ("tax_category", "outlet_legal_profile", "outlet_billing_settings", "visit_adjustment", "bill",
+                  "bill_line", "bill_tax_group", "bill_adjustment", "credit_note", "payment"):
+        assert policies(table) == read_staff_write, table
+    for table in STAFF_ONLY:
+        assert policies(table) == {"staff_only": "*"}, table
+    assert policies("gst_state") == {"read_all": "r"}
+
+
 # --- bills, payments, tips (migration 023) -----------------------------------------------------
 
 LEDGERS = ("bill_line", "bill_tax_group", "bill_adjustment", "credit_note", "payment", "tip", "tip_share")
@@ -162,8 +230,15 @@ def test_every_billing_table_has_its_guard_triggers_enabled():
         ("bill_adjustment", "bill_adjustment_insert"), ("credit_note", "credit_note_insert"),
         ("credit_note", "credit_note_number"), ("payment", "payment_insert"), ("tip", "tip_insert"),
         ("invoice_series", "invoice_series_step"), ("visit_adjustment", "visit_adjustment_change"),
-        ("bill_share_link", "bill_share_link_change")}
+        ("bill_share_link", "bill_share_link_change"),
+        ("bill", "bill_consistent"), ("bill_line", "bill_line_consistent"),
+        ("bill_tax_group", "bill_tax_group_consistent"), ("bill_adjustment", "bill_adjustment_consistent"),
+        ("payment", "payment_consistent"), ("credit_note", "credit_note_consistent")}
     assert expected - found == set()
+    # The commit-time checks are deferred constraint triggers: they see the transaction's last word.
+    deferred = {row["tgname"] for row in all_rows(
+        "SELECT tgname FROM pg_trigger WHERE tgconstraint <> 0 AND tgdeferrable AND tginitdeferred AND NOT tgisinternal")}
+    assert {name for _, name in expected if name.endswith("_consistent")} <= deferred
 
 
 def test_a_bill_can_be_read_with_the_tenant_alone_but_written_only_by_staff(alpha):
@@ -475,65 +550,129 @@ def tampered(bill_id, expected, change):
     assert billing.violations(bill_id) == set()
 
 
-def test_a_hand_made_inconsistent_bill_cannot_commit(alpha):
-    """C1 to C9 of the design, section 9: one deliberately wrong row each."""
-    guest = Client()
-    first = scan_and_order(guest, alpha, key="first-order")
-    second = scan_and_order(guest, alpha, key="second-order")
-    set_ctx(alpha.tenant_id, alpha.owner_id)
-    line_id, cancelled_line = first["lines"][0]["id"], second["lines"][0]["id"]
-    for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
-        staff.progress_line(line_id, alpha.owner_id, state, 2, revision, "")
-    staff.progress_line(cancelled_line, alpha.owner_id, "CANCELLED", 2, 1, "Ordered twice", "QUEUED")
-    visit_id = first["visit_id"]
-    staff.start_checkout(visit_id, alpha.owner_id)
-    scope = {"tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id}
-    # Three adjustments that were removed again before the bill: the wrong rows below point at them.
-    spare = {}
-    for kind, columns in (("LINE_DISCOUNT", {"order_line_id": line_id, "method": "FIXED", "value_paise": 100}),
-                          ("BILL_DISCOUNT", {"method": "FIXED", "value_paise": 100}),
-                          ("SERVICE_CHARGE", {"method": "PERCENT", "value_bp": 1000})):
-        spare[kind] = adjustment(alpha, visit_id, kind=kind, **columns)
-    execute("UPDATE visit_adjustment SET removed_at = now(), removed_by_id = %s", [alpha.owner_id])
+class Tamperable:
+    """A consistent raw bill and the means to write one wrong child row of each kind to it."""
 
-    bill_id = billing.raw_bill(alpha, visit_id)
-    bill_line = one("SELECT id FROM bill_line WHERE bill_id = %s", [bill_id])["id"]
-    assert billing.violations(bill_id) == set()
-    # The consistent bill passes the commit-time check. In a savepoint that is rolled back, so that
-    # the bill's deferred check is still queued, as it is at a real commit: bill_line, bill_tax_group
-    # and bill_adjustment have no trigger of their own, the wrong rows below are caught by the bill's.
-    with transaction.atomic():
-        billing.flush_constraints()
-        transaction.set_rollback(True)
+    def __init__(self, r):
+        guest = Client()
+        first = scan_and_order(guest, r, key="first-order")
+        second = scan_and_order(guest, r, key="second-order")
+        set_ctx(r.tenant_id, r.owner_id)
+        self.r, line_id, self.cancelled_line = r, first["lines"][0]["id"], second["lines"][0]["id"]
+        for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
+            staff.progress_line(line_id, r.owner_id, state, 2, revision, "")
+        staff.progress_line(self.cancelled_line, r.owner_id, "CANCELLED", 2, 1, "Ordered twice", "QUEUED")
+        self.visit_id = first["visit_id"]
+        staff.start_checkout(self.visit_id, r.owner_id)
+        self.scope = {"tenant_id": r.tenant_id, "outlet_id": r.outlet_id}
+        # Three adjustments that were removed again before the bill: the wrong rows point at them.
+        self.spare = {}
+        for kind, columns in (("LINE_DISCOUNT", {"order_line_id": line_id, "method": "FIXED", "value_paise": 100}),
+                              ("BILL_DISCOUNT", {"method": "FIXED", "value_paise": 100}),
+                              ("SERVICE_CHARGE", {"method": "PERCENT", "value_bp": 1000})):
+            self.spare[kind] = adjustment(r, self.visit_id, kind=kind, **columns)
+        execute("UPDATE visit_adjustment SET removed_at = now(), removed_by_id = %s WHERE visit_id = %s",
+                [r.owner_id, self.visit_id])
+        self.bill_id = None
 
-    def applied(kind, **columns):
+    def bill(self):
+        """Write the consistent bill. Returns its ID."""
+        self.bill_id = billing.raw_bill(self.r, self.visit_id)
+        return self.bill_id
+
+    def line(self):
+        """A second line, for an order line whose units were all cancelled."""
+        billing.insert("bill_line", {
+            **self.scope, "bill_id": self.bill_id, "line_no": 2, "order_line_id": self.cancelled_line,
+            "item_name": "Biryani", "variant_name": "Regular", "tax_category_id": billing.category(self.r),
+            "hsn_sac": "996331", "tax_rate_bp": 500, "unit_price_paise": 29900, "quantity": 1, "gross_paise": 29900,
+            "line_discount_paise": 0, "bill_discount_share_paise": 0, "net_paise": 29900})
+
+    def applied(self, kind, **columns):
         billing.insert("bill_adjustment", {
-            **scope, "bill_id": bill_id, "kind": kind, "amount_paise": 100, "granted_by_id": alpha.owner_id,
-            "granted_at": "2026-12-02T10:00:00+00:00", "visit_adjustment_id": spare[kind], **columns})
+            **self.scope, "bill_id": self.bill_id, "kind": kind, "amount_paise": 100, "granted_by_id": self.r.owner_id,
+            "granted_at": "2026-12-02T10:00:00+00:00", "visit_adjustment_id": self.spare[kind], **columns})
 
-    def group(rate_bp, **amounts):
+    def group(self, rate_bp, **amounts):
         billing.insert("bill_tax_group", {
-            **scope, "bill_id": bill_id, "rate_bp": rate_bp, "hsn_sac": "996331", "base_paise": 0,
+            **self.scope, "bill_id": self.bill_id, "rate_bp": rate_bp, "hsn_sac": "996331", "base_paise": 0,
             "service_charge_share_paise": 0, "taxable_paise": 0, "cgst_paise": 0, "sgst_paise": 0,
             "utgst_paise": 0, **amounts}, returning="bill_id")
 
-    tampered(bill_id, {"C1", "C4", "C11"}, lambda: billing.insert("bill_line", {
-        **scope, "bill_id": bill_id, "line_no": 2, "order_line_id": cancelled_line, "item_name": "Biryani",
-        "variant_name": "Regular", "tax_category_id": billing.category(alpha), "hsn_sac": "996331",
-        "tax_rate_bp": 500, "unit_price_paise": 29900, "quantity": 1, "gross_paise": 29900,
-        "line_discount_paise": 0, "bill_discount_share_paise": 0, "net_paise": 29900}))
-    tampered(bill_id, {"C2"}, lambda: applied("LINE_DISCOUNT", bill_line_id=bill_line, method="FIXED", value_paise=100))
-    tampered(bill_id, {"C3"}, lambda: applied("BILL_DISCOUNT", method="FIXED", value_paise=100))
-    tampered(bill_id, {"C5"}, lambda: applied("SERVICE_CHARGE", method="PERCENT", value_bp=1000))
-    tampered(bill_id, {"C6"}, lambda: group(1200))
-    tampered(bill_id, {"C6", "C7", "C8"}, lambda: group(1800, cgst_paise=5, sgst_paise=5))
-    tampered(bill_id, {"C7", "C8"}, lambda: group(1800, taxable_paise=100))
+    def wrong_rows(self):
+        """One wrong row for each child table of a bill: {table: a function that writes it}."""
+        return {"bill_line": self.line, "bill_tax_group": lambda: self.group(1200),
+                "bill_adjustment": lambda: self.applied("SERVICE_CHARGE", method="PERCENT", value_bp=1000)}
+
+
+def test_a_hand_made_inconsistent_bill_cannot_commit(alpha):
+    """C1 to C9 of the design, section 9: one deliberately wrong row each."""
+    made = Tamperable(alpha)
+    bill_id = made.bill()
+    bill_line = one("SELECT id FROM bill_line WHERE bill_id = %s", [bill_id])["id"]
+    assert billing.violations(bill_id) == set()
+    # The consistent bill passes the commit-time check. This runs (and so uses up) the bill's own
+    # deferred check; the wrong child rows below are caught by the deferred checks of their own tables.
+    billing.flush_constraints()
+
+    tampered(bill_id, {"C1", "C4", "C11"}, made.line)
+    tampered(bill_id, {"C2"}, lambda: made.applied("LINE_DISCOUNT", bill_line_id=bill_line, method="FIXED", value_paise=100))
+    tampered(bill_id, {"C3"}, lambda: made.applied("BILL_DISCOUNT", method="FIXED", value_paise=100))
+    tampered(bill_id, {"C5"}, lambda: made.applied("SERVICE_CHARGE", method="PERCENT", value_bp=1000))
+    tampered(bill_id, {"C6"}, lambda: made.group(1200))
+    tampered(bill_id, {"C6", "C7", "C8"}, lambda: made.group(1800, cgst_paise=5, sgst_paise=5))
+    tampered(bill_id, {"C7", "C8"}, lambda: made.group(1800, taxable_paise=100))
     tampered(bill_id, {"C9"}, lambda: billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"] + 1))
     tampered(bill_id, {"C9"}, lambda: (execute(VOID, [alpha.owner_id, bill_id]),
                                        billing.raw_payment(alpha, bill_id, 100)))
     # Paying in full without marking the bill PAID is as wrong as marking it PAID without the money.
     tampered(bill_id, {"C9"}, lambda: billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"]))
     tampered(bill_id, {"C9"}, lambda: execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [bill_id]))
+
+
+def test_a_wrong_child_row_is_caught_after_the_bills_own_check_has_already_run(alpha):
+    """A transaction may run its deferred checks early (SET CONSTRAINTS ALL IMMEDIATE). The bill's
+    check is then used up; a line, tax group or adjustment written afterwards has its own."""
+    made = Tamperable(alpha)
+    made.bill()
+    for table, write in made.wrong_rows().items():
+        # The checks stay immediate: the wrong row is refused by the statement that writes it.
+        with pytest.raises(DatabaseError) as caught, transaction.atomic():
+            execute("SET CONSTRAINTS ALL IMMEDIATE")
+            write()
+        assert caught.value.__cause__.sqlstate == "DB001", table
+        # Deferred again: the wrong row is accepted for the moment and refused when the checks run.
+        with pytest.raises(DatabaseError) as caught, transaction.atomic():
+            billing.flush_constraints()
+            write()
+            assert billing.violations(made.bill_id), table
+            billing.flush_constraints()
+        assert caught.value.__cause__.sqlstate == "DB001", table
+    assert billing.violations(made.bill_id) == set()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_transaction_that_runs_the_bills_check_early_cannot_commit_a_wrong_child_row(committed):
+    """On a real connection, with a real COMMIT: a consistent bill, SET CONSTRAINTS ALL IMMEDIATE,
+    then one wrong row in bill_line, bill_tax_group or bill_adjustment. Nothing of it is kept."""
+    made = Tamperable(make_restaurant(f"tamper-{uuid.uuid4().hex[:8]}"))
+    for table, write in made.wrong_rows().items():
+        with pytest.raises(DatabaseError) as caught, transaction.atomic():
+            made.bill()
+            execute("SET CONSTRAINTS ALL IMMEDIATE")
+            write()                                    # refused here: the checks are immediate now
+        assert caught.value.__cause__.sqlstate == "DB001", table
+        with pytest.raises(DatabaseError) as caught:
+            with transaction.atomic():
+                made.bill()
+                execute("SET CONSTRAINTS ALL IMMEDIATE")   # the bill's own check runs, and passes
+                execute("SET CONSTRAINTS ALL DEFERRED")
+                write()                                # accepted for now
+            # ... and refused by the COMMIT that leaves the block
+        assert caught.value.__cause__.sqlstate == "DB001", table
+        set_ctx(made.r.tenant_id, made.r.owner_id)
+        assert one("SELECT count(*) AS n FROM bill WHERE visit_id = %s", [made.visit_id])["n"] == 0, table
+        assert one("SELECT count(*) AS n FROM invoice_series WHERE outlet_id = %s", [made.r.outlet_id])["n"] == 0, table
 
 
 def test_the_failed_check_is_reported_without_figures_in_the_message(alpha, caplog):

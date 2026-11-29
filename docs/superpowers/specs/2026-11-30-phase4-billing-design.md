@@ -779,7 +779,7 @@ A `BEFORE INSERT` trigger on `bill` requires `status = 'ISSUED'`, `created_txid 
 
 ### Cross-row consistency
 
-One function, `bill_assert_consistent(p_bill uuid)`, raises on the first failed check. It is called by `DEFERRABLE INITIALLY DEFERRED` constraint triggers after insert on `bill`, `payment` and `credit_note`, and after update on `bill`, so it runs once the transaction has written everything and before it commits. (`bill_line`, `bill_tax_group` and `bill_adjustment` need none of their own: their rows can only be written in the transaction that inserts their bill, whose trigger this is.) The checks are one set-returning function, `billing_violations(bill)`, shared by `bill_assert_consistent` and the report below, so the two cannot drift apart. A failure has SQLSTATE `DB001`; its figures are in the error's `DETAIL`, which is never logged. A violation aborts the commit; the API maps it to 500 and logs it as critical, because it means a bug, not a user error.
+One function, `bill_assert_consistent(p_bill uuid)`, raises on the first failed check. It is called by `DEFERRABLE INITIALLY DEFERRED` constraint triggers after insert on `bill`, `bill_line`, `bill_tax_group`, `bill_adjustment`, `payment` and `credit_note`, and after update on `bill`, so it runs once the transaction has written everything and before it commits. (The three child tables have triggers of their own although their rows can only be written in the transaction that inserts their bill: that transaction can run the bill's check early with `SET CONSTRAINTS ALL IMMEDIATE` and write a wrong child row afterwards. The check runs once per row, not once per bill: running it once per bill needs a marker kept by the session, which the session's role could forge. On a bill of 40 lines, 2 tax groups and 4 adjustments one check takes about 1 ms and all 47 about 27 ms at commit.) The checks are one set-returning function, `billing_violations(bill)`, shared by `bill_assert_consistent` and the report below, so the two cannot drift apart. A failure has SQLSTATE `DB001`; its figures are in the error's `DETAIL`, which is never logged. A violation aborts the commit; the API maps it to 500 and logs it as critical, because it means a bug, not a user error.
 
 | # | Check |
 |---|---|
@@ -814,7 +814,7 @@ The management command `check_billing_integrity` (owner role) runs the report an
 
 ### Row-level security
 
-Every new table with `tenant_id` gets `ENABLE ROW LEVEL SECURITY` and its policies in the migration that creates it. The three configuration tables get the standard `tenant_isolation` policy. The bill tables are stricter: reading needs only the tenant (a guest reads the table's bill through the API), writing needs a signed-in member of the tenant, so a guest's request cannot write money even through a bug; `invoice_series`, `tip`, `tip_share` and `bill_share_link` are staff-only for reading too. `gst_state` gets the read-only policy of section 1. `resolve_bill_share` is `SECURITY DEFINER`, owned by `dinebridge`, `SET search_path = public, pg_temp`, executable only by `dinebridge_app`, like the resolvers of migration 008. The consistency functions are `SECURITY INVOKER`: they read the same tenant's rows the transaction just wrote.
+Every new table with `tenant_id` gets `ENABLE ROW LEVEL SECURITY` and its policies in the migration that creates it. The three configuration tables (`tax_category`, `outlet_legal_profile`, `outlet_billing_settings`) and the bill tables share one pattern, stricter than the standard `tenant_isolation` policy: reading needs only the tenant (the public config names the seller, and a guest's estimate and bill are read through the API from all of them), writing needs a signed-in member of the tenant (`tenant_read` for `SELECT`, `staff_insert` and `staff_update` with `app_staff_in_tenant()`, no policy for `DELETE`), so a guest's request cannot write money or configuration even through a bug; `invoice_series`, `tip`, `tip_share` and `bill_share_link` are staff-only for reading too. `gst_state` gets the read-only policy of section 1. `resolve_bill_share` is `SECURITY DEFINER`, owned by `dinebridge`, `SET search_path = public, pg_temp`, executable only by `dinebridge_app`, like the resolvers of migration 008. The consistency functions are `SECURITY INVOKER`: they read the same tenant's rows the transaction just wrote.
 
 ## 10. Frontend
 
@@ -1012,3 +1012,9 @@ The plan is `docs/superpowers/plans/2026-12-02-phase4-billing.md`. Every worked 
 | 7, 8 | `DELETE /staff/bills/{id}/share-links`; the fields of `GET …/visits/{id}/bill`; fonts are 20 files, about 4 MB | The spec named revocation and its audit action but no route |
 | 9 | Row-level security of the bill tables: tenant to read, staff to write; four tables staff-only | Stricter than the standard policy, at no cost to any route |
 
+## Revisions made during implementation
+
+| Where | Change | Why |
+|---|---|---|
+| 9 | `bill_line`, `bill_tax_group` and `bill_adjustment` have their own deferred consistency triggers (`…_consistent`), one check per row | A transaction could use up the bill's check with `SET CONSTRAINTS ALL IMMEDIATE` and then write a wrong child row; the API role was able to commit that |
+| 9 | `tax_category`, `outlet_legal_profile` and `outlet_billing_settings`: tenant to read, staff to write, like the bill tables | With the plain `tenant_isolation` policy a guest's context could insert a tax category or rewrite the legal profile and the billing settings at the database level; only the routes stood in the way |

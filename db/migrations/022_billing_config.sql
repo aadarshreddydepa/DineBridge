@@ -35,8 +35,15 @@ CREATE TRIGGER tax_category_immutable BEFORE UPDATE OR DELETE ON tax_category
 FOR EACH ROW EXECUTE FUNCTION tax_category_guard();
 
 ALTER TABLE tax_category ENABLE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON tax_category
-  USING (tenant_id = app_tenant()) WITH CHECK (tenant_id = app_tenant());
+-- Reading needs only the tenant: the public config names the seller and the guest's estimate is
+-- computed from all three tables. Writing needs a signed-in member of the tenant, so a guest's
+-- request cannot write configuration even through a bug. No policy allows DELETE.
+CREATE POLICY tenant_read ON tax_category FOR SELECT USING (tenant_id = app_tenant());
+CREATE POLICY staff_insert ON tax_category FOR INSERT
+  WITH CHECK (tenant_id = app_tenant() AND app_staff_in_tenant());
+CREATE POLICY staff_update ON tax_category FOR UPDATE
+  USING (tenant_id = app_tenant() AND app_staff_in_tenant())
+  WITH CHECK (tenant_id = app_tenant() AND app_staff_in_tenant());
 -- Migration 008 gives the API role full DML on every new table.
 REVOKE UPDATE, DELETE ON tax_category FROM dinebridge_app;
 GRANT UPDATE (name, active, updated_at) ON tax_category TO dinebridge_app;
@@ -106,8 +113,13 @@ CREATE TABLE outlet_legal_profile (
   FOREIGN KEY (tenant_id, bill_logo_asset_id) REFERENCES media_asset(tenant_id, id) ON DELETE RESTRICT
 );
 ALTER TABLE outlet_legal_profile ENABLE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON outlet_legal_profile
-  USING (tenant_id = app_tenant()) WITH CHECK (tenant_id = app_tenant());
+-- Policies: as on tax_category above.
+CREATE POLICY tenant_read ON outlet_legal_profile FOR SELECT USING (tenant_id = app_tenant());
+CREATE POLICY staff_insert ON outlet_legal_profile FOR INSERT
+  WITH CHECK (tenant_id = app_tenant() AND app_staff_in_tenant());
+CREATE POLICY staff_update ON outlet_legal_profile FOR UPDATE
+  USING (tenant_id = app_tenant() AND app_staff_in_tenant())
+  WITH CHECK (tenant_id = app_tenant() AND app_staff_in_tenant());
 REVOKE DELETE ON outlet_legal_profile FROM dinebridge_app;
 
 -- How an outlet bills. One row per outlet, always: created with the outlet (below).
@@ -158,8 +170,13 @@ CREATE TRIGGER outlet_billing_settings_mode BEFORE INSERT OR UPDATE ON outlet_bi
 FOR EACH ROW EXECUTE FUNCTION outlet_billing_settings_guard();
 
 ALTER TABLE outlet_billing_settings ENABLE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON outlet_billing_settings
-  USING (tenant_id = app_tenant()) WITH CHECK (tenant_id = app_tenant());
+-- Policies: as on tax_category above.
+CREATE POLICY tenant_read ON outlet_billing_settings FOR SELECT USING (tenant_id = app_tenant());
+CREATE POLICY staff_insert ON outlet_billing_settings FOR INSERT
+  WITH CHECK (tenant_id = app_tenant() AND app_staff_in_tenant());
+CREATE POLICY staff_update ON outlet_billing_settings FOR UPDATE
+  USING (tenant_id = app_tenant() AND app_staff_in_tenant())
+  WITH CHECK (tenant_id = app_tenant() AND app_staff_in_tenant());
 REVOKE DELETE ON outlet_billing_settings FROM dinebridge_app;
 
 -- Like outlet_event_mutex: every outlet has its row from the moment it exists.
