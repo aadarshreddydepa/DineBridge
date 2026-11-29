@@ -2,6 +2,7 @@
 # Restore a dump into a scratch database, compare it with the live one, drop the scratch database.
 #   verify-restore.sh [dump-file]     default: the newest dump in BACKUP_DIR
 set -euo pipefail
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 SCRATCH="${PGDATABASE}_restore_check"

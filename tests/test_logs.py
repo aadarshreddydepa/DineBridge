@@ -126,6 +126,56 @@ def test_sentry_events_are_scrubbed():
     assert logs.scrub_event({"message": "no request"}, {}) == {"message": "no request"}
 
 
+ROW = "secret@example.invalid, pbkdf2_sha256$870000$salt$hash"
+PG_ERROR = (f'null value in column "full_name" of relation "staff_user" violates not-null constraint\n'
+            f"DETAIL:  Failing row contains ({ROW}).")
+
+
+def test_formatters_cut_database_error_details_out_of_exceptions_and_messages():
+    """PostgreSQL's DETAIL line quotes the row ("Failing row contains", "Key (email)=(...)")."""
+    try:
+        try:
+            raise ValueError(PG_ERROR)  # stands in for the driver's error
+        except ValueError as low:
+            raise RuntimeError(PG_ERROR) from low  # Django re-raises it with the same text
+    except RuntimeError as failure:
+        record = logging.LogRecord("api.test", logging.ERROR, __file__, 1, "write failed: %s", (failure,),
+                                   sys.exc_info())
+    as_json = logs.JsonFormatter().format(record)
+    as_text = logs.TextFormatter("%(levelname)s %(message)s").format(record)
+    for line in (as_json, as_text):
+        assert "secret@example.invalid" not in line and "pbkdf2_sha256" not in line and "Failing row" not in line
+        assert "violates not-null constraint" in line  # what went wrong is still there
+    entry = json.loads(as_json)
+    assert entry["msg"].endswith("DETAIL: [redacted]")
+    # Both exceptions of the chain are still reported, each without its row.
+    assert entry["exc"].count("DETAIL: [redacted]") == 2
+    assert "ValueError: null value" in entry["exc"] and "RuntimeError: null value" in entry["exc"]
+    assert "direct cause" in entry["exc"] and entry["exc"].count("Traceback (most recent call last)") == 2
+
+
+def test_sentry_events_lose_the_referer_and_database_error_details():
+    event = {
+        "exception": {"values": [{"type": "IntegrityError", "value": PG_ERROR},
+                                 {"type": "UniqueViolation", "value": "duplicate key value violates unique "
+                                  'constraint "staff_user_email_key"\nDETAIL:  Key (email)=(secret@example.invalid) '
+                                  "already exists.\nCONTEXT:  SQL statement with secret@example.invalid"}]},
+        "logentry": {"message": "failed: %s", "params": [PG_ERROR]},
+        "request": {"url": "https://example.test/api/v1/staff/password/setup",
+                    "headers": {"Referer": "https://example.test/staff/setup?token=SETUP-LINK-TOKEN-3390",
+                                "referer": "https://example.test/staff/setup?token=SETUP-LINK-TOKEN-3390",
+                                "User-Agent": "Safari"}},
+    }
+    scrubbed = logs.scrub_event(event, {})
+    text = json.dumps(scrubbed)
+    for secret in ("secret@example.invalid", "pbkdf2_sha256", "SETUP-LINK-TOKEN-3390", "Failing row", "Key (email)"):
+        assert secret not in text
+    assert scrubbed["request"]["headers"] == {"User-Agent": "Safari"}
+    assert [value["value"].splitlines()[0] for value in scrubbed["exception"]["values"]] == [
+        'null value in column "full_name" of relation "staff_user" violates not-null constraint',
+        'duplicate key value violates unique constraint "staff_user_email_key"']
+
+
 # --- Nothing secret reaches a log line, whichever logger wrote it -------------------------------
 
 FORMATTERS = (logs.JsonFormatter(), logs.TextFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))

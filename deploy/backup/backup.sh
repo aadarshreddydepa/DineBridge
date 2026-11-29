@@ -5,6 +5,7 @@
 #   backup.sh once     one backup now; exits non-zero if any step fails
 #   backup.sh verify   restore-check the newest dump only
 set -euo pipefail
+umask 077  # a dump holds every tenant's data: readable by this user only
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
@@ -12,17 +13,28 @@ INTERVAL="${BACKUP_INTERVAL_SECONDS:-86400}"
 
 log() { printf '%s backup: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
+# Runs after every cycle, failed or not: repeated failures must not fill the disk.
+prune() {
+  find "$BACKUP_DIR" -maxdepth 1 \( -name "${PGDATABASE}-*.dump" -o -name "${PGDATABASE}-*.dump.failed" \) \
+    -mtime "+${KEEP_DAYS}" -delete || true
+  find "$BACKUP_DIR" -maxdepth 1 -name '*.partial' -mmin +120 -delete || true
+}
+
 run_once() {
   local stamp file
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   file="$BACKUP_DIR/${PGDATABASE}-${stamp}.dump"
-  mkdir -p "$BACKUP_DIR"
   pg_dump --no-password --format=custom --file "$file.partial"
   mv "$file.partial" "$file"
   log "wrote $file ($(du -h "$file" | cut -f1))"
 
-  # A dump that does not restore is not a backup.
-  verify-restore.sh "$file"
+  # A dump that does not restore is not a backup. Renamed, so the newest *.dump is always one
+  # that restored; kept for KEEP_DAYS so the failure can be looked into.
+  if ! verify-restore.sh "$file"; then
+    mv "$file" "$file.failed"
+    log "FAILED: the dump did not pass the restore check; kept as $file.failed"
+    return 1
+  fi
 
   if [[ -n "${BACKUP_S3_URI:-}" ]]; then
     local endpoint=()
@@ -31,14 +43,15 @@ run_once() {
     log "uploaded to ${BACKUP_S3_URI%/}/$(basename "$file")"
   fi
 
-  find "$BACKUP_DIR" -maxdepth 1 -name "${PGDATABASE}-*.dump" -mtime "+${KEEP_DAYS}" -delete
-  find "$BACKUP_DIR" -maxdepth 1 -name '*.partial' -mmin +120 -delete
   date -u +%Y-%m-%dT%H:%M:%SZ > "$BACKUP_DIR/LAST_SUCCESS"
   log "done"
 }
 
 case "${1:-loop}" in
-  once) run_once ;;
+  once)
+    mkdir -p "$BACKUP_DIR"
+    trap prune EXIT  # also when a step above failed and set -e ended the run
+    run_once ;;
   verify) verify-restore.sh ;;
   loop)
     trap 'exit 0' TERM INT

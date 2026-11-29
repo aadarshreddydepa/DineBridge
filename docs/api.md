@@ -57,7 +57,7 @@ Order input example:
 | GET | `/api/v1/staff/outlets/{outlet_id}/queue` | Persistent outstanding kitchen lines. |
 | GET | `/api/v1/staff/visits/{visit_id}/orders` | Full visit orders and reconciliation summary. |
 | GET | `/api/v1/staff/outlets/{outlet_id}/service-requests` | Open service requests. |
-| POST | `/api/v1/staff/orders/{order_id}/seen` | Mark alert seen; never gates kitchen work. |
+| POST | `/api/v1/staff/orders/{order_id}/seen` | Mark alert seen; never gates kitchen work. Moving a line to preparing, ready or served also marks its order seen. |
 | PATCH | `/api/v1/staff/lines/{line_id}/progress` | Move quantity with `expected_revision`; manager handles cancellation. |
 | POST | `/api/v1/staff/service-requests/{request_id}/resolve` | Resolve a request. |
 | POST | `/api/v1/staff/visits/{visit_id}/checkout` | Freeze ordering and return reconciliation summary. |

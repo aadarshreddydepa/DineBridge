@@ -1,6 +1,7 @@
 """Structured logging: JSON lines carrying the request id, the tenant and the staff member.
 
-No line may contain a table token: /q/<token> is the permanent secret of a table. The access line
+No line may contain row data: PostgreSQL's DETAIL line quotes it ("Failing row contains (...)",
+"Key (email)=(...)"), so exception text is cut there. No line may contain a table token: /q/<token> is the permanent secret of a table. The access line
 records the URL pattern instead of the path, and both formatters redact whatever follows /q/
 (Django's own django.request warnings include the real path). Query strings, cookies, headers
 and bodies are never logged: Django attaches the request object to those warnings, and its text
@@ -28,14 +29,20 @@ _QR_PATH = re.compile(r"(/q/)[^\s?#]+")
 # "request" is the request object on django.request records: its text form is the full path with
 # the query string.
 _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "request"}
-_SECRET_HEADERS = {"cookie", "authorization", "x-csrftoken", "idempotency-key"}
+# From a DETAIL line to the end of that exception's text (HINT and CONTEXT lines follow it and can
+# quote values too); the next traceback of an exception chain is kept.
+_PG_DETAIL = re.compile(r"^DETAIL:.*?(?=\n+(?:Traceback \(most recent call last\)|The above exception was"
+                        r"|During handling of the above exception)|\Z)", re.MULTILINE | re.DOTALL)
+# Referer: a page URL can carry /staff/setup?token=...
+_SECRET_HEADERS = {"cookie", "authorization", "x-csrftoken", "idempotency-key", "referer"}
 _QUIET_ROUTES = {"healthz", "readyz"}
 
 
 def redact(value):
-    """Hide the table token in a string, or in every string inside a list or dict."""
+    """Hide the table token and any database error detail in a string, or in every string inside
+    a list or dict."""
     if isinstance(value, str):
-        return _QR_PATH.sub(r"\1[redacted]", value)
+        return _PG_DETAIL.sub("DETAIL: [redacted]", _QR_PATH.sub(r"\1[redacted]", value))
     if isinstance(value, (list, tuple)):
         return [redact(item) for item in value]
     if isinstance(value, dict):
@@ -108,7 +115,7 @@ def request_log_middleware(get_response):
 
 def scrub_event(event, hint):
     """sentry_sdk before_send: drop cookies, bodies, query strings and secret headers; hide the
-    table token wherever it appears in the event."""
+    table token and database error details wherever they appear in the event."""
     request = event.get("request")
     if isinstance(request, dict):
         for key in ("cookies", "data", "query_string", "env"):

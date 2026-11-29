@@ -71,20 +71,26 @@ def kitchen_queue(outlet_id):
     return lines
 
 
+def _see(order_id, actor_id):
+    """Lock the order and, unless it already is, mark it seen by actor_id. Call inside a transaction."""
+    order = one("SELECT id, tenant_id, outlet_id, visit_id, seen_at FROM orders WHERE id = %s FOR UPDATE", [order_id])
+    if order and order["seen_at"] is None:
+        execute("UPDATE orders SET seen_at = now(), seen_by_id = %s WHERE id = %s", [actor_id, order_id])
+        audit(order["tenant_id"], order["outlet_id"], actor_id, "order.seen", "order", order_id)
+    return order
+
+
 def mark_seen(order_id, actor_id):
     with transaction.atomic():
-        order = one("SELECT id, tenant_id, outlet_id, visit_id, seen_at FROM orders WHERE id = %s FOR UPDATE", [order_id])
+        order = _see(order_id, actor_id)
         if not order:
             raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
-        if order["seen_at"] is None:
-            execute("UPDATE orders SET seen_at = now(), seen_by_id = %s WHERE id = %s", [actor_id, order_id])
-            audit(order["tenant_id"], order["outlet_id"], actor_id, "order.seen", "order", order_id)
         return order["outlet_id"]
 
 
 def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reason, from_state=None):
     target = one(
-        """SELECT ol.tenant_id, ol.outlet_id, o.visit_id, dv.table_id
+        """SELECT ol.tenant_id, ol.outlet_id, ol.order_id, o.visit_id, dv.table_id
            FROM order_line ol JOIN orders o ON o.id = ol.order_id
            JOIN dining_visit dv ON dv.id = o.visit_id WHERE ol.id = %s""",
         [line_id],
@@ -116,6 +122,10 @@ def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reas
             source, from_col, to_col = transition[to_state]
         if line[from_col] < quantity:
             raise DomainError("INVALID_PROGRESS", "Not enough units in the source state.", 409)
+        if to_state != "CANCELLED":
+            # Staff who cook or serve an order have seen it, whether or not anyone acknowledged it.
+            # Table, then line, then order: mark_seen takes the order lock alone, so no cycle.
+            _see(target["order_id"], actor_id)
         # Column names come exclusively from the fixed transition map above.
         execute(
             f"""UPDATE order_line SET {from_col} = {from_col} - %s,

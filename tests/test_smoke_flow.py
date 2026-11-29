@@ -12,8 +12,11 @@ from django.test.utils import override_settings
 from PIL import Image
 from pillow_heif import register_heif_opener
 
+from django.test import Client
+
+from api import staff
 from api.db import one
-from tests.factory import login, make_outlet_row, patch, post, set_ctx
+from tests.factory import login, make_outlet_row, make_staff, patch, post, scan_and_order, set_ctx
 
 
 def test_scan_order_serve_bill(client, alpha):
@@ -219,3 +222,48 @@ def test_scan_order_serve_bill(client, alpha):
     assert not any(dish["name"] == "Citrus Soda" for section in client.get(
         f"/api/v1/outlets/{outlet['id']}/menu").json()["categories"] for dish in section["items"])
     stream.close()
+
+
+def test_progressing_a_line_marks_its_order_seen(client, alpha):
+    """An order that staff are cooking has been seen, whether or not anyone pressed Acknowledge."""
+    def unseen():
+        tables = client.get(f"/api/v1/staff/outlets/{alpha.outlet_id}/tables").json()["tables"]
+        return sum(table["unseen_orders"] for table in tables)
+
+    def order_row():
+        set_ctx(alpha.tenant_id, alpha.owner_id)
+        return one("""SELECT seen_at, seen_by_id,
+                             (SELECT count(*) FROM audit_event
+                              WHERE action = 'order.seen' AND entity_id = o.id) AS seen_audits
+                      FROM orders o WHERE id = %s""", [order["id"]])
+
+    order = scan_and_order(Client(), alpha)
+    line_id = order["lines"][0]["id"]
+    kitchen_id, _ = make_staff(alpha, "KITCHEN", "kitchen@alpha.invalid")
+    csrf = login(client, "kitchen@alpha.invalid")
+    assert unseen() == 1 and order_row()["seen_at"] is None
+
+    # A refused move changes nothing.
+    stale = patch(client, f"/api/v1/staff/lines/{line_id}/progress",
+                  {"to_state": "PREPARING", "quantity": 1, "expected_revision": 9}, csrf)
+    assert stale.status_code == 409 and order_row()["seen_at"] is None
+
+    moved = patch(client, f"/api/v1/staff/lines/{line_id}/progress",
+                  {"to_state": "PREPARING", "quantity": 1, "expected_revision": 1}, csrf)
+    assert moved.status_code == 200, moved.content
+    first = order_row()
+    assert first["seen_at"] is not None and first["seen_by_id"] == kitchen_id and first["seen_audits"] == 1
+    assert unseen() == 0
+
+    # Already seen: later moves, by anyone, leave it untouched.
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    staff.progress_line(line_id, alpha.owner_id, "READY", 1, 2, "")
+    staff.mark_seen(order["id"], alpha.owner_id)
+    assert order_row() == first
+
+
+def test_cancelling_a_line_does_not_mark_its_order_seen(alpha):
+    order = scan_and_order(Client(), alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    staff.progress_line(order["lines"][0]["id"], alpha.owner_id, "CANCELLED", 1, 1, "Out of stock", "QUEUED")
+    assert one("SELECT seen_at FROM orders WHERE id = %s", [order["id"]])["seen_at"] is None
