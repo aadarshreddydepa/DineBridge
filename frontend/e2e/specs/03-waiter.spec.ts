@@ -177,3 +177,22 @@ test('the table sheet opens, seats and releases a table', async () => {
   const tables = (await (await owner.request.get(`/api/v1/staff/outlets/${tenant.outlet_id}/tables`)).json()).tables
   expect(tables.find((entry: { id: string }) => entry.id === tableOf(tenant, 'T5').id).visit_id).toBeNull()
 })
+
+test('Release is offered on a seated table with nothing on order, and not once the table has a live order', async ({ browser }) => {
+  await waiter.locator('.waiter-chips button', { hasText: 'T5' }).click()   // free again, still this waiter's table
+  const sheet = waiter.getByTestId('table-sheet')
+  await sheet.getByTestId('open-table').click()
+  await expect(sheet.getByTestId('table-state')).toContainText('Seated')
+  await expect(sheet.getByTestId('release-table')).toBeVisible()
+  await expectTapTarget(sheet.getByTestId('release-table'))
+
+  const guest = await guestPage(browser, tenant, 'T5')
+  await orderByApi(guest, tenant)
+  await expect(sheet.getByTestId('table-state')).toContainText('Dining', { timeout: 5_000 })
+  await expect(sheet.getByTestId('release-table')).toHaveCount(0)
+  // What the button would have been told: the API never releases a table with a live order.
+  const table = (await (await owner.request.get(`/api/v1/staff/outlets/${tenant.outlet_id}/tables`)).json()).tables.find((entry: { label: string }) => entry.label === 'T5')
+  const refused = await call(owner, 'POST', `/api/v1/staff/visits/${table.visit_id}/void`, { reason: 'Table released' })
+  expect(refused.status()).toBe(409)
+  expect((await refused.json()).code).toBe('VISIT_HAS_ORDERS')
+})

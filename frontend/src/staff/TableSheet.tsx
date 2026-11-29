@@ -24,11 +24,13 @@ export default function TableSheet({ table, tables, tasks, me, canManage, now, b
   onViewQr?: (table: FloorTable) => void; onRotateQr?: (table: FloorTable) => void
 }) {
   const [orders, setOrders] = useState<Order[]>([])
+  const [loaded, setLoaded] = useState(false)   // whether orders is what the table has now
   const [moveTo, setMoveTo] = useState('')
   useEffect(() => {
     let live = true
+    setLoaded(false)
     if (!table.visit_id) { setOrders([]); return }
-    api.get<{ orders: Order[] }>(`/api/v1/staff/visits/${table.visit_id}/orders`).then(result => { if (live) setOrders(result.orders) }).catch(() => {})
+    api.get<{ orders: Order[] }>(`/api/v1/staff/visits/${table.visit_id}/orders`).then(result => { if (live) { setOrders(result.orders); setLoaded(true) } }).catch(() => {})
     return () => { live = false }
   }, [table.visit_id, table.order_count, table.status, table.ready_units])
 
@@ -37,6 +39,10 @@ export default function TableSheet({ table, tables, tasks, me, canManage, now, b
   const waiter = duty.find(entry => entry.user_id === table.waiter_id)
   const pending = tasks?.pending_visits.find(visit => visit.visit_id === table.visit_id)
   const freeTables = tables.filter(other => other.id !== table.id && !other.visit_id)
+  // The API releases a table only while nothing live is on it (409 VISIT_HAS_ORDERS otherwise), so
+  // the button is offered only then: no orders at all, or every unit of every order cancelled.
+  const canRelease = table.status === 'OPEN' && (table.order_count === 0
+    || (loaded && orders.every(order => order.lines.every(line => line.quantity === line.cancelled_qty))))
   const setWaiter = (userId: string | null, done: string) => act(() => api.put(`/api/v1/staff/tables/${table.id}/waiter`, { user_id: userId }), done)
 
   return <StaffModal title={table.label} onClose={onClose} wide>
@@ -57,7 +63,7 @@ export default function TableSheet({ table, tables, tasks, me, canManage, now, b
       <div className="sheet-actions">
         {!table.visit_id && <button type="button" className="staff-primary sf-wide" data-testid="open-table" disabled={busy} onClick={() => void act(() => api.post(`/api/v1/staff/tables/${table.id}/open`, {}), `${table.label} is open.`)}>Open table</button>}
         {onAddOrder && (!table.visit_id || table.status === 'OPEN') && <button type="button" className="staff-primary sf-wide" data-testid="add-order" disabled={busy} onClick={() => onAddOrder(table)}>Add order</button>}
-        {table.status === 'OPEN' && <button type="button" className="staff-secondary sf-wide" data-testid="release-table" disabled={busy} onClick={() => {
+        {canRelease && <button type="button" className="staff-secondary sf-wide" data-testid="release-table" disabled={busy} onClick={() => {
           if (window.confirm(`Release ${table.label}? Only possible while nothing is on order. Guests will have to scan again.`)) void act(() => api.post(`/api/v1/staff/visits/${table.visit_id}/void`, { reason: 'Table released' }), `${table.label} released.`).then(done => { if (done) onClose() })
         }}>Release table</button>}
       </div>
