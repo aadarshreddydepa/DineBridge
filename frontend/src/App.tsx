@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowLeft, ArrowRight, Clock3, Coffee, Heart, Leaf, MapPin, Menu as MenuIcon, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { ArrowRight, Clock3, Coffee, Heart, Leaf, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api, ApiError } from './api'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { demoConfig, demoMenu } from './demo'
-import type { CartLine, Config, Menu, MenuItem, Order, Variant } from './types'
+import type { CartLine, Config, Menu, MenuItem, TableView, Variant } from './types'
+import CallWaiter from './CallWaiter'
+import TableOrders from './TableOrders'
 import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } from './MenuBrowser'
 
 const params = new URLSearchParams(window.location.search)
@@ -16,12 +18,6 @@ function readCart(): CartLine[] {
     const parsed: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]')
     return Array.isArray(parsed) ? parsed as CartLine[] : []
   } catch { return [] }
-}
-
-function readyLabel(order: Order) {
-  // Only while something is still being made; a finished order keeps its normal heading.
-  if (!order.expected_ready_at || order.lines.every(line => line.queued_qty + line.preparing_qty === 0)) return ''
-  return `Ready around ${new Date(order.expected_ready_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
 }
 
 function Intro({ name, onClose }: { name: string; onClose: () => void }) {
@@ -49,7 +45,15 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false)
   const [cart, setCart] = useState<CartLine[]>(readCart)
   const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu')
-  const [orders, setOrders] = useState<Order[]>([])
+  // The one snapshot of this table: its visit, every order of it, and its calls.
+  const [tableView, setTableView] = useState<TableView | null>(null)
+  const [calling, setCalling] = useState(false)
+  const [accessEnded, setAccessEnded] = useState('')
+  const lastVisitStatus = useRef('')
+  // The table label the guest was last shown; a ref, because polls run from older renders.
+  const knownLabel = useRef('')
+  // Counts the snapshot requests: an answer that a later request has overtaken is not shown.
+  const tableRequest = useRef(0)
   const [orderLoading, setOrderLoading] = useState(false)
   const [orderError, setOrderError] = useState('')
   const [submitBusy, setSubmitBusy] = useState(false)
@@ -65,7 +69,7 @@ export default function App() {
       setConfig(cfg); setMenu(catalog); setLoading(false)
       document.title = `${cfg.display_name} · Menu`
     }).catch((error: Error) => { if (live) { setLoadError(error.message); setLoading(false) } })
-    api.access().then(access => { if (live && access.outlet_id === outletId) { setHasAccess(true); setTableLabel(access.table_label) } }).catch(() => {})
+    api.access().then(access => { if (live && access.outlet_id === outletId) { knownLabel.current = access.table_label; setHasAccess(true); setTableLabel(access.table_label) } }).catch(() => {})
     return () => { live = false }
   }, [])
 
@@ -97,26 +101,46 @@ export default function App() {
     return () => { document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', escape) }
   }, [cartOpen, selectedItem])
 
-  // restartKey: a browser that had not ordered is bound to no visit, so its stream carries only
-  // menu changes. Reopening after the first order makes the server read the visit again.
-  const streamStatus = useEventStream(hasAccess && !demo ? '/api/v1/events/stream' : null, onStreamEvent, { restartKey: orders.length ? 1 : 0, pauseWhenHidden: true })
+  // restartKey: the server reads the table's visit once, when the stream opens. While the table has
+  // no visit the stream carries only menu changes, so it is reopened as soon as a visit appears.
+  const visitId = tableView?.visit?.id || ''
+  const streamStatus = useEventStream(hasAccess && !demo ? '/api/v1/events/stream' : null, onStreamEvent, { restartKey: visitId, pauseWhenHidden: true })
   // Only this boolean drives the poll below, so connecting/down flips of a failing stream do not restart it.
   const streamLive = streamStatus === 'live'
   const streamWork = useRef({ timer: 0, menu: false, orders: false })
   useEffect(() => () => window.clearTimeout(streamWork.current.timer), [])
   useEffect(() => {
-    if (activeTab !== 'orders' || demo || !hasAccess) return
-    refreshOrders()
-    const timer = window.setInterval(refreshOrders, streamLive ? 60000 : 15000)
+    if (demo || !hasAccess) return
+    void refreshTable()
+    // Every 15 seconds until the table has a visit (another phone, or the team, may start it) and
+    // whenever the stream is down; once a minute as a safety net while it is live.
+    const timer = window.setInterval(() => void refreshTable(), streamLive && visitId ? 60000 : 15000)
     return () => window.clearInterval(timer)
-  }, [activeTab, hasAccess, streamLive])
+  }, [hasAccess, streamLive, visitId])
 
   function closeIntro() { setIntroOpen(false); sessionStorage.setItem(`dinebridge:intro:${demo ? 'demo' : outletId}`, '1') }
-  async function refreshOrders() {
+  async function refreshTable() {
+    const request = ++tableRequest.current
     setOrderLoading(true)
-    try { const result = await api.orders(); setOrders(result.orders); setOrderError('') }
-    catch (error) { setOrderError((error as Error).message) }
-    finally { setOrderLoading(false) }
+    try {
+      const view = await api.table()
+      // A poll that started before a later refresh must not put an older picture back.
+      if (request !== tableRequest.current) return
+      // The party was moved: the table in the header changes without a new scan.
+      if (knownLabel.current && view.table_label !== knownLabel.current) setServiceMessage(`You are now at ${view.table_label}.`)
+      knownLabel.current = view.table_label
+      setTableLabel(view.table_label); setTableView(view); setOrderError('')
+      lastVisitStatus.current = view.visit?.status || ''
+    } catch (error) {
+      if (request !== tableRequest.current) return
+      if ((error as ApiError).status === 401) {
+        // The access ended: the bill was settled, or the team could not confirm the table.
+        setAccessEnded(lastVisitStatus.current === 'PENDING'
+          ? 'The team could not confirm this table. Please ask a team member, then scan the code again.'
+          : 'This visit has ended. Scan the table code again to order.')
+        setHasAccess(false); setTableView(null)
+      } else setOrderError((error as Error).message)
+    } finally { if (request === tableRequest.current) setOrderLoading(false) }
   }
   function onStreamEvent(event: StreamEvent) {
     // A burst of events (a reconnect can replay several) becomes one refetch of each kind.
@@ -125,11 +149,12 @@ export default function App() {
     // stream is closed while the tab is hidden.
     const reconnected = event.type === 'stream.open' || event.type === 'stream.resync'
     if (event.type === 'menu.changed' || reconnected) work.menu = true
-    if (event.type !== 'menu.changed' && (activeTab === 'orders' || orders.length)) work.orders = true
+    if (event.type === 'visit.voided') lastVisitStatus.current = 'PENDING'
+    if (event.type !== 'menu.changed') work.orders = true
     window.clearTimeout(work.timer)
     work.timer = window.setTimeout(() => {
       if (work.menu) api.menu(outletId).then(setMenu).catch(() => {})
-      if (work.orders) void refreshOrders()
+      if (work.orders) void refreshTable()
       work.menu = work.orders = false
     }, 250)
   }
@@ -156,9 +181,10 @@ export default function App() {
     const id = pending?.signature === signature ? pending.id : crypto.randomUUID()
     localStorage.setItem(pendingKey, JSON.stringify({ signature, id }))
     try {
-      const order = await api.post<Order>('/api/v1/orders', payload, id)
+      await api.post('/api/v1/orders', payload, id)
       localStorage.removeItem(pendingKey)
-      setCart([]); setCartOpen(false); setOrders(current => [order, ...current.filter(old => old.id !== order.id)]); setActiveTab('orders')
+      setCart([]); setCartOpen(false); setActiveTab('orders')
+      await refreshTable()
     } catch (error) {
       const failure = error as ApiError
       if (failure.status && failure.status < 500) localStorage.removeItem(pendingKey)
@@ -180,13 +206,26 @@ export default function App() {
       } else setSubmitError(failure.message)
     } finally { setSubmitBusy(false) }
   }
-  async function requestService(kind: 'WAITER' | 'BILL') {
-    setServiceMessage('Sending request…')
-    try { await api.post('/api/v1/service-requests', { kind }); setServiceMessage(kind === 'WAITER' ? 'A team member is on their way.' : 'We have let the team know you are ready for the bill.') }
-    catch (error) { setServiceMessage((error as Error).message) }
+  // One tap calls the team. Nothing here says that someone is coming: the pill in the header says
+  // so once a waiter has answered, from the table snapshot.
+  async function callTeam(kind: 'WAITER' | 'BILL', reasons: string[] = [], note = '') {
+    setCalling(true); setServiceMessage('')
+    try {
+      await api.post('/api/v1/service-requests', { kind, reasons, note })
+      if (kind === 'BILL') setServiceMessage('We have let the team know you are ready for the bill.')
+      await refreshTable()
+      return true
+    } catch (error) { setServiceMessage((error as Error).message); return false }
+    finally { setCalling(false) }
+  }
+  // Under STAFF_OPENS the basket waits on the phone until the team has opened the table.
+  async function askToOpen() {
+    if (await callTeam('WAITER')) { setCartOpen(false); setServiceMessage('We have asked the team to open your table. Your basket is kept; order as soon as they have.') }
   }
 
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0)
+  const waiterCall = tableView?.requests.find(request => request.kind === 'WAITER') || null
+  const mustAskFirst = tableView?.visit_gate === 'STAFF_OPENS' && tableView.visit?.status !== 'OPEN' && tableView.visit?.status !== 'CHECKOUT'
   const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
   const theme = { '--brand': config?.primary_color || '#263b32', '--accent': config?.accent_color || '#d97a55' } as CSSProperties
   const currency = config?.currency || 'INR'
@@ -202,9 +241,10 @@ export default function App() {
 
   return <div className="app" style={theme}>
     {introOpen && <Intro name={config.display_name} onClose={closeIntro} />}
-    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions">{tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
+    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions">{tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}{hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
+      {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
       {activeTab === 'menu' ? <>
         <div className="welcome-line"><span>GOOD {new Date().getHours() < 12 ? 'MORNING' : new Date().getHours() < 17 ? 'AFTERNOON' : 'EVENING'} <span className="sun-dot">✳</span></span><span>Handmade with heart, served for you.</span></div>
         <section className="hero" style={{ backgroundImage: `linear-gradient(90deg, rgba(25,42,32,.84) 0%, rgba(25,42,32,.52) 45%, rgba(25,42,32,.08) 100%), url("${config.hero_url || '/images/hero.jpg'}")` }}><div className="hero-copy"><span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span><h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1><p>{heroCaption}</p><button onClick={() => document.getElementById('menu-section')?.scrollIntoView({ behavior: 'smooth' })}>Explore the menu <ArrowRight size={16} /></button></div><div className="hero-stamp"><Sparkles size={17} /> FRESH<br />DAILY</div></section>
@@ -212,13 +252,13 @@ export default function App() {
         <section id="menu-section" className="menu-section"><div className="section-heading"><div><span className="eyebrow">THE MENU</span><h2>What sounds good?</h2></div><span className="section-squiggle">✦</span></div>{(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
           <MenuList menu={menu} currency={currency} onSelect={setSelectedItem} />
         </section>
-        <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => requestService('WAITER')} disabled={!hasAccess || demo}>Call a waiter <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
-      </> : <section className="orders-page"><button className="back-link" onClick={() => setActiveTab('menu')}><ArrowLeft size={18} /> Back to menu</button><span className="eyebrow">YOUR TABLE</span><h1>Your orders</h1><p className="orders-intro">Good things are on their way. This page updates on its own.</p>{orderLoading && !orders.length && <div className="orders-loading">Loading your orders…</div>}{orderError && <p className="inline-error">{orderError}</p>}{!orders.length && !orderLoading && <div className="orders-empty"><ShoppingBag size={38} strokeWidth={1.3} /><h3>No orders yet</h3><p>Your freshly made picks will appear here.</p><button className="secondary-button" onClick={() => setActiveTab('menu')}>Explore the menu</button></div>}{orders.map(order => <article className="order-card" key={order.id}><div className="order-card-head"><div><span className="eyebrow">ORDER {order.display_ref || order.id.slice(0, 8)}</span><h3>{readyLabel(order) || 'Made with care'}</h3></div><span className="order-status">{order.lines.every(line => line.served_qty + line.cancelled_qty === line.quantity) ? 'Completed' : order.lines.some(line => line.ready_qty > 0) ? 'Ready soon' : order.lines.some(line => line.preparing_qty > 0) ? 'Being prepared' : 'Received'}</span></div>{order.lines.map(line => <div className="order-item" key={line.id}><span>{line.quantity} × {line.item_name}</span><span>{formatMoney((line.base_unit_paise + line.modifier_unit_paise) * line.quantity, currency)}</span></div>)}<div className="order-total"><span>Total</span><strong>{formatMoney(order.subtotal_paise, currency)}</strong></div></article>)}{!!orders.length && <div className="order-actions"><button onClick={() => requestService('WAITER')}><UtensilsCrossed size={17} /> Call a waiter</button><button onClick={() => requestService('BILL')}><MenuIcon size={17} /> Ask for the bill</button></div>}{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}</section>}
+        <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => void callTeam('WAITER')} disabled={!hasAccess || demo || calling || !!waiterCall}>{waiterCall ? 'The team knows' : 'Call a waiter'} <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
+      </> : <TableOrders view={tableView} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} />}
     </main>
     <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge</small></footer>
     {cartCount > 0 && activeTab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
-    <nav className="mobile-nav" aria-label="Main navigation"><button className={activeTab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={activeTab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Orders</span></button><button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
+    <nav className="mobile-nav" aria-label="Main navigation"><button className={activeTab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={activeTab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button><button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
     {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} onClose={() => setSelectedItem(null)} onAdd={addItem} />}
-    {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={submitOrder} busy={submitBusy} error={submitError} hasAccess={hasAccess} demoMode={demo} />}
+    {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} />}
   </div>
 }
