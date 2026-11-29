@@ -56,3 +56,12 @@ def test_health_refuses_a_role_that_bypasses_row_level_security(client, caplog):
     assert refused.status_code == 503 and refused.json() == {"status": "unsafe_database_role"}
     assert allowed.status_code == 200 and allowed.json() == {"status": "ok"}
     assert debug.status_code == 200
+
+
+def test_the_api_keeps_no_database_connection_after_a_request():
+    """Under ASGI a connection kept after its request is never used again and is closed only by the
+    garbage collector: the browser suite ran PostgreSQL out of connections with CONN_MAX_AGE=60."""
+    from django.conf import settings
+    from dinebridge import settings as project_settings
+    assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 0
+    assert project_settings.DB_CONN_MAX_AGE == 0  # what a DATABASE_URL is parsed with as well
