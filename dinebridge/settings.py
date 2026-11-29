@@ -135,6 +135,10 @@ else:
     # A per-process cache would give every worker its own rate-limit counters.
     raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=0")
 
+# /readyz: age of the oldest undelivered outbox entry. "degraded" still answers 200.
+OUTBOX_LAG_WARN_SECONDS = float(os.environ.get("OUTBOX_LAG_WARN_SECONDS") or 10)
+OUTBOX_LAG_FAIL_SECONDS = float(os.environ.get("OUTBOX_LAG_FAIL_SECONDS") or 60)
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},

@@ -13,6 +13,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.response import Response
 
 from api import admin_views, catalog, eta, outbox, services, staff, streams
+from api import health as readiness_checks
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -43,6 +44,12 @@ def health(request):
         logger.warning("API is connected as a database role that bypasses row-level security; "
                        "ALLOW_OWNER_DB_ROLE is set")
     return Response({"status": "ok"})
+
+
+@public_route(["GET"])  # open to anyone, so it takes the per-address limit of the public routes
+def ready(request):
+    body, status = readiness_checks.readiness()
+    return Response(body, status=status)
 
 
 @ensure_csrf_cookie
