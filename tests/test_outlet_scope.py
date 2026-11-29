@@ -99,3 +99,31 @@ def test_work_at_one_outlet_is_never_routed_to_a_waiter_of_a_sibling_outlet(alph
     scan(Client(), two)  # and a table of hers still routes to her
     set_ctx(two.tenant_id, two.owner_id)
     assert dispatch.route(two.table_id) == asha_id
+
+
+def test_the_kitchen_order_entry_and_moving_stop_at_the_outlets_edge_too(alpha):
+    two = sibling_outlet(alpha)
+    order = scan_and_order(Client(), two, key="outlet-two-order")
+    line_id = order["lines"][0]["id"]
+    _, cook = member(alpha, "KITCHEN", "cook")
+    _, manager = member(alpha, "MANAGER", "manager")  # a manager of outlet one only
+    set_ctx(two.tenant_id, two.owner_id)
+    staff.progress_line(line_id, two.owner_id, "PREPARING", 2, 1, "")
+    before = counts(two)
+    body = {"lines": [{"offering_id": str(two.offering_id), "quantity": 1, "expected_version": 1,
+                       "expected_price_paise": 29900, "option_ids": [], "notes": ""}]}
+    refused = [post(cook, f"/api/v1/staff/orders/{order['id']}/progress", {"to_state": "READY"}),
+               post(cook, f"/api/v1/staff/lines/{line_id}/undo", {"expected_revision": 2}),
+               post(manager, f"/api/v1/staff/lines/{line_id}/undo", {"expected_revision": 2, "reason": "x"}),
+               post(manager, f"/api/v1/staff/tables/{two.table_id}/orders", body, HTTP_IDEMPOTENCY_KEY="across-outlets"),
+               post(manager, f"/api/v1/staff/visits/{order['visit_id']}/move", {"to_table_id": str(alpha.table_id)}),
+               post(manager, f"/api/v1/staff/orders/{order['id']}/seen", {})]
+    assert [response.status_code for response in refused] == [403] * 6
+    assert counts(two) == before
+    # Nor does a manager of outlet one pull a party of their own outlet onto outlet two's table.
+    mine = scan_and_order(Client(), alpha, key="outlet-one-order")
+    across = post(manager, f"/api/v1/staff/visits/{mine['visit_id']}/move", {"to_table_id": str(two.table_id)})
+    assert across.status_code == 404 and across.json()["code"] == "TABLE_NOT_FOUND"
+    set_ctx(two.tenant_id, two.owner_id)
+    assert one("SELECT table_id FROM dining_visit WHERE id = %s", [mine["visit_id"]])["table_id"] == alpha.table_id
+    assert one("SELECT count(*) AS n FROM orders WHERE outlet_id = %s", [two.outlet_id])["n"] == 1

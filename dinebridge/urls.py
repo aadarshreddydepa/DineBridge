@@ -77,6 +77,7 @@ urlpatterns = [
     path("api/v1/staff/orders/<uuid:order_id>/progress", floor_views.order_progress),
     path("api/v1/staff/lines/<uuid:line_id>/undo", floor_views.line_undo),
     path("api/v1/staff/tables/<uuid:table_id>/orders", floor_views.table_orders),
+    path("api/v1/staff/visits/<uuid:visit_id>/move", floor_views.visit_move),
 ]
 
 if settings.DEBUG:

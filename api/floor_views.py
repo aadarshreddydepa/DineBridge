@@ -6,8 +6,8 @@ from api import dispatch, services, staff, visits
 from api.errors import DomainError
 from api.security import limits
 from api.security.policy import MANAGERS, AccessPolicy, staff_route
-from api.serializers import (AssignInput, DutyInput, OrderInput, OrderProgressInput, UndoInput,
-                             VoidInput)
+from api.serializers import (AssignInput, DutyInput, MoveInput, OrderInput, OrderProgressInput,
+                             UndoInput, VoidInput)
 
 FLOOR = frozenset({"OWNER", "MANAGER", "WAITER"})  # the people who stand at tables
 
@@ -28,6 +28,13 @@ def visit_void(request, principal, target, visit_id):
     serializer = VoidInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     return Response(visits.void_visit(visit_id, principal.id, serializer.validated_data["reason"]))
+
+
+@staff_route(["POST"], entity="visit", roles=MANAGERS)
+def visit_move(request, principal, target, visit_id):
+    serializer = MoveInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return Response(visits.move_visit(visit_id, principal.id, serializer.validated_data["to_table_id"]))
 
 
 @staff_route(["GET", "PUT"], entity="outlet")

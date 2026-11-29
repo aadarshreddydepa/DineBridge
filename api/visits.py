@@ -1,7 +1,7 @@
 """A visit's life outside ordering and billing: opened or accepted by staff, rejected, released, moved."""
 from django.db import transaction
 
-from api import lines, services
+from api import dispatch, lines, services
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.services import append_event, audit, emit
@@ -95,3 +95,54 @@ def void_visit(visit_id, actor_id, reason):
               reason=reason, before={"status": visit["status"]}, after={"status": "VOID"})
         append_event(target["tenant_id"], target["outlet_id"], "visit.voided", _event(visit_id, table["id"]), visit_id)
     return {"visit_id": visit_id, "status": "VOID"}
+
+
+def move_visit(visit_id, actor_id, to_table_id):
+    """Move a party to a free table of the same outlet. Their phones follow without scanning again:
+    migration 020 makes browser_access follow dining_visit.table_id and visit_number."""
+    source = one("SELECT tenant_id, outlet_id, table_id FROM dining_visit WHERE id = %s", [visit_id])
+    if not source:
+        raise DomainError("VISIT_NOT_FOUND", "Visit not found.", 404)
+    with transaction.atomic():
+        # Both table rows, in ascending ID order: the same order any other two-table lock would use.
+        tables = {row["id"]: row for row in all_rows(
+            """SELECT id, tenant_id, outlet_id, label, active, next_visit_number FROM dining_table
+               WHERE id = ANY(%s) ORDER BY id FOR UPDATE""",
+            [[source["table_id"], to_table_id]])}
+        destination = tables.get(to_table_id)
+        if not destination or not destination["active"] or destination["outlet_id"] != source["outlet_id"]:
+            raise DomainError("TABLE_NOT_FOUND", "Table not found.", 404)
+        visit = one("SELECT * FROM dining_visit WHERE id = %s FOR UPDATE", [visit_id])
+        if visit["table_id"] != source["table_id"]:
+            raise DomainError("REVISION_CONFLICT", "This visit has just moved to another table. Refresh and try again.", 409)
+        if visit["status"] == "CHECKOUT":
+            raise DomainError("INVALID_VISIT_STATE", "Billing has started. Return the table to ordering first.", 409)
+        if visit["status"] not in ("PENDING", "OPEN"):
+            raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
+        if to_table_id == source["table_id"] or services.active_visit(to_table_id):
+            raise DomainError("TABLE_OCCUPIED", "That table is in use. Choose a free table.", 409)
+        # Guests who scanned but have not ordered or called are not bound to the visit yet. Bind
+        # them, so they move with their party.
+        execute("""UPDATE browser_access SET visit_id = %s
+                   WHERE table_id = %s AND expected_visit_number = %s AND visit_id IS NULL
+                     AND revoked_at IS NULL AND expires_at > now()""",
+                [visit_id, source["table_id"], visit["visit_number"]])
+        # The cascades carry table_id and the visit number to every bound access.
+        execute("UPDATE dining_visit SET table_id = %s, visit_number = %s, revision = revision + 1 WHERE id = %s",
+                [to_table_id, destination["next_visit_number"], visit_id])
+        # No access is left on the old generation, and a later visit there cannot reuse this one's
+        # display references.
+        execute("UPDATE dining_table SET next_visit_number = next_visit_number + 1, updated_at = now() WHERE id = %s",
+                [source["table_id"]])
+        # Tasks nobody has answered follow the new table's section; answered ones stay with their waiter.
+        waiter_id = dispatch.route(to_table_id)
+        for kind in dispatch.KINDS.values():
+            execute(f"""UPDATE {kind.table} SET assigned_to_id = %s, assigned_by_id = NULL,
+                               assigned_at = CASE WHEN %s::uuid IS NULL THEN NULL ELSE now() END
+                        WHERE visit_id = %s AND status = 'OPEN'""", [waiter_id, waiter_id, visit_id])
+        audit(source["tenant_id"], source["outlet_id"], actor_id, "visit.moved", "dining_visit", visit_id,
+              before={"table_id": str(source["table_id"])}, after={"table_id": str(to_table_id)})
+        append_event(source["tenant_id"], source["outlet_id"], "visit.moved",
+                     {"visit_id": str(visit_id), "from_table_id": str(source["table_id"]),
+                      "to_table_id": str(to_table_id)}, visit_id)
+    return {"visit_id": visit_id, "table_id": to_table_id, "table_label": destination["label"]}

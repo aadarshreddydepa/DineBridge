@@ -205,3 +205,7 @@ class OrderProgressInput(serializers.Serializer):
 class UndoInput(serializers.Serializer):
     expected_revision = serializers.IntegerField(min_value=1)
     reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+
+
+class MoveInput(serializers.Serializer):
+    to_table_id = serializers.UUIDField()
