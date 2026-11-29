@@ -144,3 +144,13 @@ class OutletModifierInput(serializers.Serializer):
     option_id = serializers.UUIDField()
     price_delta_paise = serializers.IntegerField(min_value=0, required=False, default=0)
     available = serializers.BooleanField(required=False, default=True)
+
+
+class PasswordSetupInput(serializers.Serializer):
+    token = serializers.CharField(max_length=200)
+    password = serializers.CharField(max_length=200, trim_whitespace=False)
+
+
+class PasswordChangeInput(serializers.Serializer):
+    current = serializers.CharField(max_length=200, trim_whitespace=False)
+    new = serializers.CharField(max_length=200, trim_whitespace=False)

@@ -97,3 +97,8 @@ elif DEBUG:
 else:
     # A per-process cache would give every worker its own rate-limit counters.
     raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=0")
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+]
