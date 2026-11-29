@@ -28,6 +28,8 @@ docker compose run --rm -T ops python manage.py seed_local_demo > .local-demo-cr
 
 The command works only with `DJANGO_DEBUG=1` and returns a generated local owner password and three table QR URLs in the ignored credentials file. Set `ASSET_BASE_URL=https://images.unsplash.com` in local `.env` to display the seed's sample menu photos. The command refuses to run again after the demo tenant exists. For a real tenant, use `bootstrap_tenant` below and enter real menu content in the portal. Owner/manager staff can add categories, dishes, and up to 10 photos per dish (JPEG, PNG, WebP, or HEIC; 12 MB per file). The optional **Polish with AI** button requires `GROQ_API_KEY` in `.env` or `deploy/aws.env`; the key stays on the API server.
 
+Browser tests of both apps live in `frontend/e2e` (Playwright, Chromium). They run against the local stack and are not part of CI; see `frontend/e2e/README.md`.
+
 ## Local database
 
 Requires Docker Desktop or another Docker engine with Compose.
