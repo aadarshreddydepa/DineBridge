@@ -1,6 +1,6 @@
 # AWS trial deployment (one EC2 instance)
 
-This is a learning and demonstration deployment. It runs PostgreSQL, Redis, Django, and the React site on one EC2 instance with Docker Compose. Caddy serves HTTPS and routes `/api/*` and `/q/*` to Django, so guest and staff cookies stay on the same origin. PostgreSQL is reachable only inside the Docker network. It has one server and no automatic off-instance backups; do not use it for live restaurant service.
+This is a learning and demonstration deployment. It runs PostgreSQL, Redis, Django, the outbox worker, a backup service and the React site on one EC2 instance with Docker Compose. Caddy serves HTTPS and routes `/api/*`, `/q/*`, `/healthz` and `/readyz` to Django, so guest and staff cookies stay on the same origin. PostgreSQL is reachable only inside the Docker network. It has one server, and backups leave the instance only if you set `BACKUP_S3_URI`; do not use it for live restaurant service as it stands.
 
 ## 1. Before launching an instance
 
@@ -82,15 +82,13 @@ bash deploy/init-aws-env.sh YOUR_HOSTNAME
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml config --quiet
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d db redis
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm api python db/migrate.py
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm api python db/set_app_password.py
-sed -i 's/^APP_DB_USER=.*/APP_DB_USER=dinebridge_app/' deploy/aws.env
-grep '^APP_DB_USER=' deploy/aws.env
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d api web
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops python db/migrate.py
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops python db/set_app_password.py
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml ps
 ```
 
-The order matters. `init-aws-env.sh` writes `APP_DB_USER=` empty. The migrations create the restricted database role `dinebridge_app`, `db/set_app_password.py` gives it the generated `APP_DB_PASSWORD`, and the `sed` line then tells the API to connect as that role; `grep` must print `APP_DB_USER=dinebridge_app`. If `APP_DB_USER` is left empty, the API connects as the database owner, `/healthz` returns 503 `{"status":"unsafe_database_role"}`, the `api` container never becomes healthy, and `web` does not start.
+The order matters. The migrations create two restricted database roles without a login, `dinebridge_app` for the API and `dinebridge_worker` for the event worker; `db/set_app_password.py` gives them the passwords that `init-aws-env.sh` generated and must print `dinebridge_app can now log in.` and `dinebridge_worker can now log in.` Until it has run, the API and the worker cannot connect, the `api` container never becomes healthy, and `web` does not start. Migrations and every `manage.py` command run through the one-off `ops` service, the only application container that holds the database owner's password; the `api` container cannot run them. `up -d` starts `api`, `worker`, `backup` and `web`; `ps` should show `api` and `worker` as `healthy` within half a minute.
 
 Use a hostname without `https://` when running `init-aws-env.sh`. It creates unique database and Django secrets in `deploy/aws.env` with file mode 600. Keep this file private and back it up securely. Caddy obtains and renews a public HTTPS certificate; initial issuance can take a few minutes. Ports 80 and 443 must reach the instance, and the hostname must resolve to its public IP.
 
@@ -98,7 +96,10 @@ Check from your Mac:
 
 ```sh
 curl -f https://YOUR_HOSTNAME/healthz
+curl -f https://YOUR_HOSTNAME/readyz
 ```
+
+`/readyz` also reports Redis and event delivery; it should say `"status":"ok"`. It is the URL to give an uptime monitor (alert on any answer other than 200).
 
 The site should open at `https://YOUR_HOSTNAME/` and the staff login at `https://YOUR_HOSTNAME/staff`.
 
@@ -108,7 +109,7 @@ On EC2, run the interactive bootstrap command. Use your own email address and en
 
 ```sh
 cd ~/dinebridge
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml exec api \
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops \
   python manage.py bootstrap_tenant \
   --tenant-slug my-restaurant --legal-name 'My Restaurant' \
   --brand-slug my-brand --brand-name 'My Restaurant' \
@@ -134,17 +135,19 @@ The key stays in the ignored `deploy/aws.env` file on EC2 and is passed only to 
 
 ## 6. Operate or stop the trial
 
-From `~/dinebridge` on EC2, inspect logs with `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml logs --tail=100 api web`. To deploy code changes, commit and push on your Mac, then run these commands on EC2. For a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning. Run migrations from the newly built image before starting the updated API. If this deployment was created before the phase 1 security release (its `deploy/aws.env` has no `APP_DB_PASSWORD`, or `APP_DB_USER` is empty), do not use the commands below for that one update; follow "Upgrading an existing deployment to the phase 1 security release" in [deployment.md](deployment.md) instead.
+From `~/dinebridge` on EC2, inspect logs with `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml logs --tail=100 api worker backup web`. To deploy code changes, commit and push on your Mac, then run these commands on EC2. For a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning. Run migrations from the newly built image before starting the updated API. If this deployment was created before the phase 2 release (its `deploy/aws.env` has no `WORKER_DB_PASSWORD`), do not use the commands below for that one update; follow "Upgrading an existing deployment to the phase 2 release" in [deployment.md](deployment.md) instead. That procedure requires the phase 1 upgrade to be finished first.
 
 ```sh
 cd ~/dinebridge
 git pull --ff-only origin main
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build api web
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm api python db/migrate.py
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d api web
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops python db/migrate.py
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml ps
 ```
 
-The `media_data` volume holds uploaded menu photos and survives container recreation. Include it alongside PostgreSQL in your backups; `docker compose down --volumes` deletes both volumes.
+A password reset link for a locked-out owner, like every other `manage.py` command, also goes through `ops`: `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops python manage.py staff_reset_link --email you@example.com`.
 
-Before stopping or terminating the instance, export the database to a separate safe location. EC2 termination removes the instance; an EBS root volume can also be deleted according to its delete-on-termination setting. Stop/termination and the associated disk, public IP, and Elastic IP have different billing behavior. Review the EC2 and Billing consoles when you finish the trial. This single-node setup does not include automated backup, monitoring, or high availability.
+The `backup` service dumps the database when it starts and then once a day into the `backup_data` volume and restore-checks every dump; set `BACKUP_S3_URI` in `deploy/aws.env` so a copy also leaves the instance (see "Backups and restore" in [deployment.md](deployment.md)). The `media_data` volume holds uploaded menu photos only while `MEDIA_STORAGE=local`, and nothing backs it up: switch to `MEDIA_STORAGE=s3` (see [deployment.md](deployment.md)) before real service. `docker compose down --volumes` deletes the database, the photos and the local dumps.
+
+Before stopping or terminating the instance, export the database to a separate safe location. EC2 termination removes the instance; an EBS root volume can also be deleted according to its delete-on-termination setting. Stop/termination and the associated disk, public IP, and Elastic IP have different billing behavior. Review the EC2 and Billing consoles when you finish the trial. This single-node setup has daily restore-checked backups and a readiness URL, but no high availability: if the instance stops, service stops until it is started again. Real-time updates through Caddy have so far been checked only with `curl` on a local stack, not in a browser on EC2.
