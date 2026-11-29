@@ -1,0 +1,62 @@
+"""Every staff route, called by tenant A's owner with tenant B's IDs, must refuse and change nothing."""
+import re
+import uuid
+
+from django.test import Client
+from django.urls import get_resolver
+
+from api.db import one
+from tests.factory import login, post, scan_and_order, set_ctx
+
+
+def _beta_ids(beta):
+    guest = Client()
+    order = scan_and_order(guest, beta)
+    request_id = post(guest, "/api/v1/service-requests", {"kind": "WAITER"}).json()["id"]
+    set_ctx(beta.tenant_id)
+    group = one("""INSERT INTO modifier_group(tenant_id, brand_id, variant_id, name)
+                   VALUES (%s, %s, %s, 'Extras') RETURNING id""",
+                [beta.tenant_id, beta.brand_id, beta.variant_id])
+    membership = one("SELECT id FROM staff_membership WHERE user_id = %s", [beta.owner_id])
+    return {
+        "outlet_id": beta.outlet_id, "brand_id": beta.brand_id, "category_id": beta.category_id,
+        "item_id": beta.item_id, "variant_id": beta.variant_id, "group_id": group["id"],
+        "table_id": beta.table_id, "visit_id": order["visit_id"], "order_id": order["id"],
+        "line_id": order["lines"][0]["id"], "request_id": request_id,
+        "membership_id": membership["id"], "offering_id": beta.offering_id, "image_id": uuid.uuid4(),
+    }
+
+
+def _fingerprint(beta):
+    set_ctx(beta.tenant_id)
+    return one("""SELECT (SELECT count(*) FROM audit_event) AS audits,
+                         (SELECT count(*) FROM domain_event) AS events,
+                         (SELECT count(*) FROM staff_membership) AS members,
+                         (SELECT max(updated_at) FROM menu_item) AS item_changed""")
+
+
+def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
+    ids = _beta_ids(beta)
+    before = _fingerprint(beta)
+    attacker = Client()
+    login(attacker, alpha.owner_email)
+    checked = 0
+    for pattern in get_resolver().url_patterns:
+        if getattr(pattern.callback, "route_kind", None) != "staff":
+            continue
+        route = str(pattern.pattern)
+        if "<" not in route:
+            continue  # no entity in the URL: the route acts only on the caller's own account
+        # A KeyError here means a new URL parameter: add tenant B's ID for it to _beta_ids.
+        path = "/" + re.sub(r"<\w+:(\w+)>", lambda match: str(ids[match.group(1)]), route)
+        for method in ("get", "post", "patch", "delete"):
+            if not hasattr(pattern.callback.cls, method):
+                continue
+            if method == "get":
+                response = attacker.get(path)
+            else:
+                response = getattr(attacker, method)(path, data="{}", content_type="application/json")
+            assert response.status_code in (403, 404), f"{method.upper()} {path} -> {response.status_code}"
+            checked += 1
+    assert checked >= 30
+    assert _fingerprint(beta) == before
