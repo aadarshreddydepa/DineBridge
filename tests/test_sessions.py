@@ -1,6 +1,7 @@
 from api.security.context import TenantContext
 from api.security.sessions import SessionStore
-from tests.factory import PASSWORD, login, post, scan_and_order
+from api.db import execute, one
+from tests.factory import PASSWORD, login, post, scan_and_order, set_ctx
 
 
 def test_order_submissions_are_limited_per_table_browser(client, alpha):
@@ -46,3 +47,25 @@ def test_login_lockout_is_per_address_so_an_attacker_cannot_lock_the_owner_out(c
     signed_in = post(client, "/api/v1/staff/login", {"email": alpha.owner_email, "password": PASSWORD}, csrf,
                      REMOTE_ADDR=owner)
     assert signed_in.status_code == 200
+
+
+def test_expired_session_does_not_resolve(client, alpha):
+    login(client, alpha.owner_email)
+    raw = client.cookies["db_staff"].value
+    assert SessionStore.resolve(raw).id == alpha.owner_id
+    set_ctx(staff_id=alpha.owner_id)
+    changed = one("""UPDATE staff_session SET created_at = now() - interval '2 days',
+                                             expires_at = now() - interval '1 day'
+                     WHERE user_id = %s RETURNING id""", [alpha.owner_id])
+    assert changed is not None
+    assert SessionStore.resolve(raw) is None
+
+
+def test_session_of_a_deactivated_user_does_not_resolve(client, alpha):
+    login(client, alpha.owner_email)
+    raw = client.cookies["db_staff"].value
+    assert SessionStore.resolve(raw).id == alpha.owner_id
+    set_ctx(staff_id=alpha.owner_id)
+    changed = one("UPDATE staff_user SET is_active = false WHERE id = %s RETURNING id", [alpha.owner_id])
+    assert changed is not None
+    assert SessionStore.resolve(raw) is None

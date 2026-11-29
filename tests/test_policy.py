@@ -6,7 +6,8 @@ from api.security.context import TenantContext
 from api.security.policy import ALL_STAFF, MANAGERS, AccessPolicy
 from api.security.principals import StaffPrincipal
 from api.security.sessions import SessionStore
-from tests.factory import make_staff
+from api.db import execute
+from tests.factory import make_outlet_row, make_staff, set_ctx
 
 
 def _principal(user_id):
@@ -48,6 +49,27 @@ def test_outlet_role_does_not_satisfy_tenant_scope(alpha):
     assert AccessPolicy.authorize(principal, "outlet", alpha.outlet_id, MANAGERS).roles == {"MANAGER"}
     with pytest.raises(DomainError) as caught:
         AccessPolicy.authorize(principal, "brand", alpha.brand_id, MANAGERS, scope="tenant")
+    assert caught.value.status == 403
+
+
+def test_outlet_manager_is_forbidden_at_a_sibling_outlet(alpha):
+    manager_id, _ = make_staff(alpha, "MANAGER", "outlet-manager@alpha.invalid")
+    set_ctx(alpha.tenant_id)
+    sibling = make_outlet_row(alpha.tenant_id, alpha.brand_id, "two")
+    principal = _principal(manager_id)
+    assert AccessPolicy.authorize(principal, "outlet", alpha.outlet_id, MANAGERS).roles == {"MANAGER"}
+    with pytest.raises(DomainError) as caught:
+        AccessPolicy.authorize(principal, "outlet", sibling, MANAGERS)
+    assert caught.value.status == 403
+
+
+def test_deactivated_membership_is_forbidden(alpha):
+    manager_id, membership_id = make_staff(alpha, "MANAGER", "outlet-manager@alpha.invalid")
+    assert AccessPolicy.authorize(_principal(manager_id), "outlet", alpha.outlet_id, MANAGERS).roles == {"MANAGER"}
+    set_ctx(alpha.tenant_id)
+    execute("UPDATE staff_membership SET active = false WHERE id = %s", [membership_id])
+    with pytest.raises(DomainError) as caught:
+        AccessPolicy.authorize(_principal(manager_id), "outlet", alpha.outlet_id, MANAGERS)
     assert caught.value.status == 403
 
 

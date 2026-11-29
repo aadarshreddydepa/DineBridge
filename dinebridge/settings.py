@@ -78,6 +78,10 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 # How many reverse proxies we run in front of the API (Caddy = 1). 0 trusts only the socket address.
+# Behind a proxy, 0 would put every client into one rate-limit bucket, so production must say.
+if not DEBUG and "TRUSTED_PROXY_COUNT" not in os.environ:
+    raise ImproperlyConfigured(
+        "TRUSTED_PROXY_COUNT must be set explicitly when DJANGO_DEBUG=0 (0 only if the API is reached directly)")
 TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
 
 REDIS_URL = os.environ.get("REDIS_URL", "")
