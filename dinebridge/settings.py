@@ -34,6 +34,9 @@ APPEND_SLASH = False
 # The web process connects as the restricted role. manage.py sets DINEBRIDGE_DB_OWNER=1 so
 # management commands (bootstrap_tenant, seed_local_demo, staff_reset_link) connect as the owner.
 OWNER_MODE = os.environ.get("DINEBRIDGE_DB_OWNER") == "1"
+# /healthz answers 503 when the web process can bypass row-level security (APP_DB_USER left
+# empty). Set to 1 only for the first deploy step, where this code runs before migration 009.
+ALLOW_OWNER_DB_ROLE = os.environ.get("ALLOW_OWNER_DB_ROLE") == "1"
 
 
 def _database():

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from urllib.parse import urlencode
 
 from asgiref.sync import sync_to_async
@@ -26,11 +27,20 @@ from api.serializers import (BillingInput, OrderInput, ProgressInput,
 
 # Compared against when the email is unknown, so both outcomes cost one hash check.
 _DUMMY_HASH = make_password("dinebridge-dummy-password")
+logger = logging.getLogger(__name__)
 
 
 @public_route(["GET"], limit=None)
 def health(request):
-    one("SELECT 1 AS ok")
+    # A superuser, BYPASSRLS role or table owner is exempt from row-level security.
+    role = one("""SELECT rolsuper OR rolbypassrls OR EXISTS (
+                      SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user
+                  ) AS unrestricted
+                  FROM pg_roles WHERE rolname = current_user""")
+    if role["unrestricted"] and not settings.DEBUG and not settings.ALLOW_OWNER_DB_ROLE:
+        logger.critical("The API is connected as a database role that bypasses row-level security. "
+                        "Set APP_DB_USER and APP_DB_PASSWORD (or point DATABASE_URL at the restricted role).")
+        return Response({"status": "unsafe_database_role"}, status=503)
     return Response({"status": "ok"})
 
 

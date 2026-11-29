@@ -57,6 +57,7 @@ services:
       PORT: "8000"
       APP_DB_USER: ${APP_DB_USER:-}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      ALLOW_OWNER_DB_ROLE: ${ALLOW_OWNER_DB_ROLE:-}
       REDIS_URL: redis://redis:6379/0
       TRUSTED_PROXY_COUNT: "1"
       QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}

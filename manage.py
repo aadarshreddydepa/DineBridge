@@ -4,7 +4,9 @@ import sys
 
 
 if __name__ == "__main__":
-    os.environ.setdefault("DINEBRIDGE_DB_OWNER", "1")
+    # Management commands run as the owner; a dev server should exercise RLS like the real API.
+    if sys.argv[1:2] != ["runserver"]:
+        os.environ.setdefault("DINEBRIDGE_DB_OWNER", "1")
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "dinebridge.settings")
     from django.core.management import execute_from_command_line
 

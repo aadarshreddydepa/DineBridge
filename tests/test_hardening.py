@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import patch
 
 from django.test import override_settings
 
@@ -17,3 +18,23 @@ def test_qr_tokens_use_the_dedicated_key():
 
 def test_responses_forbid_framing(client):
     assert client.get("/healthz")["X-Frame-Options"] == "DENY"
+
+
+def test_health_is_ok_as_the_restricted_role(client):
+    with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=False):
+        response = client.get("/healthz")
+    assert response.status_code == 200 and response.json() == {"status": "ok"}
+
+
+def test_health_refuses_a_role_that_bypasses_row_level_security(client):
+    """APP_DB_USER left empty: the API would run as the table owner with RLS bypassed."""
+    with patch("api.views.one", return_value={"unrestricted": True}):
+        with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=False):
+            refused = client.get("/healthz")
+        with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=True):
+            allowed = client.get("/healthz")
+        with override_settings(DEBUG=True, ALLOW_OWNER_DB_ROLE=False):
+            debug = client.get("/healthz")
+    assert refused.status_code == 503 and refused.json() == {"status": "unsafe_database_role"}
+    assert allowed.status_code == 200 and allowed.json() == {"status": "ok"}
+    assert debug.status_code == 200
