@@ -128,7 +128,10 @@ def staff_login(request):
     serializer = StaffLoginInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     email = serializer.validated_data["email"].strip().lower()
-    limits.LOGIN_EMAIL.hit(email)
+    # Per-address first: once an address is blocked it stops counting towards the account-wide
+    # ceiling, so a single attacker cannot lock the account out for everyone else.
+    limits.LOGIN_EMAIL.hit(f"{email}|{limits.client_ip(request)}")
+    limits.LOGIN_EMAIL_GLOBAL.hit(email)
     user = one("SELECT id, email, full_name, password FROM resolve_staff_login(%s)", [email])
     matches = check_password(serializer.validated_data["password"], user["password"] if user else _DUMMY_HASH)
     if not user or not matches:

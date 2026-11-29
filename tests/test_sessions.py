@@ -34,3 +34,15 @@ def test_wrong_password_is_rejected_and_rate_limited(client, alpha):
         assert post(client, "/api/v1/staff/login", body, csrf).status_code == 401
     blocked = post(client, "/api/v1/staff/login", {"email": alpha.owner_email, "password": PASSWORD}, csrf)
     assert blocked.status_code == 429 and blocked["Retry-After"]
+
+
+def test_login_lockout_is_per_address_so_an_attacker_cannot_lock_the_owner_out(client, alpha):
+    csrf = client.get("/api/v1/csrf").json()["csrf_token"]
+    attacker, owner = "198.51.100.7", "203.0.113.9"
+    wrong = {"email": alpha.owner_email, "password": "wrong-password"}
+    for _ in range(10):
+        assert post(client, "/api/v1/staff/login", wrong, csrf, REMOTE_ADDR=attacker).status_code == 401
+    assert post(client, "/api/v1/staff/login", wrong, csrf, REMOTE_ADDR=attacker).status_code == 429
+    signed_in = post(client, "/api/v1/staff/login", {"email": alpha.owner_email, "password": PASSWORD}, csrf,
+                     REMOTE_ADDR=owner)
+    assert signed_in.status_code == 200

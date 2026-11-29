@@ -168,7 +168,8 @@ Redis is added to both Compose files as the Django cache; phase 2 reuses it for 
 | Scope | Key | Limit |
 |---|---|---|
 | Staff login | IP | 20 / minute |
-| Staff login | email | 10 / 15 minutes |
+| Staff login | email + IP | 10 / 15 minutes |
+| Staff login | email | 100 / 15 minutes |
 | Password setup | IP | 10 / minute |
 | QR scan | IP | 120 / minute |
 | Place order | guest access token | 10 / minute |
