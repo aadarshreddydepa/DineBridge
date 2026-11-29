@@ -65,3 +65,6 @@ ASSET_BASE_URL = os.environ.get("ASSET_BASE_URL", "")
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "uploads"))
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
+
+# How many reverse proxies we run in front of the API (Caddy = 1). 0 trusts only the socket address.
+TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
