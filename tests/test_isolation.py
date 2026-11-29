@@ -5,11 +5,20 @@ from django.test import Client
 from api import services, staff
 from api.db import all_rows, execute, one
 from api.errors import DomainError
-from tests.factory import make_staff, scan_and_order, set_ctx
+from tests.factory import make_staff, post, scan_and_order, set_ctx
 
 # Tables protected by RLS that have no tenant_id column of their own.
 NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry"}
 LEDGERS = ("audit_event", "domain_event", "line_progress_event")
+# Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
+# a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
+TENANT_TABLES = (
+    "audit_event", "brand", "browser_access", "closure_record", "dining_table", "dining_visit",
+    "domain_event", "domain_mapping", "item_variant", "line_modifier", "line_progress_event",
+    "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group", "modifier_option",
+    "order_line", "orders", "outlet", "outlet_brand_override", "outlet_event_mutex", "outlet_modifier",
+    "outlet_offering", "service_request", "staff_membership",
+)
 
 
 def _tenant_tables():
@@ -58,11 +67,55 @@ def test_every_table_is_protected():
     assert [name for name in sorted(expected - {"staff_credential_token"}) if tables[name]["policies"] == 0] == []
 
 
+def _seed_every_tenant_table(r):
+    """One row or more in every table of TENANT_TABLES, through the API and services where they own the write."""
+    set_ctx(r.tenant_id, r.owner_id)
+    scope = [r.tenant_id, r.brand_id]
+    group = one("""INSERT INTO modifier_group(tenant_id, brand_id, variant_id, name)
+                   VALUES (%s, %s, %s, 'Extras') RETURNING id""", [*scope, r.variant_id])["id"]
+    option = one("""INSERT INTO modifier_option(tenant_id, brand_id, group_id, name)
+                    VALUES (%s, %s, %s, 'Raita') RETURNING id""", [*scope, group])["id"]
+    execute("INSERT INTO outlet_modifier(tenant_id, brand_id, outlet_id, option_id) VALUES (%s, %s, %s, %s)",
+            [*scope, r.outlet_id, option])
+    asset = one("""INSERT INTO media_asset(tenant_id, storage_key, mime_type, size_bytes)
+                   VALUES (%s, 'seed.png', 'image/png', 1) RETURNING id""", [r.tenant_id])["id"]
+    execute("INSERT INTO menu_item_image(tenant_id, brand_id, item_id, asset_id) VALUES (%s, %s, %s, %s)",
+            [*scope, r.item_id, asset])
+    execute("INSERT INTO outlet_brand_override(outlet_id, tenant_id, display_name) VALUES (%s, %s, 'Seeded')",
+            [r.outlet_id, r.tenant_id])
+    execute("INSERT INTO domain_mapping(tenant_id, hostname, brand_id) VALUES (%s, %s, %s)",
+            [r.tenant_id, r.owner_email.split("@")[1], r.brand_id])
+
+    guest = Client()
+    assert guest.get(f"/q/{r.qr_raw}").status_code == 302
+    line = {"offering_id": str(r.offering_id), "quantity": 2, "expected_version": 1,
+            "expected_price_paise": 29900, "option_ids": [str(option)], "notes": ""}
+    placed = post(guest, "/api/v1/orders", {"lines": [line]}, HTTP_IDEMPOTENCY_KEY="seed-order")
+    assert placed.status_code == 201, placed.content
+    order = placed.json()
+    request = post(guest, "/api/v1/service-requests", {"kind": "WAITER"})
+    assert request.status_code == 201, request.content
+
+    set_ctx(r.tenant_id, r.owner_id)
+    line_id = order["lines"][0]["id"]
+    for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
+        staff.progress_line(line_id, r.owner_id, state, 2, revision, None)
+    staff.resolve_request(request.json()["id"], r.owner_id)
+    staff.start_checkout(order["visit_id"], r.owner_id)
+    staff.complete_billing(order["visit_id"], r.owner_id, {
+        "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})
+
+
 def test_rows_of_another_tenant_are_invisible(alpha, beta):
-    scan_and_order(Client(), beta)
-    for table in _tenant_tables():
-        set_ctx(alpha.tenant_id)
-        assert one(f"SELECT count(*) AS n FROM {table} WHERE tenant_id = %s", [beta.tenant_id])["n"] == 0, table
+    _seed_every_tenant_table(beta)
+    assert set(_tenant_tables()) - set(TENANT_TABLES) == set(), "seed the new table in _seed_every_tenant_table"
+    set_ctx(beta.tenant_id, beta.owner_id)
+    for table in TENANT_TABLES:
+        assert one(f"SELECT count(*) AS n FROM {table}")["n"] > 0, f"{table}: nothing to hide"
+    for table in TENANT_TABLES:
+        for staff_id in (None, alpha.owner_id):  # a guest or public request, then a signed-in owner
+            set_ctx(alpha.tenant_id, staff_id)
+            assert one(f"SELECT count(*) AS n FROM {table} WHERE tenant_id = %s", [beta.tenant_id])["n"] == 0, table
         set_ctx()
         assert one(f"SELECT count(*) AS n FROM {table}")["n"] == 0, table
     set_ctx(beta.tenant_id)

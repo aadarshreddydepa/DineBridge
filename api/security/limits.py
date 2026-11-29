@@ -1,5 +1,6 @@
 """Fixed-window rate limits stored in the Django cache (Redis in production)."""
 import hashlib
+import ipaddress
 import logging
 import time
 from dataclasses import dataclass
@@ -18,8 +19,21 @@ def client_ip(request):
     forwarded = [part.strip() for part in meta.get("HTTP_X_FORWARDED_FOR", "").split(",") if part.strip()]
     trusted = settings.TRUSTED_PROXY_COUNT
     if trusted and len(forwarded) >= trusted:
-        return forwarded[-trusted]
-    return meta.get("REMOTE_ADDR", "")
+        return _bucket(forwarded[-trusted])
+    return _bucket(meta.get("REMOTE_ADDR", ""))
+
+
+def _bucket(address):
+    """IPv6 customers hold a whole /64, so they are counted per /64. Anything unparseable is kept as is."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if ip.version == 4:
+        return address
+    if ip.ipv4_mapped:  # ::ffff:a.b.c.d would otherwise put every IPv4 client into one /64
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address)
 
 
 @dataclass(frozen=True)

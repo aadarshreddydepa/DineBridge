@@ -39,3 +39,24 @@ def test_client_ip_uses_trusted_proxy_count():
         assert client_ip(request) == "10.0.0.1"
     with override_settings(TRUSTED_PROXY_COUNT=2):
         assert client_ip(request) == "203.0.113.9"
+
+
+def _ip(address):
+    with override_settings(TRUSTED_PROXY_COUNT=0):
+        return client_ip(RequestFactory().get("/", REMOTE_ADDR=address))
+
+
+def test_client_ip_groups_ipv6_addresses_by_their_64():
+    """One IPv6 customer controls a whole /64, so per-address buckets would be unlimited."""
+    assert _ip("2001:db8:1:2::1") == _ip("2001:db8:1:2:ffff:ffff:ffff:ffff") == "2001:db8:1:2::"
+    assert _ip("2001:db8:1:3::1") != _ip("2001:db8:1:2::1")
+    assert _ip("203.0.113.9") == "203.0.113.9"
+    assert _ip("::ffff:203.0.113.9") == "203.0.113.9"
+    assert _ip("not-an-address") == "not-an-address"
+    assert _ip("") == ""
+
+
+def test_client_ip_normalises_the_forwarded_address_too():
+    request = RequestFactory().get("/", HTTP_X_FORWARDED_FOR="2001:db8:aa:bb:1:2:3:4", REMOTE_ADDR="10.0.0.2")
+    with override_settings(TRUSTED_PROXY_COUNT=1):
+        assert client_ip(request) == "2001:db8:aa:bb::"

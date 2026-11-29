@@ -56,7 +56,10 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
                 response = attacker.get(path)
             else:
                 response = getattr(attacker, method)(path, data="{}", content_type="application/json")
-            assert response.status_code in (403, 404), f"{method.upper()} {path} -> {response.status_code}"
+            # Every ID exists, so a 404 could only come from a view that ran without authorization.
+            label = f"{method.upper()} {path} -> {response.status_code} {response.content[:200]!r}"
+            assert response.status_code == 403, label
+            assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked >= 30
+    assert checked == 40
     assert _fingerprint(beta) == before
