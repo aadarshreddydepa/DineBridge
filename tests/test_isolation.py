@@ -5,7 +5,7 @@ from django.test import Client
 from api import services, staff
 from api.db import all_rows, execute, one
 from api.errors import DomainError
-from tests.factory import scan_and_order, set_ctx
+from tests.factory import make_staff, scan_and_order, set_ctx
 
 # Tables protected by RLS that have no tenant_id column of their own.
 NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry"}
@@ -37,6 +37,11 @@ def test_ledgers_are_insert_only_and_credential_tokens_are_unreachable():
         assert _can(table, "UPDATE") is False, table
         assert _can(table, "DELETE") is False, table
     assert _can("staff_credential_token", "SELECT") is False
+    # Billing attestations: written once, read back, never rewritten.
+    assert _can("closure_record", "INSERT") is True
+    assert _can("closure_record", "SELECT") is True
+    assert _can("closure_record", "UPDATE") is False
+    assert _can("closure_record", "DELETE") is False
 
 
 def test_every_table_is_protected():
@@ -79,6 +84,36 @@ def test_staff_accounts_are_isolated(alpha, beta):
     assert one("SELECT id FROM staff_membership WHERE user_id = %s", [beta.owner_id]) is None
     assert execute("UPDATE staff_user SET password = 'x' WHERE id = %s", [beta.owner_id]) == 0
     assert one("SELECT id FROM staff_user WHERE id = %s", [alpha.owner_id]) is not None
+
+
+def test_staff_accounts_need_a_signed_in_staff_member(alpha):
+    """A guest's QR session or a public menu request sets only the tenant."""
+    waiter_id, _ = make_staff(alpha, "WAITER", "waiter@alpha.invalid")
+    set_ctx(alpha.tenant_id)
+    assert one("SELECT count(*) AS n FROM staff_user")["n"] == 0
+    assert one("SELECT count(*) AS n FROM staff_membership")["n"] == 0
+    with pytest.raises(DatabaseError), transaction.atomic():
+        execute("INSERT INTO staff_user(email, password) VALUES ('intruder@alpha.invalid', '!')")
+    with pytest.raises(DatabaseError), transaction.atomic():
+        execute("INSERT INTO staff_membership(user_id, tenant_id, role) VALUES (%s, %s, 'OWNER')",
+                [waiter_id, alpha.tenant_id])
+    assert execute("UPDATE staff_membership SET role = 'OWNER', outlet_id = NULL WHERE user_id = %s", [waiter_id]) == 0
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    members = {alpha.owner_id, waiter_id}
+    assert {row["id"] for row in all_rows("SELECT id FROM staff_user")} == members
+    assert {row["user_id"] for row in all_rows("SELECT user_id FROM staff_membership")} == members
+
+
+def test_a_member_of_two_tenants_sees_only_their_own_row_in_the_other(alpha, beta):
+    bridge_id, _ = make_staff(alpha, "WAITER", "bridge@alpha.invalid")
+    make_staff(beta, "WAITER", "waiter@beta.invalid")
+    set_ctx(beta.tenant_id, beta.owner_id)
+    execute("INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role) VALUES (%s, %s, %s, 'WAITER')",
+            [bridge_id, beta.tenant_id, beta.outlet_id])
+    set_ctx(alpha.tenant_id, bridge_id)
+    assert [row["user_id"] for row in all_rows("SELECT user_id FROM staff_membership WHERE tenant_id = %s",
+                                               [beta.tenant_id])] == [bridge_id]
+    assert {row["id"] for row in all_rows("SELECT id FROM staff_user")} == {alpha.owner_id, bridge_id}
 
 
 def test_service_functions_cannot_cross_tenants_even_without_a_role_check(alpha, beta):

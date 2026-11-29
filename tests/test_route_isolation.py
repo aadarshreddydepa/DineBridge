@@ -13,7 +13,7 @@ def _beta_ids(beta):
     guest = Client()
     order = scan_and_order(guest, beta)
     request_id = post(guest, "/api/v1/service-requests", {"kind": "WAITER"}).json()["id"]
-    set_ctx(beta.tenant_id)
+    set_ctx(beta.tenant_id, beta.owner_id)
     group = one("""INSERT INTO modifier_group(tenant_id, brand_id, variant_id, name)
                    VALUES (%s, %s, %s, 'Extras') RETURNING id""",
                 [beta.tenant_id, beta.brand_id, beta.variant_id])
@@ -28,7 +28,7 @@ def _beta_ids(beta):
 
 
 def _fingerprint(beta):
-    set_ctx(beta.tenant_id)
+    set_ctx(beta.tenant_id, beta.owner_id)
     return one("""SELECT (SELECT count(*) FROM audit_event) AS audits,
                          (SELECT count(*) FROM domain_event) AS events,
                          (SELECT count(*) FROM staff_membership) AS members,

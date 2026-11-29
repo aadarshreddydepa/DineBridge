@@ -54,7 +54,7 @@ def test_outlet_role_does_not_satisfy_tenant_scope(alpha):
 
 def test_outlet_manager_is_forbidden_at_a_sibling_outlet(alpha):
     manager_id, _ = make_staff(alpha, "MANAGER", "outlet-manager@alpha.invalid")
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     sibling = make_outlet_row(alpha.tenant_id, alpha.brand_id, "two")
     principal = _principal(manager_id)
     assert AccessPolicy.authorize(principal, "outlet", alpha.outlet_id, MANAGERS).roles == {"MANAGER"}
@@ -66,7 +66,7 @@ def test_outlet_manager_is_forbidden_at_a_sibling_outlet(alpha):
 def test_deactivated_membership_is_forbidden(alpha):
     manager_id, membership_id = make_staff(alpha, "MANAGER", "outlet-manager@alpha.invalid")
     assert AccessPolicy.authorize(_principal(manager_id), "outlet", alpha.outlet_id, MANAGERS).roles == {"MANAGER"}
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     execute("UPDATE staff_membership SET active = false WHERE id = %s", [membership_id])
     with pytest.raises(DomainError) as caught:
         AccessPolicy.authorize(_principal(manager_id), "outlet", alpha.outlet_id, MANAGERS)

@@ -23,7 +23,7 @@ def test_owner_adds_a_waiter_and_gets_a_setup_link(alpha):
     members = owner.get(_team_url(alpha)).json()["members"]
     waiter = next(member for member in members if member["email"] == "new@alpha.invalid")
     assert waiter["role"] == "WAITER" and waiter["pending_setup"] is True and waiter["active"] is True
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("SELECT count(*) AS n FROM audit_event WHERE action = 'team.member_added'")["n"] == 1
 
 
@@ -40,7 +40,7 @@ def test_manager_can_manage_floor_staff_but_not_managers(alpha):
 def test_nobody_edits_their_own_access(alpha):
     owner = Client()
     login(owner, alpha.owner_email)
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     own = one("SELECT id FROM staff_membership WHERE user_id = %s", [alpha.owner_id])["id"]
     response = patch(owner, f"/api/v1/staff/memberships/{own}", {"active": False})
     assert response.status_code == 409 and response.json()["code"] == "CANNOT_EDIT_SELF"
@@ -80,7 +80,7 @@ def test_existing_account_from_another_restaurant_gets_no_link(alpha, beta):
 def test_manager_cannot_reset_someone_who_is_a_manager_elsewhere(alpha):
     make_staff(alpha, "MANAGER", "manager@alpha.invalid")
     user_id, waiter_membership = make_staff(alpha, "WAITER", "both@alpha.invalid")
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     second_outlet = make_outlet_row(alpha.tenant_id, alpha.brand_id, "two")
     execute("INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role) VALUES (%s, %s, %s, 'MANAGER')",
             [user_id, alpha.tenant_id, second_outlet])
@@ -101,7 +101,7 @@ def test_manager_resets_a_waiter(alpha):
 def test_a_tenant_always_keeps_one_owner(alpha):
     """Two owners removing each other at the same moment: the second must be refused."""
     second_owner, _ = make_staff(alpha, "OWNER", "owner2@alpha.invalid")
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     execute("UPDATE staff_membership SET active = false WHERE user_id = %s", [second_owner])
     first = one("SELECT id FROM staff_membership WHERE user_id = %s", [alpha.owner_id])["id"]
     TenantContext.set(tenant_id=alpha.tenant_id, staff_id=second_owner)
@@ -118,7 +118,7 @@ def test_inactive_membership_elsewhere_still_blocks_a_reset_link(alpha, beta):
     login(owner, alpha.owner_email)
     added = post(owner, _team_url(alpha), {"email": beta.owner_email, "full_name": "Ignored", "role": "WAITER"})
     assert added.status_code == 201, added.content
-    set_ctx(beta.tenant_id)
+    set_ctx(beta.tenant_id, beta.owner_id)
     execute("UPDATE staff_membership SET active = false WHERE user_id = %s AND tenant_id = %s",
             [beta.owner_id, beta.tenant_id])
     refused = post(owner, f"/api/v1/staff/memberships/{added.json()['membership_id']}/reset-link", {})
@@ -128,7 +128,7 @@ def test_inactive_membership_elsewhere_still_blocks_a_reset_link(alpha, beta):
 def test_manager_cannot_reset_someone_with_an_inactive_manager_membership(alpha):
     make_staff(alpha, "MANAGER", "manager@alpha.invalid")
     user_id, waiter_membership = make_staff(alpha, "WAITER", "both@alpha.invalid")
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     second_outlet = make_outlet_row(alpha.tenant_id, alpha.brand_id, "two")
     execute("""INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role, active)
                VALUES (%s, %s, %s, 'MANAGER', false)""", [user_id, alpha.tenant_id, second_outlet])
@@ -149,14 +149,14 @@ def test_staff_scope_function_stays_restricted_to_the_app_role():
 def test_manager_cannot_touch_a_sibling_outlets_member(alpha):
     make_staff(alpha, "MANAGER", "manager@alpha.invalid")
     user_id, _ = make_staff(alpha, "WAITER", "waiter@alpha.invalid")
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     second_outlet = make_outlet_row(alpha.tenant_id, alpha.brand_id, "two")
     sibling = one("""INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role)
                      VALUES (%s, %s, %s, 'WAITER') RETURNING id""", [user_id, alpha.tenant_id, second_outlet])["id"]
     manager = Client()
     login(manager, "manager@alpha.invalid")
     assert patch(manager, f"/api/v1/staff/memberships/{sibling}", {"active": False}).status_code == 403
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("SELECT active FROM staff_membership WHERE id = %s", [sibling])["active"] is True
 
 
@@ -166,12 +166,12 @@ def test_manager_cannot_promote_a_waiter_to_manager(alpha):
     manager = Client()
     login(manager, "manager@alpha.invalid")
     assert patch(manager, f"/api/v1/staff/memberships/{membership_id}", {"role": "MANAGER"}).status_code == 403
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("SELECT role FROM staff_membership WHERE id = %s", [membership_id])["role"] == "WAITER"
 
 
 def test_owner_cannot_change_their_own_role(alpha):
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     own = one("""INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role)
                  VALUES (%s, %s, %s, 'WAITER') RETURNING id""",
               [alpha.owner_id, alpha.tenant_id, alpha.outlet_id])["id"]
@@ -179,7 +179,7 @@ def test_owner_cannot_change_their_own_role(alpha):
     login(owner, alpha.owner_email)
     response = patch(owner, f"/api/v1/staff/memberships/{own}", {"role": "CASHIER"})
     assert response.status_code == 409 and response.json()["code"] == "CANNOT_EDIT_SELF", response.content
-    set_ctx(alpha.tenant_id)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("SELECT role FROM staff_membership WHERE id = %s", [own])["role"] == "WAITER"
 
 

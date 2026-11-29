@@ -68,7 +68,7 @@ def make_outlet_row(tenant_id, brand_id, slug):
 def make_staff(restaurant, role, email, password=PASSWORD):
     """Outlet-scoped member, except OWNER which is tenant-wide. Returns (user_id, membership_id)."""
     user_id = uuid.uuid4()
-    set_ctx(restaurant.tenant_id)
+    set_ctx(restaurant.tenant_id, restaurant.owner_id)
     execute("INSERT INTO staff_user(id, email, password, full_name) VALUES (%s, %s, %s, %s)",
             [user_id, email, make_password(password), email.split("@")[0]])
     membership = one("""INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role)
