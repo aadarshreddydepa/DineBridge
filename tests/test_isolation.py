@@ -7,6 +7,7 @@ from django.test import Client
 from api import services, staff
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from tests import billing
 from tests.factory import make_staff, post, scan_and_order, set_ctx
 
 # Tables protected by RLS that have no tenant_id column of their own.
@@ -18,8 +19,9 @@ TENANT_TABLES = (
     "audit_event", "brand", "browser_access", "closure_record", "delivery_task", "dining_table", "dining_visit",
     "domain_event", "domain_mapping", "floor_duty", "item_variant", "line_modifier", "line_progress_event",
     "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group", "modifier_option",
-    "order_line", "orders", "outlet", "outlet_brand_override", "outlet_event_mutex", "outlet_modifier",
-    "outlet_offering", "service_request", "staff_membership",
+    "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override", "outlet_event_mutex",
+    "outlet_legal_profile", "outlet_modifier", "outlet_offering", "service_request", "staff_membership",
+    "tax_category",
 )
 
 
@@ -106,6 +108,8 @@ def _seed_every_tenant_table(r):
             [r.tenant_id, r.owner_email.split("@")[1], r.brand_id])
     execute("""INSERT INTO floor_duty(tenant_id, outlet_id, user_id, on_duty_until)
                VALUES (%s, %s, %s, now() + interval '1 hour')""", [r.tenant_id, r.outlet_id, r.owner_id])
+    # tax_category and outlet_billing_settings get their rows from triggers; the profile is written here.
+    billing.profile_row(r)
 
     guest = Client()
     assert guest.get(f"/q/{r.qr_raw}").status_code == 302
