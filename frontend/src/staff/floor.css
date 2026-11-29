@@ -43,3 +43,78 @@
 .kds-stepper{display:flex;align-items:center;justify-content:center;gap:24px;margin:8px 0 18px}
 .kds-stepper strong{font-size:40px;min-width:64px;text-align:center}
 @media(max-width:600px){.kds-grid{grid-template-columns:1fr}.kds-table{font-size:36px}}
+
+/* Waiter view, task cards and the table sheet */
+.staff-setting-toggle.big{width:64px;height:48px;border-radius:48px;padding:5px}
+.staff-setting-toggle.big span{display:block;width:38px;height:38px;border-radius:50%;background:#fff;transition:transform .15s}
+.staff-setting-toggle.big.on{background:#2d553a}
+.staff-setting-toggle.big.on span{transform:translateX(16px)}
+.sf-hint{font-size:16px;color:#5d6f61;margin:0 0 12px}
+.sf-field{display:grid;gap:6px;font-size:16px;font-weight:600;margin:12px 0}
+.sf-field input,.sf-field select,.sheet-move select{min-height:48px;border:1px solid #d5dfd4;border-radius:10px;padding:0 12px;font-size:16px;background:#fff;width:100%}
+
+.waiter{max-width:640px;margin:0 auto;font-size:16px}
+.waiter-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.waiter-head h2{font-family:'Fraunces',serif;font-size:24px;margin:2px 0 0}
+.duty-switch{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700}
+.waiter-off{font-size:18px;padding:60px 16px}
+.waiter-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.waiter-tabs button{min-height:48px;border:1px solid #d5dfd4;border-radius:12px;background:#fff;font-size:16px;font-weight:700;color:#344b39}
+.waiter-tabs button.active{background:#263b32;color:#fff;border-color:#263b32}
+.waiter-tabs b{margin-left:8px;background:#d97a55;color:#fff;border-radius:99px;padding:1px 9px;font-size:16px}
+.waiter-section-head{display:flex;align-items:center;justify-content:space-between}
+.waiter-section-head h3,.waiter-title{font-size:18px;margin:18px 0 8px}
+.waiter-chips{display:flex;flex-wrap:wrap;gap:8px}
+.waiter-chips button{min-height:48px;min-width:64px;border:0;border-radius:12px;background:#e8f0e7;color:#2d553a;font-size:16px;font-weight:800;padding:0 16px}
+.waiter-table{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;padding:0 16px;border:1px solid #e1e8df;border-radius:14px;background:#fffefa;font-size:16px;text-align:left;color:inherit}
+.waiter-table strong{font-size:24px}
+.task-list{display:grid;gap:12px}
+.task-list .staff-empty.compact{padding:22px 12px;font-size:16px}
+
+.task-card{background:#fffefa;border:2px solid #e1e8df;border-radius:16px;padding:14px;display:grid;gap:10px}
+.task-card.warn{border-color:#e0a23a;background:#fffaf0}
+.task-card.late{border-color:#c8442f;background:#fff4f1}
+.task-card-top{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:start}
+.task-table{font-size:32px;line-height:1.1;font-weight:800;min-width:56px}
+.task-what{font-size:18px;font-weight:700;min-width:0}
+.task-what>span{display:flex;align-items:center;gap:6px}
+.task-what q,.sheet-order q{display:block;font-weight:600;font-size:16px;background:#fff1b8;color:#4c3b00;border-radius:8px;padding:4px 8px;margin-top:4px;quotes:none;overflow-wrap:anywhere}
+.task-what ul{list-style:none;margin:4px 0 0;padding:0;font-size:16px;font-weight:600}
+.task-what small{display:block;font-size:16px;font-weight:500;color:#5d6f61;margin-top:2px}
+.task-age{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.task-card.warn .task-age{color:#9a6a12}
+.task-card.late .task-age{color:#c8442f}
+.task-main{min-height:56px;width:100%;border:0;border-radius:12px;background:#263b32;color:#fff;font-size:18px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.task-main.take{background:#d97a55}
+.task-main:disabled{opacity:.45}
+.task-minor{min-height:48px;padding:0 16px;border:1px solid #d5dfd4;border-radius:12px;background:#fff;color:#344b39;font-size:16px;font-weight:700}
+.task-minor:disabled{opacity:.45}
+.task-lines summary{min-height:48px;display:flex;align-items:center;font-size:16px;font-weight:700;cursor:pointer}
+.task-lines>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;font-size:16px}
+
+.sheet-body-staff{font-size:16px;display:grid;gap:10px}
+.sheet-state{margin:0;font-weight:700;color:#5d6f61}
+.sheet-order{border:1px solid #e6ebe2;border-radius:12px;padding:10px 12px}
+.sheet-order strong{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sheet-order em{font-style:normal;font-size:16px;background:#e8f0e7;color:#2d553a;border-radius:99px;padding:2px 8px}
+.sheet-order p{margin:6px 0 0}
+.sheet-actions{display:grid;gap:10px}
+.sheet-actions.quiet{grid-template-columns:1fr 1fr}
+.sheet-actions.quiet .staff-secondary{min-height:48px;font-size:16px}
+.sheet-heading{font-size:18px;margin:12px 0 0}
+.sheet-move{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.sheet-move .staff-primary{min-height:48px;margin:0;font-size:16px;width:auto}
+.table-checklist{display:grid;gap:4px;margin-bottom:16px}
+.table-checklist label{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;min-height:52px;padding:0 8px;border-radius:10px;font-size:18px;font-weight:700}
+.table-checklist label.held{opacity:.5}
+.table-checklist input{width:26px;height:26px}
+.table-checklist small{font-size:16px;font-weight:500;color:#5d6f61}
+
+/* The bottom bar holds however many views the person has, never a fixed six. */
+@media(max-width:600px){
+  .staff-mobile-nav{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
+  .staff-mobile-nav button{font-size:11px;min-width:0}
+}
+
+/* The close button of every staff dialog is a thumb-sized target: the sheets above are closed with it on a phone. */
+.staff-modal-head>button{width:44px;height:44px;flex:none}
