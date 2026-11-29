@@ -50,6 +50,7 @@ export default function App() {
   const [calling, setCalling] = useState(false)
   const [accessEnded, setAccessEnded] = useState('')
   const lastVisitStatus = useRef('')
+  const lastVisitLive = useRef(false)  // whether the last snapshot had anything not cancelled
   // The table label the guest was last shown; a ref, because polls run from older renders.
   const knownLabel = useRef('')
   // Counts the snapshot requests: an answer that a later request has overtaken is not shown.
@@ -131,13 +132,19 @@ export default function App() {
       knownLabel.current = view.table_label
       setTableLabel(view.table_label); setTableView(view); setOrderError('')
       lastVisitStatus.current = view.visit?.status || ''
+      lastVisitLive.current = view.orders.some(order => order.lines.some(line => line.cancelled_qty < line.quantity))
     } catch (error) {
       if (request !== tableRequest.current) return
       if ((error as ApiError).status === 401) {
-        // The access ended: the bill was settled, or the team could not confirm the table.
+        // The access ended. The API says no more than 401, so the wording follows what this phone
+        // last saw: a table still waiting to be confirmed was rejected; a confirmed one with
+        // nothing live on it was released by the team (a bill needs something to bill); anything
+        // else was settled.
         setAccessEnded(lastVisitStatus.current === 'PENDING'
           ? 'The team could not confirm this table. Please ask a team member, then scan the code again.'
-          : 'This visit has ended. Scan the table code again to order.')
+          : lastVisitStatus.current === 'OPEN' && !lastVisitLive.current
+            ? 'This table was cleared. Scan the table code again to start a new order.'
+            : 'This visit has ended. Scan the table code again to order.')
         setHasAccess(false); setTableView(null)
       } else setOrderError((error as Error).message)
     } finally { if (request === tableRequest.current) setOrderLoading(false) }
@@ -149,7 +156,9 @@ export default function App() {
     // stream is closed while the tab is hidden.
     const reconnected = event.type === 'stream.open' || event.type === 'stream.resync'
     if (event.type === 'menu.changed' || reconnected) work.menu = true
-    if (event.type === 'visit.voided') lastVisitStatus.current = 'PENDING'
+    // A visit this phone never saw (the snapshot had not arrived yet) can only have been a
+    // pending one: what it knows about a confirmed table must not be overwritten.
+    if (event.type === 'visit.voided' && !lastVisitStatus.current) lastVisitStatus.current = 'PENDING'
     if (event.type !== 'menu.changed') work.orders = true
     window.clearTimeout(work.timer)
     work.timer = window.setTimeout(() => {

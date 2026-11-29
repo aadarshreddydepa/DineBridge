@@ -30,4 +30,19 @@
   .app .header-actions{min-width:0}
   .app .header-cart,.app .brand-symbol{flex:none}
   .app .brand-lockup{flex-shrink:20}
+  /* The basket keeps its 30 px of ink; the tap target around it is 44 by 44. The negative margin
+     gives back the width the padding adds, so the header's spacing does not change. */
+  .app .header-cart{width:44px;height:44px;margin:0 -7px 0 -6px}
+  .app .header-cart .cart-badge{right:5px;top:1px}
+}
+/* On the narrowest phones the status pill has no room for both the bell and its words. */
+@media(max-width:400px){
+  .call-waiter.pill svg{display:none}
+  .call-waiter.pill{padding:0 9px}
+  /* A two-word restaurant name, the table, the pill and the basket in 390 px: the header gives up
+     some of its side padding, the name keeps a gap to the table instead of touching it, and the
+     name takes only the room the rest leaves (it wraps) so the pill keeps every letter. With a
+     share of the shrinking, however small, the pill lost a fraction of a pixel and its last word. */
+  .app .header-inner{padding:0 12px;gap:8px}
+  .app .brand-lockup{gap:9px;flex:1 1 0}
 }
