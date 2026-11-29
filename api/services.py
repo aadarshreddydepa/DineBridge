@@ -2,14 +2,20 @@ import hashlib
 import json
 import secrets
 from collections import Counter
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 from psycopg.types.json import Jsonb
 
-from api.auth import access_expiry
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from api.security.context import TenantContext
+from api.security.policy import ACCESS_MAX_AGE
+
+
+def access_expiry():
+    return timezone.now() + timedelta(seconds=ACCESS_MAX_AGE)
 
 
 def append_event(tenant_id, outlet_id, event_type, payload, visit_id=None):
@@ -40,6 +46,10 @@ def bootstrap_access(qr_token):
         token_hash = hashlib.sha256(qr_token.encode("ascii")).digest()
     except UnicodeEncodeError as exc:
         raise DomainError("QR_INVALID", "Invalid table QR code.", 404) from exc
+    found = one("SELECT tenant_id FROM resolve_table_qr(%s)", [token_hash])
+    if not found:
+        raise DomainError("QR_INVALID", "Invalid table QR code.", 404)
+    TenantContext.set(tenant_id=found["tenant_id"])
     with transaction.atomic():
         table = one(
             """SELECT dt.id, dt.tenant_id, dt.outlet_id, dt.label, dt.next_visit_number,

@@ -1,0 +1,36 @@
+from api.security.context import TenantContext
+from api.security.sessions import SessionStore
+from tests.factory import PASSWORD, login, post, scan_and_order
+
+
+def test_order_submissions_are_limited_per_table_browser(client, alpha):
+    scan_and_order(client, alpha)  # the first of ten allowed submissions this minute
+    csrf = client.get("/api/v1/csrf").json()["csrf_token"]
+    statuses = [post(client, "/api/v1/orders", {"lines": []}, csrf, HTTP_IDEMPOTENCY_KEY=f"key-number-{n}").status_code
+                for n in range(10)]
+    assert statuses == [400] * 9 + [429]
+
+
+def test_login_sets_opaque_session_cookie(client, alpha):
+    login(client, alpha.owner_email)
+    raw = client.cookies["db_staff"].value
+    TenantContext.set(staff_id=alpha.owner_id)
+    assert SessionStore.resolve(raw).id == alpha.owner_id
+    assert client.get("/api/v1/staff/me").json()["email"] == alpha.owner_email
+
+
+def test_logout_revokes_the_session_server_side(client, alpha):
+    csrf = login(client, alpha.owner_email)
+    raw = client.cookies["db_staff"].value
+    assert post(client, "/api/v1/staff/logout", {}, csrf).status_code == 200
+    client.cookies["db_staff"] = raw  # replay the stolen cookie
+    assert client.get("/api/v1/staff/me").status_code == 401
+
+
+def test_wrong_password_is_rejected_and_rate_limited(client, alpha):
+    csrf = client.get("/api/v1/csrf").json()["csrf_token"]
+    body = {"email": alpha.owner_email, "password": "wrong-password"}
+    for _ in range(10):
+        assert post(client, "/api/v1/staff/login", body, csrf).status_code == 401
+    blocked = post(client, "/api/v1/staff/login", {"email": alpha.owner_email, "password": PASSWORD}, csrf)
+    assert blocked.status_code == 429 and blocked["Retry-After"]
