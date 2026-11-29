@@ -166,3 +166,15 @@
 .staff-order .sheet-close,.staff-order .quantity button,.staff-order .icon-button{min-width:44px;min-height:44px}
 /* The basket's stepper row is 31px high in the guest app: make room for the 44px buttons. */
 .staff-order .quantity.small{height:44px}
+
+/* Role switcher on phones, and the screen for an account with no restaurant */
+.staff-more{position:fixed;left:8px;right:8px;bottom:calc(73px + env(safe-area-inset-bottom));z-index:21;display:grid;gap:6px;background:#fffefa;border:1px solid #e1e8df;border-radius:16px;padding:8px;box-shadow:0 14px 38px #1b352333}
+.staff-more button{min-height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;border:0;border-radius:12px;background:none;color:#263b32;font-size:16px;font-weight:700;text-align:left}
+.staff-more button.active{background:#e8f0e7}
+/* The bar it opens from exists only on phones; so does the menu, if the window is widened while it is open. */
+@media(min-width:601px){.staff-more{display:none}}
+.staff-no-access{min-height:100vh;display:grid;place-items:center;padding:24px;background:#f5f6f2;font-family:'DM Sans',sans-serif;color:#263b32}
+.staff-no-access>div{max-width:420px;display:grid;gap:14px;justify-items:start;background:#fffefa;border:1px solid #e6ebe2;border-radius:18px;padding:28px}
+.staff-no-access h1{font-family:'Fraunces',serif;font-size:28px;margin:0}
+.staff-no-access p{font-size:16px;line-height:1.5;margin:0;overflow-wrap:anywhere}
+.staff-no-access button{cursor:pointer}

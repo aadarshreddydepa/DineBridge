@@ -30,7 +30,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
   const pending = tasks?.pending_visits || []
   const oldest = [...all.map(entry => entry.task.created_at), ...pending.map(visit => visit.started_at)].sort()[0]
   // Once per task: the sound that says "this one is now late".
-  useTaskAlert(tasks ? all.filter(({ kind, task }) => task.status === 'OPEN' && ageSeconds(task.created_at, now) >= escalateAfter(kind, tasks.timings)).map(entry => entry.task.id) : [], playAlert)
+  useTaskAlert(tasks ? all.filter(({ kind, task }) => task.status === 'OPEN' && ageSeconds(task.created_at, now) >= escalateAfter(kind, tasks.timings)).map(entry => entry.task.id) : null, playAlert)
 
   const openTasksOf = (userId: string) => all.filter(entry => entry.task.assigned_to_id === userId).length
   const assign = (entry: Entry, userId: string | null) => { setAssigning(null); void act(() => api.post(taskPath(entry.kind, entry.task.id, 'assign'), { user_id: userId }), userId ? 'Assigned.' : 'Back in the pool.') }

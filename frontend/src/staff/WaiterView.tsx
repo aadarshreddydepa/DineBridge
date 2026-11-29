@@ -29,7 +29,7 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
   const pendingMine = tasks?.pending_visits.filter(visit => visit.waiter_id === me.id) || []
   // A table to confirm whose waiter is nobody, or nobody on duty, is anyone's to confirm.
   const pendingOpen = tasks?.pending_visits.filter(visit => visit.waiter_id !== me.id && !duty.some(entry => entry.user_id === visit.waiter_id)) || []
-  useTaskAlert(onDuty ? [...waiting.map(entry => entry.task.id), ...pendingMine.map(visit => visit.visit_id)] : [], playAlert)
+  useTaskAlert(!tasks ? null : onDuty ? [...waiting.map(entry => entry.task.id), ...pendingMine.map(visit => visit.visit_id)] : [], playAlert)
 
   const card = ({ kind, task }: Entry) => tasks && <TaskCard key={task.id} kind={kind} task={task} me={me.id} now={now} timings={tasks.timings} busy={busy}
     onClaim={() => void act(() => api.post(taskPath(kind, task.id, 'claim'), {}))}
