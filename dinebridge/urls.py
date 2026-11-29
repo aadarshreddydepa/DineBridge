@@ -70,6 +70,10 @@ urlpatterns = [
     path("api/v1/staff/service-requests/<uuid:request_id>/assign", floor_views.request_assign),
     path("api/v1/staff/service-requests/<uuid:request_id>/claim", floor_views.request_claim),
     path("api/v1/staff/service-requests/<uuid:request_id>/release", floor_views.request_release),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/assign", floor_views.delivery_assign),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/claim", floor_views.delivery_claim),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/release", floor_views.delivery_release),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/served", floor_views.delivery_served),
 ]
 
 if settings.DEBUG:

@@ -24,6 +24,7 @@ LABELS = {
     "outlet": "Outlet", "brand": "Brand", "category": "Category", "item": "Menu item",
     "variant": "Variant", "group": "Modifier group", "table": "Table", "visit": "Visit",
     "order": "Order", "line": "Order line", "request": "Service request", "membership": "Team member",
+    "delivery": "Delivery task",
 }
 
 

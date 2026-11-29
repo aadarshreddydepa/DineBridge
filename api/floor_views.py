@@ -84,3 +84,9 @@ def _release(kind):
 
 
 request_assign, request_claim, request_release = _assign("request"), _claim("request"), _release("request")
+delivery_assign, delivery_claim, delivery_release = _assign("delivery"), _claim("delivery"), _release("delivery")
+
+
+@staff_route(["POST"], entity="delivery", roles=FLOOR)
+def delivery_served(request, principal, target, delivery_id):
+    return Response(dispatch.serve_delivery(delivery_id, principal.id, target.roles))

@@ -4,7 +4,7 @@ from api import dispatch, eta, lines
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.policy import MANAGERS
-from api.services import append_event, audit, emit
+from api.services import ACTIVE_VISIT, append_event, audit, emit
 
 
 def locked_visit(visit_id):
@@ -26,19 +26,26 @@ def tables_snapshot(outlet_id):
                   coalesce((
                     SELECT jsonb_agg(to_jsonb(t) ORDER BY t.label)
                     FROM (
-                      SELECT dt.id, dt.label, dt.seating_capacity, dt.active, dv.id AS visit_id, dv.status,
-                             dv.started_at, dv.checkout_at,
+                      SELECT dt.id, dt.label, dt.seating_capacity, dt.active, dt.waiter_id,
+                             dv.id AS visit_id, dv.status, dv.started_at, dv.confirmed_at, dv.checkout_at,
+                             (SELECT count(*) FROM orders o WHERE o.visit_id = dv.id) AS order_count,
                              -- Held orders are not counted: nobody is asked to look at them before the table is accepted.
-                             count(DISTINCT o.id) FILTER (WHERE o.seen_at IS NULL AND dv.status <> 'PENDING') AS unseen_orders,
-                             count(DISTINCT sr.id) FILTER (WHERE sr.status <> 'RESOLVED') AS open_requests
+                             (SELECT count(*) FROM orders o WHERE o.visit_id = dv.id AND o.seen_at IS NULL
+                                AND dv.status <> 'PENDING') AS unseen_orders,
+                             (SELECT count(*) FROM service_request sr
+                              WHERE sr.visit_id = dv.id AND sr.status <> 'RESOLVED') AS open_requests,
+                             (SELECT count(*) FROM service_request sr
+                              WHERE sr.visit_id = dv.id AND sr.status <> 'RESOLVED' AND sr.kind = 'BILL') AS bill_requests,
+                             (SELECT coalesce(sum(ol.ready_qty), 0) FROM order_line ol
+                              JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = dv.id) AS ready_units,
+                             (SELECT min(sr.requested_at) FROM service_request sr
+                              WHERE sr.visit_id = dv.id AND sr.status <> 'RESOLVED') AS waiting_since
                       FROM dining_table dt
-                      LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status IN ('PENDING','OPEN','CHECKOUT')
-                      LEFT JOIN orders o ON o.visit_id = dv.id
-                      LEFT JOIN service_request sr ON sr.visit_id = dv.id
-                      WHERE dt.outlet_id = %s AND dt.active GROUP BY dt.id, dv.id
+                      LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status = ANY(%s)
+                      WHERE dt.outlet_id = %s AND dt.active
                     ) t
                   ), '[]'::jsonb) AS tables""",
-        [outlet_id, outlet_id],
+        [outlet_id, ACTIVE_VISIT, outlet_id],
     )
     return {"outlet_id": outlet_id, **snapshot}
 
@@ -148,7 +155,8 @@ def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reas
             # Staff who cook or serve an order have seen it, whether or not anyone acknowledged it.
             # Table, then line, then order: mark_seen takes the order lock alone, so no cycle.
             lines.see_order(target["order_id"], actor_id)
-        emit(target["tenant_id"], target["outlet_id"], [lines.progress_event(line_id, to_state, quantity)], target["visit_id"])
+        events = [lines.progress_event(line_id, to_state, quantity)] + dispatch.sync_delivery(target["visit_id"], actor_id, to_state)
+        emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
     return _line_buckets(line_id)
 
 

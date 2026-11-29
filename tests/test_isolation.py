@@ -15,7 +15,7 @@ LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
-    "audit_event", "brand", "browser_access", "closure_record", "dining_table", "dining_visit",
+    "audit_event", "brand", "browser_access", "closure_record", "delivery_task", "dining_table", "dining_visit",
     "domain_event", "domain_mapping", "floor_duty", "item_variant", "line_modifier", "line_progress_event",
     "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group", "modifier_option",
     "order_line", "orders", "outlet", "outlet_brand_override", "outlet_event_mutex", "outlet_modifier",
@@ -57,7 +57,7 @@ def test_ledgers_are_insert_only_and_credential_tokens_are_unreachable():
 
 def test_floor_tables_are_written_but_never_deleted_from():
     """Migration 008 gives the API role full DML on every new table; these revoke DELETE."""
-    for table in ("floor_duty",):
+    for table in ("floor_duty", "delivery_task"):
         assert (_can(table, "SELECT"), _can(table, "INSERT"), _can(table, "UPDATE")) == (True, True, True), table
         assert _can(table, "DELETE") is False, table
 

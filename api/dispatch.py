@@ -13,7 +13,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from api import services
+from api import lines, services
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.context import TenantContext
@@ -41,6 +41,8 @@ KINDS = {
     "request": Kind("service_request", "service_request", "request_id", "CALL_ESCALATE_SECONDS",
                     "Service request", "REQUEST_NOT_FOUND",
                     "t.kind, t.reasons, t.note, t.requested_at AS created_at", True),
+    "delivery": Kind("delivery_task", "delivery", "task_id", "DELIVERY_ESCALATE_SECONDS",
+                     "Delivery task", "DELIVERY_NOT_FOUND", "t.created_at", False),
 }
 
 
@@ -404,6 +406,73 @@ def resolve_request(request_id, actor_id, roles):
         return {"id": request_id, "status": "RESOLVED"}
 
 
+# --- delivery ----------------------------------------------------------------------------------
+
+def sync_delivery(visit_id, actor_id, cause):
+    """Keep the visit's delivery task in step with its ready units. Call in every transaction that
+    changes a bucket: after the line update, with the table row locked, before appending events.
+
+    cause: the state the units moved to. Emptying the task by serving closes it DONE; emptying it
+    any other way (cancel, undo) closes it CANCELLED. Returns the events for the caller to append.
+    """
+    visit = one("SELECT tenant_id, outlet_id, table_id FROM dining_visit WHERE id = %s", [visit_id])
+    ready = one(
+        """SELECT coalesce(sum(ol.ready_qty), 0) AS units
+           FROM order_line ol JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = %s""",
+        [visit_id],
+    )["units"]
+    task = one("SELECT id FROM delivery_task WHERE visit_id = %s AND status IN ('OPEN','ACKNOWLEDGED') FOR UPDATE",
+               [visit_id])
+    table_id = str(visit["table_id"])
+    if ready > 0 and not task:
+        waiter_id = route(visit["table_id"])
+        task = one(
+            """INSERT INTO delivery_task(tenant_id, outlet_id, visit_id, assigned_to_id, assigned_at)
+               VALUES (%s, %s, %s, %s, CASE WHEN %s::uuid IS NULL THEN NULL ELSE now() END) RETURNING id""",
+            [visit["tenant_id"], visit["outlet_id"], visit_id, waiter_id, waiter_id],
+        )
+        return [("delivery.opened", {"task_id": str(task["id"]), "table_id": table_id,
+                                     "assigned_to_id": str(waiter_id) if waiter_id else None})]
+    if ready == 0 and task:
+        status = "DONE" if cause == "SERVED" else "CANCELLED"
+        execute("UPDATE delivery_task SET status = %s, closed_at = now(), closed_by_id = %s WHERE id = %s",
+                [status, actor_id, task["id"]])
+        return [(f"delivery.{status.lower()}", {"task_id": str(task["id"]), "table_id": table_id})]
+    return []
+
+
+def serve_delivery(task_id, actor_id, roles):
+    """ "Served" on a task: every ready unit of the visit has reached the table. Each line gets its
+    own ledger row and line.progress event, exactly as if it had been tapped by itself."""
+    kind = KINDS["delivery"]
+    with transaction.atomic():
+        task = _locked(kind, task_id)
+        _require_active(task)
+        take = False if roles & MANAGERS else _waiter_may_finish(task, actor_id)
+        status = one("SELECT status FROM dining_visit WHERE id = %s", [task["visit_id"]])["status"]
+        if status not in ("OPEN", "CHECKOUT"):
+            raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
+        ready = all_rows(
+            """SELECT ol.* FROM order_line ol JOIN orders o ON o.id = ol.order_id
+               WHERE o.visit_id = %s AND ol.ready_qty > 0 ORDER BY ol.id FOR UPDATE OF ol""",
+            [task["visit_id"]],
+        )
+        if take:
+            execute("UPDATE delivery_task SET assigned_to_id = %s, assigned_by_id = NULL, assigned_at = now() WHERE id = %s",
+                    [actor_id, task_id])
+        for order_id in sorted({line["order_id"] for line in ready}):
+            lines.see_order(order_id, actor_id)
+        events = []
+        for line in ready:
+            lines.apply_move(line, actor_id, "READY", "SERVED", line["ready_qty"])
+            events.append(lines.progress_event(line["id"], "SERVED", line["ready_qty"]))
+        events += sync_delivery(task["visit_id"], actor_id, "SERVED")
+        audit(task["tenant_id"], task["outlet_id"], actor_id, "delivery.served", "delivery_task", task_id,
+              after={"lines": len(ready)})
+        emit(task["tenant_id"], task["outlet_id"], events, task["visit_id"])
+        return _summary(kind, task_id)
+
+
 # --- what the staff screens read ---------------------------------------------------------------
 
 def _tasks(kind, outlet_id):
@@ -418,6 +487,21 @@ def _tasks(kind, outlet_id):
             WHERE t.outlet_id = %s AND t.status IN ('OPEN','ACKNOWLEDGED') ORDER BY created_at, t.id""",
         [outlet_id],
     )
+
+
+def _deliveries(outlet_id):
+    """Active delivery tasks, each with what it contains now: the ready lines of its visit."""
+    tasks = _tasks(KINDS["delivery"], outlet_id)
+    ready = all_rows(
+        """SELECT o.visit_id, ol.id AS line_id, ol.order_id, ol.item_name_snapshot AS item_name,
+                  ol.variant_name_snapshot AS variant_name, ol.ready_qty, ol.revision
+           FROM order_line ol JOIN orders o ON o.id = ol.order_id
+           WHERE o.visit_id = ANY(%s) AND ol.ready_qty > 0 ORDER BY o.placed_at, o.id, ol.created_at, ol.id""",
+        [[task["visit_id"] for task in tasks]],
+    ) if tasks else []
+    for task in tasks:
+        task["lines"] = [line for line in ready if line["visit_id"] == task["visit_id"]]
+    return tasks
 
 
 def _pending_visits(outlet_id):
@@ -445,7 +529,7 @@ def tasks_snapshot(outlet_id):
     exactly as the server judges them, whatever the device's clock says."""
     return {"outlet_id": outlet_id,
             "requests": _tasks(KINDS["request"], outlet_id),
-            "deliveries": [],  # delivery tasks arrive with migration 018
+            "deliveries": _deliveries(outlet_id),
             "pending_visits": _pending_visits(outlet_id),
             "duty": duty_snapshot(outlet_id),
             "timings": dict(settings.SERVICE_TIMINGS),
