@@ -2,6 +2,9 @@ import logging
 import uuid
 from unittest.mock import patch
 
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import override_settings
 
 from api.table_qr import table_qr_token
@@ -65,3 +68,12 @@ def test_the_api_keeps_no_database_connection_after_a_request():
     from dinebridge import settings as project_settings
     assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 0
     assert project_settings.DB_CONN_MAX_AGE == 0  # what a DATABASE_URL is parsed with as well
+
+
+@pytest.mark.parametrize("command", ["seed_e2e_tenant", "seed_local_demo"])
+def test_seed_commands_refuse_to_run_outside_debug(settings, command):
+    """Both create a restaurant and staff accounts; neither may ever touch a production database.
+    The refusal comes before any query: this test has no database access to give them."""
+    settings.DEBUG = False
+    with pytest.raises(CommandError, match="DJANGO_DEBUG=0"):
+        call_command(command)
