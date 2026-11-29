@@ -1,0 +1,33 @@
+import { useState, type FormEvent } from 'react'
+import { api } from './api'
+import './account.css'
+
+export default function StaffSetup() {
+  const token = new URLSearchParams(window.location.search).get('token') || ''
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState(token ? '' : 'This link is incomplete. Ask your manager for a new one.')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (password !== confirm) { setError('The two passwords do not match.'); return }
+    setBusy(true); setError('')
+    try { await api.post('/api/v1/staff/password/setup', { token, password }); setDone(true) }
+    catch (failure) { setError((failure as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  return <div className="setup-page"><div className="setup-card">
+    <span className="staff-kicker">DINEBRIDGE</span>
+    <h1>{done ? 'Password saved' : 'Choose your password'}</h1>
+    {done ? <><p>You can now sign in to the staff portal.</p><a className="account-button" style={{ display: 'inline-grid', placeItems: 'center', textDecoration: 'none' }} href="/staff">Go to sign in</a></> :
+      <form className="account-stack" onSubmit={submit}>
+        <label>New password (12+ characters)<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} required minLength={12} /></label>
+        <label>Repeat password<input type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} required minLength={12} /></label>
+        {error && <span className="setup-error" role="alert">{error}</span>}
+        <button type="submit" className="account-button" disabled={busy || !token}>Save password</button>
+      </form>}
+  </div></div>
+}
