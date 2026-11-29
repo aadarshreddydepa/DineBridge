@@ -154,3 +154,22 @@ class PasswordSetupInput(serializers.Serializer):
 class PasswordChangeInput(serializers.Serializer):
     current = serializers.CharField(max_length=200, trim_whitespace=False)
     new = serializers.CharField(max_length=200, trim_whitespace=False)
+
+
+class TeamAddInput(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    full_name = serializers.CharField(max_length=120)
+    role = serializers.ChoiceField(choices=["OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"])
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class MembershipUpdateInput(serializers.Serializer):
+    role = serializers.ChoiceField(choices=["MANAGER", "CASHIER", "KITCHEN", "WAITER"], required=False)
+    active = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("Provide role or active.")
+        return attrs
