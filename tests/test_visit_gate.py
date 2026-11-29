@@ -1,5 +1,8 @@
 """How a visit starts: outlet.visit_gate, the PENDING state and held orders."""
+from pathlib import Path
+
 import pytest
+from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.test import Client
 
@@ -19,10 +22,53 @@ def visit_of(restaurant):
 
 def test_existing_outlets_keep_no_gate_and_new_ones_hold_the_first_order(alpha):
     set_ctx(alpha.tenant_id, alpha.owner_id)
-    assert one("SELECT visit_gate FROM outlet WHERE id = %s", [alpha.outlet_id])["visit_gate"] == "NONE"
+    # New outlets: the column's default, read from the catalog and seen on an insert that names no gate.
+    default = one("""SELECT pg_get_expr(d.adbin, d.adrelid) AS expression
+                     FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+                     WHERE d.adrelid = 'outlet'::regclass AND a.attname = 'visit_gate'""")["expression"]
+    assert default == "'ACCEPT_FIRST_ORDER'::text"
     created = one("""INSERT INTO outlet(tenant_id, brand_id, slug, name)
                      VALUES (%s, %s, 'new', 'New') RETURNING visit_gate""", [alpha.tenant_id, alpha.brand_id])
     assert created["visit_gate"] == "ACCEPT_FIRST_ORDER"
+    # Existing outlets: the test database is built empty, so no row here was ever back-filled. What
+    # can be checked is the migration itself: it adds the column with NONE as its default, which is
+    # what every row that existed then received, and only afterwards changes the default.
+    migration = Path(settings.BASE_DIR, "db/migrations/015_visit_gate_and_states.sql").read_text()
+    added = migration.index("ADD COLUMN visit_gate text NOT NULL DEFAULT 'NONE'")
+    assert added < migration.index("ALTER COLUMN visit_gate SET DEFAULT 'ACCEPT_FIRST_ORDER'")
+    assert "UPDATE outlet" not in migration  # and nothing in it rewrites the gate of an existing outlet
+
+
+def test_a_held_order_cannot_be_acknowledged_until_its_table_is_accepted(alpha):
+    set_gate(alpha, "ACCEPT_FIRST_ORDER")
+    order = scan_and_order(Client(), alpha)
+    make_staff(alpha, "CASHIER", "cashier@alpha.invalid")
+    cashier = staff_client("cashier@alpha.invalid")
+    seen_path = f"/api/v1/staff/orders/{order['id']}/seen"
+    refused = post(cashier, seen_path, {})
+    assert refused.status_code == 409 and refused.json()["code"] == "VISIT_PENDING", refused.content
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT seen_at, seen_by_id FROM orders WHERE id = %s", [order["id"]]) == {
+        "seen_at": None, "seen_by_id": None}
+    assert one("SELECT count(*) AS n FROM audit_event WHERE action = 'order.seen'")["n"] == 0
+    assert post(staff_client(alpha.owner_email), f"/api/v1/staff/visits/{order['visit_id']}/accept", {}).status_code == 200
+    assert post(cashier, seen_path, {}).status_code == 200
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT seen_at FROM orders WHERE id = %s", [order["id"]])["seen_at"] is not None
+
+
+def test_accepting_a_table_releases_its_orders_as_new_whatever_was_marked_before(alpha):
+    set_gate(alpha, "ACCEPT_FIRST_ORDER")
+    order = scan_and_order(Client(), alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    # No route can do this any more; a row marked before that guard existed must still arrive as new.
+    execute("UPDATE orders SET seen_at = now(), seen_by_id = %s WHERE id = %s", [alpha.owner_id, order["id"]])
+    assert post(staff_client(alpha.owner_email), f"/api/v1/staff/visits/{order['visit_id']}/accept", {}).status_code == 200
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT seen_at, seen_by_id FROM orders WHERE id = %s", [order["id"]]) == {
+        "seen_at": None, "seen_by_id": None}
+    assert staff.kitchen_queue(alpha.outlet_id)[0]["seen_at"] is None
+    assert staff.tables_snapshot(alpha.outlet_id)["tables"][0]["unseen_orders"] == 1
 
 
 def test_without_a_gate_the_first_order_opens_the_visit_and_reaches_the_kitchen(alpha):

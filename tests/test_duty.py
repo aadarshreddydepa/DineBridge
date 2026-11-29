@@ -7,7 +7,7 @@ from django.test import Client
 
 from api import dispatch
 from api.db import all_rows, execute, one
-from tests.factory import go_on_duty, member, patch, post, put, set_ctx, staff_client
+from tests.factory import go_on_duty, login, member, patch, post, put, scan, set_ctx, staff_client
 
 
 def duty_path(restaurant):
@@ -148,6 +148,107 @@ def test_signing_out_goes_off_duty(alpha):
     assert table_waiter(alpha) is None
     assert dispatch.on_duty(alpha.outlet_id, ravi_id) is False
     assert ravi.get("/api/v1/staff/me").status_code == 401
+
+
+def waiter_with_work(restaurant):
+    """Ravi on duty with the table in his section and a guest's unanswered call routed to him.
+    Returns (user_id, client, request_id)."""
+    ravi_id, ravi = member(restaurant, "WAITER", "ravi")
+    go_on_duty(ravi, restaurant)
+    assert put(ravi, waiter_path(restaurant.table_id), {"user_id": str(ravi_id)}).status_code == 200
+    guest = Client()
+    scan(guest, restaurant)
+    request_id = post(guest, "/api/v1/service-requests", {"kind": "WAITER"}).json()["id"]
+    set_ctx(restaurant.tenant_id, restaurant.owner_id)
+    assert one("SELECT assigned_to_id FROM service_request WHERE id = %s", [request_id])["assigned_to_id"] == ravi_id
+    return ravi_id, ravi, request_id
+
+
+def assert_off_duty_and_pooled(restaurant, user_id, request_id):
+    assert table_waiter(restaurant) is None
+    assert dispatch.on_duty(restaurant.outlet_id, user_id) is False
+    assert one("SELECT status, assigned_to_id, assigned_at FROM service_request WHERE id = %s", [request_id]) == {
+        "status": "OPEN", "assigned_to_id": None, "assigned_at": None}
+
+
+def test_signing_out_of_every_device_ends_duty_and_returns_unanswered_work(alpha):
+    ravi_id, ravi, request_id = waiter_with_work(alpha)
+    assert ravi.delete("/api/v1/staff/sessions").status_code == 200
+    assert_off_duty_and_pooled(alpha, ravi_id, request_id)
+    assert ravi.get("/api/v1/staff/me").status_code == 401
+
+
+def test_changing_the_password_ends_duty_and_returns_unanswered_work(alpha):
+    ravi_id, ravi, request_id = waiter_with_work(alpha)
+    changed = post(ravi, "/api/v1/staff/password/change",
+                   {"current": "correct-horse-battery", "new": "a-much-longer-passphrase"})
+    assert changed.status_code == 200, changed.content
+    assert_off_duty_and_pooled(alpha, ravi_id, request_id)
+
+
+def test_a_reset_link_ends_duty_too_though_nobody_is_signed_in_when_it_is_used(alpha):
+    ravi_id, ravi, request_id = waiter_with_work(alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    membership = one("SELECT id FROM staff_membership WHERE user_id = %s", [ravi_id])["id"]
+    link = post(staff_client(alpha.owner_email), f"/api/v1/staff/memberships/{membership}/reset-link", {})
+    assert link.status_code == 200, link.content
+    token = link.json()["reset_url"].split("token=")[1]
+    done = post(Client(), "/api/v1/staff/password/setup", {"token": token, "password": "a-much-longer-passphrase"})
+    assert done.status_code == 200, done.content
+    assert ravi.get("/api/v1/staff/me").status_code == 401
+    assert_off_duty_and_pooled(alpha, ravi_id, request_id)
+
+
+def test_duty_ends_with_the_last_session_and_not_before(alpha):
+    ravi_id, laptop, request_id = waiter_with_work(alpha)
+    phone = Client()
+    login(phone, "ravi@alpha.invalid")
+    assert post(laptop, "/api/v1/staff/logout", {}).status_code == 200
+    # The phone is still signed in: he is still on the floor, with his table and his call.
+    assert table_waiter(alpha) == ravi_id and dispatch.on_duty(alpha.outlet_id, ravi_id) is True
+    assert one("SELECT assigned_to_id FROM service_request WHERE id = %s", [request_id])["assigned_to_id"] == ravi_id
+    assert post(phone, "/api/v1/staff/logout", {}).status_code == 200
+    assert_off_duty_and_pooled(alpha, ravi_id, request_id)
+
+
+def test_a_session_that_has_expired_does_not_keep_someone_on_duty_at_sign_out(alpha):
+    ravi_id, laptop, request_id = waiter_with_work(alpha)
+    login(Client(), "ravi@alpha.invalid")  # a second device, forgotten until its session ran out
+    listed = laptop.get("/api/v1/staff/sessions").json()["sessions"]
+    assert len(listed) == 2
+    other = next(row["id"] for row in listed if not row["current"])
+    set_ctx(staff_id=ravi_id)
+    execute("""UPDATE staff_session SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day'
+               WHERE id = %s""", [other])
+    assert post(laptop, "/api/v1/staff/logout", {}).status_code == 200
+    assert_off_duty_and_pooled(alpha, ravi_id, request_id)
+
+
+def test_duty_never_outlasts_the_session_it_was_started_from(alpha):
+    ravi_id, ravi = member(alpha, "WAITER", "ravi")
+    set_ctx(staff_id=ravi_id)
+    session = one("""UPDATE staff_session SET expires_at = now() + interval '1 hour' WHERE user_id = %s
+                     RETURNING expires_at""", [ravi_id])
+    go_on_duty(ravi, alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT on_duty_until FROM floor_duty WHERE user_id = %s", [ravi_id])["on_duty_until"] == session["expires_at"]
+
+
+def test_a_duty_that_ran_out_does_not_hand_yesterdays_section_back(alpha):
+    ravi_id, ravi, request_id = waiter_with_work(alpha)
+    end_duty(alpha, ravi_id)  # nobody signed out: the tables still name him
+    assert table_waiter(alpha) == ravi_id
+    go_on_duty(ravi, alpha)
+    assert table_waiter(alpha) is None and dispatch.route(alpha.table_id) is None
+    assert dispatch.on_duty(alpha.outlet_id, ravi_id) is True
+    assert one("SELECT status, assigned_to_id, assigned_at FROM service_request WHERE id = %s", [request_id]) == {
+        "status": "OPEN", "assigned_to_id": None, "assigned_at": None}
+    assert one("SELECT reason FROM audit_event WHERE action = 'duty.off' AND entity_id = %s", [ravi_id])["reason"] == \
+        "Duty ran out"
+    # Going on duty again while on duty takes nothing away.
+    assert put(ravi, waiter_path(alpha.table_id), {"user_id": str(ravi_id)}).status_code == 200
+    go_on_duty(ravi, alpha)
+    assert table_waiter(alpha) == ravi_id
 
 
 @pytest.mark.parametrize("change", [{"active": False}, {"role": "KITCHEN"}])

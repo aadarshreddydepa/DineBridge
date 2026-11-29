@@ -7,6 +7,7 @@ have the same lifecycle, written once here:
 
 Lock order for every task action: the dining_table row, then the task row, events last.
 """
+import logging
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -19,6 +20,8 @@ from api.errors import DomainError
 from api.security.context import TenantContext
 from api.security.policy import MANAGERS
 from api.services import append_event, audit, emit
+
+logger = logging.getLogger(__name__)
 
 DUTY_ROLES = frozenset({"OWNER", "MANAGER", "WAITER"})
 DESK_ROLES = frozenset({"OWNER", "MANAGER", "CASHIER"})  # may resolve any call
@@ -71,14 +74,35 @@ def route(table_id):
     return row["waiter_id"] if row else None
 
 
-def go_on_duty(tenant_id, outlet_id, user_id):
+def _give_up_section(outlet_id, user_id):
+    """Their tables lose their waiter and the tasks they have not answered return to the pool.
+    Tables are locked before tasks, in ID order. Returns how many rows that changed."""
+    all_rows("SELECT id FROM dining_table WHERE outlet_id = %s AND waiter_id = %s ORDER BY id FOR UPDATE",
+             [outlet_id, user_id])
+    changed = execute("UPDATE dining_table SET waiter_id = NULL, updated_at = now() WHERE outlet_id = %s AND waiter_id = %s",
+                      [outlet_id, user_id])
+    for kind in KINDS.values():
+        changed += execute(f"""UPDATE {kind.table} SET assigned_to_id = NULL, assigned_by_id = NULL, assigned_at = NULL
+                               WHERE outlet_id = %s AND assigned_to_id = %s AND status = 'OPEN'""", [outlet_id, user_id])
+    return changed
+
+
+def go_on_duty(tenant_id, outlet_id, user_id, session_id=None):
+    """On duty for DUTY_HOURS, and never past the end of the session it is started from (session_id).
+
+    A duty that ran out by itself (nobody signed out or switched it off) left its section behind:
+    the tables still name this person and their unanswered tasks are still theirs. Those are given
+    up before the new duty starts, so nobody comes back to yesterday's tables."""
     with transaction.atomic():
+        if not on_duty(outlet_id, user_id) and _give_up_section(outlet_id, user_id):
+            audit(tenant_id, outlet_id, user_id, "duty.off", "staff_user", user_id, reason="Duty ran out")
         execute(
             """INSERT INTO floor_duty(tenant_id, outlet_id, user_id, on_duty_until)
-               VALUES (%s, %s, %s, now() + make_interval(hours => %s))
+               VALUES (%s, %s, %s, least(now() + make_interval(hours => %s),
+                                         (SELECT expires_at FROM staff_session WHERE id = %s AND user_id = %s)))
                ON CONFLICT (outlet_id, user_id)
                DO UPDATE SET on_duty_until = EXCLUDED.on_duty_until, updated_at = now()""",
-            [tenant_id, outlet_id, user_id, settings.SERVICE_TIMINGS["DUTY_HOURS"]],
+            [tenant_id, outlet_id, user_id, settings.SERVICE_TIMINGS["DUTY_HOURS"], session_id, user_id],
         )
         audit(tenant_id, outlet_id, user_id, "duty.on", "staff_user", user_id)
         append_event(tenant_id, outlet_id, "duty.changed", {"user_id": str(user_id), "on_duty": True})
@@ -87,17 +111,11 @@ def go_on_duty(tenant_id, outlet_id, user_id):
 def go_off_duty(tenant_id, outlet_id, user_id, actor_id):
     """Their tables lose their waiter and the tasks they have not answered return to the pool.
     Tasks they acknowledged stay with them and show on the manager's attention list.
-    Tables are locked before tasks, in ID order. Returns False for someone who was not on duty."""
+    Returns False for someone who was not on duty."""
     with transaction.atomic():
         if not on_duty(outlet_id, user_id):
             return False
-        all_rows("SELECT id FROM dining_table WHERE outlet_id = %s AND waiter_id = %s ORDER BY id FOR UPDATE",
-                 [outlet_id, user_id])
-        execute("UPDATE dining_table SET waiter_id = NULL, updated_at = now() WHERE outlet_id = %s AND waiter_id = %s",
-                [outlet_id, user_id])
-        for kind in KINDS.values():
-            execute(f"""UPDATE {kind.table} SET assigned_to_id = NULL, assigned_by_id = NULL, assigned_at = NULL
-                        WHERE outlet_id = %s AND assigned_to_id = %s AND status = 'OPEN'""", [outlet_id, user_id])
+        _give_up_section(outlet_id, user_id)
         execute("UPDATE floor_duty SET on_duty_until = now(), updated_at = now() WHERE outlet_id = %s AND user_id = %s",
                 [outlet_id, user_id])
         audit(tenant_id, outlet_id, actor_id, "duty.off", "staff_user", user_id)
@@ -124,8 +142,9 @@ def end_duty_without_role(tenant_id, user_id, actor_id):
 
 
 def off_duty_everywhere(user_id):
-    """Sign-out: off duty in every outlet of the account. The caller has set app.staff_id to user_id,
-    which makes the member's own memberships readable. Leaves a staff-only context behind."""
+    """Off duty in every outlet of the account: for when the person's last session has ended (the
+    last sign-out, "sign out of all devices", a new password). The caller has set app.staff_id to
+    user_id, which makes the member's own memberships readable. Leaves a staff-only context behind."""
     tenants = all_rows("SELECT DISTINCT tenant_id FROM staff_membership WHERE user_id = %s AND active", [user_id])
     for tenant in tenants:
         TenantContext.set(tenant_id=tenant["tenant_id"], staff_id=user_id)
@@ -134,6 +153,16 @@ def off_duty_everywhere(user_id):
         for row in outlets:
             go_off_duty(tenant["tenant_id"], row["outlet_id"], user_id, user_id)
     TenantContext.set(staff_id=user_id)
+
+
+def off_duty_after_sign_out(user_id):
+    """For the sign-out routes, after the sessions are revoked. Signing out must work even if this
+    fails: duty also ends by itself, and a new duty gives up whatever an old one left behind."""
+    try:
+        off_duty_everywhere(user_id)
+    except Exception:
+        logger.exception("Could not take the member off duty at sign-out")
+        TenantContext.set(staff_id=user_id)
 
 
 def duty_snapshot(outlet_id):

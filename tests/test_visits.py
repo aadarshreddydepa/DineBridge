@@ -4,10 +4,10 @@ import json
 import pytest
 from django.test import Client
 
-from api import staff, streams
+from api import dispatch, staff, streams
 from api.db import all_rows, execute, one
-from tests.factory import (event_types, make_staff, make_table, order_body, post, scan_and_order, set_ctx,
-                           set_gate, staff_client)
+from tests.factory import (event_types, go_on_duty, make_staff, make_table, order_body, post, scan,
+                           scan_and_order, set_ctx, set_gate, staff_client)
 
 
 def held_order(restaurant):
@@ -81,6 +81,27 @@ def test_reject_cancels_the_held_lines_ends_every_access_and_frees_the_table(alp
     # The table is free: the next scan belongs to a new visit.
     again = scan_and_order(Client(), alpha, key="after-the-reject")
     assert again["visit_id"] != order["visit_id"] and again["display_ref"] == "T1-2-1"
+
+
+@pytest.mark.parametrize("answered", [False, True])
+def test_rejecting_a_pending_table_finishes_its_call_too(alpha, answered):
+    guest, order = held_order(alpha)
+    request_id = post(guest, "/api/v1/service-requests", {"kind": "WAITER"}).json()["id"]
+    owner = staff_client(alpha.owner_email)
+    if answered:
+        go_on_duty(owner, alpha)
+        assert post(owner, f"/api/v1/staff/service-requests/{request_id}/claim", {}).status_code == 200
+    rejected = post(owner, visit_path(order["visit_id"], "void"), {"reason": "Nobody at the table"})
+    assert rejected.status_code == 200 and rejected.json()["status"] == "VOID", rejected.content
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    call = one("SELECT status, resolved_at, resolved_by_id FROM service_request WHERE id = %s", [request_id])
+    assert call["status"] == "RESOLVED" and call["resolved_at"] is not None and call["resolved_by_id"] == alpha.owner_id
+    assert dispatch.tasks_snapshot(alpha.outlet_id)["requests"] == []
+    # The table is free and the next party's call is a new one.
+    again = Client()
+    scan(again, alpha)
+    fresh = post(again, "/api/v1/service-requests", {"kind": "WAITER"})
+    assert fresh.status_code == 201 and fresh.json()["id"] != request_id
 
 
 def test_staff_open_a_table_and_its_first_order_goes_straight_to_the_kitchen(alpha):

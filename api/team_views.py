@@ -1,6 +1,7 @@
 """Account and team routes: password setup/change, session management, team membership."""
 from rest_framework.response import Response
 
+from api import dispatch
 from api.security import limits
 from api.security.credentials import CredentialService
 from api.security.policy import MANAGERS, public_route, staff_route
@@ -36,6 +37,7 @@ def password_change(request, principal, target):
 def sessions(request, principal, target):
     if request.method == "DELETE":
         SessionStore.revoke_all(principal.id)
+        dispatch.off_duty_after_sign_out(principal.id)  # no session is left: nobody is on the floor
         return _signed_out({"status": "signed_out_everywhere"})
     rows = SessionStore.active_for(principal.id)
     for row in rows:

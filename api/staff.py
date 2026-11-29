@@ -97,10 +97,14 @@ def _require_serving(status):
 
 
 def mark_seen(order_id, actor_id):
+    """Acknowledge an order. Not a held one: it reaches the kitchen, as new, when its table is accepted."""
     with transaction.atomic():
-        order = lines.see_order(order_id, actor_id)
+        order = one("""SELECT o.outlet_id, dv.status FROM orders o JOIN dining_visit dv ON dv.id = o.visit_id
+                       WHERE o.id = %s""", [order_id])
         if not order:
             raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
+        _require_serving(order["status"])
+        lines.see_order(order_id, actor_id)
         return order["outlet_id"]
 
 

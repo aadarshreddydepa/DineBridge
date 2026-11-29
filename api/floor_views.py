@@ -44,7 +44,7 @@ def duty(request, principal, target, outlet_id):
         else:
             AccessPolicy.require_role(target, dispatch.DUTY_ROLES)
         if data["on_duty"]:
-            dispatch.go_on_duty(target.tenant_id, outlet_id, principal.id)
+            dispatch.go_on_duty(target.tenant_id, outlet_id, principal.id, principal.session_id)
         else:
             dispatch.go_off_duty(target.tenant_id, outlet_id, user_id, principal.id)
     return Response({"outlet_id": outlet_id, "duty": dispatch.duty_snapshot(outlet_id)})

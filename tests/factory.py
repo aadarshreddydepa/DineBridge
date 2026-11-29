@@ -2,7 +2,7 @@
 import hashlib
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.contrib.auth.hashers import make_password
 
@@ -66,6 +66,20 @@ def make_outlet_row(tenant_id, brand_id, slug, visit_gate="NONE"):
     return one("""INSERT INTO outlet(tenant_id, brand_id, slug, name, ordering_enabled, visit_gate)
                   VALUES (%s, %s, %s, %s, true, %s) RETURNING id""",
                [tenant_id, brand_id, slug, slug.title(), visit_gate])["id"]
+
+
+def sibling_outlet(restaurant, slug="two"):
+    """A second outlet of the same tenant and brand, with its own offering and table. Returns the
+    restaurant as seen from there: its outlet, offering, table and QR are the sibling's."""
+    set_ctx(restaurant.tenant_id, restaurant.owner_id)
+    outlet_id = make_outlet_row(restaurant.tenant_id, restaurant.brand_id, slug)
+    offering = one("""INSERT INTO outlet_offering(tenant_id, brand_id, outlet_id, variant_id,
+                                                  price_paise, estimate_max_minutes)
+                      VALUES (%s, %s, %s, %s, 29900, 30) RETURNING id""",
+                   [restaurant.tenant_id, restaurant.brand_id, outlet_id, restaurant.variant_id])
+    there = replace(restaurant, outlet_id=outlet_id, offering_id=offering["id"])
+    table_id, qr_raw = make_table(there, "S1")
+    return replace(there, table_id=table_id, qr_raw=qr_raw)
 
 
 def set_gate(restaurant, gate):

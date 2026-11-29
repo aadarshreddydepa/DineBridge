@@ -158,7 +158,10 @@ SERVICE_TIMINGS = {
     "PENDING_WARN_SECONDS": 120,       # a table waiting to be confirmed turns amber
     "UNDO_OWN_SECONDS": 120,           # undo your own tap, no reason asked
     "UNDO_MANAGER_SECONDS": 900,       # a manager undoes anyone's tap, with a reason
-    "DUTY_HOURS": 12,                  # the staff session lifetime: a forgotten duty switch ends with it
+    # Duty lasts this long from the moment it is switched on, and never past the end of the session
+    # it was switched on from. It ends earlier when the person's last session ends (sign-out, new
+    # password); a session that merely runs out leaves the duty to run out by itself.
+    "DUTY_HOURS": 12,
     "MAX_HELD_ORDERS": 5,              # orders a table may send before staff confirm it
 }
 

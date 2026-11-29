@@ -43,6 +43,9 @@ def accept_visit(visit_id, actor_id):
             raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
         execute("""UPDATE dining_visit SET status = 'OPEN', confirmed_at = now(), confirmed_by_id = %s,
                           revision = revision + 1 WHERE id = %s""", [actor_id, visit_id])
+        # Held orders arrive in the kitchen as new, whatever happened to them while they waited.
+        execute("UPDATE orders SET seen_at = NULL, seen_by_id = NULL WHERE visit_id = %s AND seen_at IS NOT NULL",
+                [visit_id])
         held = all_rows("SELECT id, display_ref FROM orders WHERE visit_id = %s ORDER BY placed_at, id", [visit_id])
         audit(target["tenant_id"], target["outlet_id"], actor_id, "visit.accepted", "dining_visit", visit_id,
               after={"orders": len(held)})

@@ -149,12 +149,11 @@ def staff_logout(request):
     principal = SessionStore.resolve(request.COOKIES.get(SessionStore.COOKIE))
     if principal:
         TenantContext.set(staff_id=principal.id)
-        try:
-            dispatch.off_duty_everywhere(principal.id)
-        except Exception:  # signing out must work even if this fails; duty also ends by itself
-            logger.exception("Could not take the member off duty at sign-out")
-            TenantContext.set(staff_id=principal.id)
         SessionStore.revoke(principal.session_id)
+        # Duty ends with the person's last session: signing out of the laptop while the phone is
+        # still signed in leaves them on the floor.
+        if not SessionStore.active_for(principal.id):
+            dispatch.off_duty_after_sign_out(principal.id)
     response = Response({"status": "logged_out"})
     response.delete_cookie(SessionStore.COOKIE, path="/")
     return response
