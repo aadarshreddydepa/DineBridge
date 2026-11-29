@@ -214,7 +214,9 @@ GitHub Actions workflow on every push and pull request: PostgreSQL 18 and Redis 
 | `006_staff_sessions` | `staff_session`, `staff_credential_token` |
 | `007_audit_tenant_level` | `audit_event.outlet_id` nullable |
 | `008_app_role_and_functions` | App role, grants, context and resolver functions |
-| `009_row_level_security` | Policies |
+| `009_row_level_security` | Policies; app role loses UPDATE/DELETE on the ledgers and all privileges on `staff_credential_token` |
+| `010_staff_scope_all_memberships` | `staff_user_scope` counts inactive memberships too, for the reset-link rules |
+| `011_staff_account_policies` | Staff-table policies require a signed-in staff context; app role loses UPDATE/DELETE on `closure_record` |
 
 Deploy order:
 

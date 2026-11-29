@@ -1,6 +1,6 @@
 # Phase 1 database schema
 
-The source of truth is the ordered SQL migration set in `db/migrations/`. PostgreSQL currently contains 29 tables, including `schema_migration`. All business primary keys are UUIDs except `domain_event` and `line_progress_event`, whose bigint IDs support ordered replay/history. Prices and totals are integer paise; times are `timestamptz`.
+The source of truth is the ordered SQL migration set in `db/migrations/`. PostgreSQL currently contains 32 tables, including `schema_migration`. All business primary keys are UUIDs except `domain_event` and `line_progress_event`, whose bigint IDs support ordered replay/history. Prices and totals are integer paise; times are `timestamptz`.
 
 ## Ownership and branding
 
@@ -29,3 +29,15 @@ The source of truth is the ordered SQL migration set in `db/migrations/`. Postgr
 Database constraints establish ownership and shape, but several lifecycle rules require one transaction with row locks: a scan does not create a visit; the first order does; checkout freezes orders; billing closure advances `next_visit_number` once and revokes access. Order placement must recheck prices, availability, modifier ownership and selection bounds under locks. Progress changes must update quantity buckets and insert `line_progress_event` together. Staff role checks, menu version changes, and external bill reconciliation belong in the backend domain services.
 
 When Django is added, its model/migration state must be aligned with these SQL-owned tables before using Django migrations for later changes. Do not let Django generate a second initial schema over them.
+
+## Tenant isolation (row-level security)
+
+Every table except `schema_migration` has row-level security. Policies on business tables compare `tenant_id` with `app_tenant()`, which reads the `app.tenant_id` session variable the API sets after it has authenticated and authorized a request; with no variable set, queries return nothing. The API connects as `dinebridge_app`, which owns no tables and cannot bypass policies. Migrations and `manage.py` commands (except `runserver`) connect as the owner role, which is exempt.
+
+Staff tables need more than a tenant. `staff_user` and `staff_membership` rows are visible to their own account (`app.staff_id`), or to a tenant only when a signed-in staff member is also set, so both `app.tenant_id` and `app.staff_id` are required; a guest's tenant-only context sees no staff rows and cannot create any (migration 011). `staff_session` rows are visible only to their own account.
+
+Lookups that must happen before a tenant is known (QR token, access token, staff login, session, entity ID to tenant) go through `SECURITY DEFINER` functions defined in migration 008. `staff_session` holds hashed session tokens; `staff_credential_token` holds hashed one-time password links, has no policy and no table privileges for the app role, and is reachable only through those functions.
+
+The app role also has no `UPDATE` or `DELETE` privilege on `audit_event`, `domain_event`, `line_progress_event` (migration 009) or `closure_record` (migration 011), and no access to `schema_migration`.
+
+**Every migration that creates a table must enable row-level security and add a policy in the same file.** `tests/test_isolation.py::test_every_table_is_protected` fails otherwise.
