@@ -1,8 +1,8 @@
 """Staff, guest and public routes of billing."""
 from rest_framework.response import Response
 
-from api.billing import config
-from api.billing.serializers import (BillingSettingsInput, LegalProfileInput, TaxCategoryInput,
+from api.billing import config, service
+from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, LegalProfileInput, TaxCategoryInput,
                                      TaxCategoryUpdateInput)
 from api.security import limits
 from api.security.policy import AccessPolicy, staff_route
@@ -48,3 +48,23 @@ def tax_category_update(request, principal, target, tax_category_id):
     serializer.is_valid(raise_exception=True)
     return Response(config.update_tax_category(target.tenant_id, tax_category_id, principal.id,
                                                serializer.validated_data))
+
+
+@staff_route(["GET"], entity="visit")
+def visit_bill(request, principal, target, visit_id):
+    """The estimate while the visit is open, the bill once one is issued. Every staff role reads it."""
+    return Response(service.visit_bill(visit_id))
+
+
+@staff_route(["POST"], entity="visit", roles=TILL)
+def adjustments(request, principal, target, visit_id):
+    serializer = AdjustmentInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    service.add_adjustment(visit_id, principal.id, target.roles, serializer.validated_data)
+    return Response(service.visit_bill(visit_id), status=201)
+
+
+@staff_route(["DELETE"], entity="adjustment", roles=TILL)
+def adjustment_remove(request, principal, target, adjustment_id):
+    visit_id = service.remove_adjustment(adjustment_id, principal.id, target.roles)
+    return Response(service.visit_bill(visit_id))

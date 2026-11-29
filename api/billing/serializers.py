@@ -81,3 +81,28 @@ class TaxCategoryUpdateInput(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError("Provide name or active.")
         return attrs
+
+
+METHODS = ["CASH", "CARD_OFFLINE", "UPI_OFFLINE", "OTHER"]
+
+
+class AdjustmentInput(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=["BILL_DISCOUNT", "LINE_DISCOUNT", "COMPLIMENTARY", "SERVICE_CHARGE"])
+    order_line_id = serializers.UUIDField(required=False, allow_null=True)
+    method = serializers.ChoiceField(choices=["PERCENT", "FIXED"], required=False, allow_null=True)
+    value_bp = serializers.IntegerField(min_value=1, max_value=10000, required=False, allow_null=True)
+    value_paise = serializers.IntegerField(min_value=1, max_value=10**10, required=False, allow_null=True)
+    units = serializers.IntegerField(min_value=1, max_value=20, required=False, allow_null=True)
+    reason = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+
+    def validate(self, attrs):
+        kind = attrs["kind"]
+        if kind in ("LINE_DISCOUNT", "COMPLIMENTARY") and not attrs.get("order_line_id"):
+            raise serializers.ValidationError({"order_line_id": "Choose the dish this applies to."})
+        if kind == "COMPLIMENTARY" and not attrs.get("units"):
+            raise serializers.ValidationError({"units": "Say how many are complimentary."})
+        if kind in ("BILL_DISCOUNT", "LINE_DISCOUNT"):
+            value = {"PERCENT": "value_bp", "FIXED": "value_paise"}.get(attrs.get("method"))
+            if not value or not attrs.get(value):
+                raise serializers.ValidationError({"method": "A discount is PERCENT with value_bp or FIXED with value_paise."})
+        return attrs
