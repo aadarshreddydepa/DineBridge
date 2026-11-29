@@ -2,7 +2,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
-from api import admin_views, ai_views, media_views, views
+from api import admin_views, ai_views, media_views, team_views, views
 
 
 urlpatterns = [
@@ -18,6 +18,12 @@ urlpatterns = [
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
     path("api/v1/staff/me", views.staff_me),
+    path("api/v1/staff/password/setup", team_views.password_setup),
+    path("api/v1/staff/password/change", team_views.password_change),
+    path("api/v1/staff/sessions", team_views.sessions),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/team", team_views.team),
+    path("api/v1/staff/memberships/<uuid:membership_id>", team_views.membership_update),
+    path("api/v1/staff/memberships/<uuid:membership_id>/reset-link", team_views.membership_reset_link),
     path("api/v1/staff/outlets", views.staff_outlets),
     path("api/v1/staff/outlets/<uuid:outlet_id>/tables", views.staff_tables),
     path("api/v1/staff/outlets/<uuid:outlet_id>/catalogue", views.staff_catalogue),

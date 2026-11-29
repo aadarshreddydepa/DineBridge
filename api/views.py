@@ -1,64 +1,79 @@
 import asyncio
 import json
+import logging
 from urllib.parse import urlencode
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.contrib.auth.hashers import check_password
-from django.core import signing
-from django.http import HttpResponseRedirect, StreamingHttpResponse
+from django.contrib.auth.hashers import check_password, make_password
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
+from django.http import HttpResponseRedirect, StreamingHttpResponse
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from api import admin_views, catalog, services, staff
-from api.auth import (ACCESS_COOKIE, ACCESS_MAX_AGE, STAFF_COOKIE, STAFF_MAX_AGE,
-                      access_from_request, cookie_options, require_outlet_role,
-                      staff_from_request)
 from api.db import all_rows, execute, one
-from api.csrf import require_csrf
 from api.errors import DomainError
+from api.security import limits
+from api.security.context import TenantContext
+from api.security.policy import (ACCESS_COOKIE, ACCESS_MAX_AGE, MANAGERS, AccessPolicy,
+                                 guest_route, public_route, staff_route)
+from api.security.sessions import SessionStore, cookie_options
 from api.serializers import (BillingInput, OrderInput, ProgressInput,
                              ServiceRequestInput, StaffLoginInput)
-from django.db import transaction
+
+# Compared against when the email is unknown, so both outcomes cost one hash check.
+_DUMMY_HASH = make_password("dinebridge-dummy-password")
+logger = logging.getLogger(__name__)
 
 
-@api_view(["GET"])
+@public_route(["GET"], limit=None)
 def health(request):
-    one("SELECT 1 AS ok")
+    # A superuser, BYPASSRLS role or table owner is exempt from row-level security.
+    role = one("""SELECT rolsuper OR rolbypassrls OR EXISTS (
+                      SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user
+                  ) AS unrestricted
+                  FROM pg_roles WHERE rolname = current_user""")
+    if role["unrestricted"] and not settings.DEBUG and not settings.ALLOW_OWNER_DB_ROLE:
+        logger.critical("The API is connected as a database role that bypasses row-level security. "
+                        "Set APP_DB_USER and APP_DB_PASSWORD (or point DATABASE_URL at the restricted role).")
+        return Response({"status": "unsafe_database_role"}, status=503)
+    if role["unrestricted"] and not settings.DEBUG:
+        logger.warning("API is connected as a database role that bypasses row-level security; "
+                       "ALLOW_OWNER_DB_ROLE is set")
     return Response({"status": "ok"})
 
 
 @ensure_csrf_cookie
-@api_view(["GET"])
+@public_route(["GET"])
 def csrf_cookie(request):
     return Response({"csrf_token": get_token(request)})
 
 
-@api_view(["GET"])
-def customer_access(request):
-    access = access_from_request(request)
+@guest_route(["GET"])
+def customer_access(request, principal):
+    access = principal.access
     table = one("SELECT label FROM dining_table WHERE id = %s AND active", [access["table_id"]])
     if not table:
         raise DomainError("ACCESS_EXPIRED", "Scan the table QR code again.", 401)
     return Response({"outlet_id": access["outlet_id"], "table_label": table["label"]})
 
 
-@api_view(["GET"])
+@public_route(["GET"], tenant_from="outlet")
 def outlet_config(request, outlet_id):
     return Response(catalog.outlet_config(outlet_id))
 
 
-@api_view(["GET"])
+@public_route(["GET"], tenant_from="outlet")
 def outlet_menu(request, outlet_id):
     return Response(catalog.outlet_menu(outlet_id))
 
 
 @never_cache
-@api_view(["GET"])
+@public_route(["GET"], limit=limits.QR_SCAN)
 def qr_bootstrap(request, token):
     raw, access = services.bootstrap_access(token)
     url = f"{settings.FRONTEND_URL}/menu?{urlencode({'outlet': str(access['outlet_id'])})}"
@@ -69,10 +84,9 @@ def qr_bootstrap(request, token):
     return response
 
 
-@api_view(["GET", "POST"])
-@require_csrf
-def orders(request):
-    access = access_from_request(request, allow_revoked=request.method == "POST")
+@guest_route(["GET", "POST"], limit=limits.ORDER, allow_revoked_for=("POST",))
+def orders(request, principal):
+    access = principal.access
     if request.method == "GET":
         owned = all_rows("SELECT id FROM orders WHERE browser_access_id = %s ORDER BY placed_at, id", [access["id"]])
         return Response({"orders": [services.order_snapshot(row["id"]) for row in owned]})
@@ -83,19 +97,17 @@ def orders(request):
     return Response(services.order_snapshot(order_id), status=201 if created else 200)
 
 
-@api_view(["GET"])
-def order_detail(request, order_id):
-    access = access_from_request(request)
-    owned = one("SELECT id FROM orders WHERE id = %s AND browser_access_id = %s", [order_id, access["id"]])
+@guest_route(["GET"])
+def order_detail(request, principal, order_id):
+    owned = one("SELECT id FROM orders WHERE id = %s AND browser_access_id = %s", [order_id, principal.id])
     if not owned:
         raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
     return Response(services.order_snapshot(order_id))
 
 
-@api_view(["POST"])
-@require_csrf
-def service_requests(request):
-    access = access_from_request(request)
+@guest_route(["POST"], limit=limits.SERVICE_REQUEST)
+def service_requests(request, principal):
+    access = principal.access
     serializer = ServiceRequestInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     kind = serializer.validated_data["kind"]
@@ -124,76 +136,88 @@ def service_requests(request):
         return Response(saved, status=201)
 
 
-@api_view(["POST"])
-@require_csrf
+@public_route(["POST"], limit=limits.LOGIN_IP)
 def staff_login(request):
     serializer = StaffLoginInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     email = serializer.validated_data["email"].strip().lower()
-    user = one("SELECT id, email, full_name, password FROM staff_user WHERE lower(email) = %s AND is_active", [email])
-    if not user or not check_password(serializer.validated_data["password"], user["password"]):
+    # Per-address first: once an address is blocked it stops counting towards the account-wide
+    # ceiling, so a single attacker cannot lock the account out for everyone else.
+    limits.LOGIN_EMAIL.hit(f"{email}|{limits.client_ip(request)}")
+    limits.LOGIN_EMAIL_GLOBAL.hit(email)
+    user = one("SELECT id, email, full_name, password FROM resolve_staff_login(%s)", [email])
+    matches = check_password(serializer.validated_data["password"], user["password"] if user else _DUMMY_HASH)
+    if not user or not matches:
         raise DomainError("INVALID_CREDENTIALS", "Invalid email or password.", 401)
-    signed = signing.dumps({"uid": str(user["id"])}, salt="dinebridge.staff", compress=True)
+    TenantContext.set(staff_id=user["id"])
+    raw = SessionStore.create(user["id"], request)
+    execute("UPDATE staff_user SET last_login = now() WHERE id = %s", [user["id"]])
     response = Response({"id": user["id"], "email": user["email"], "full_name": user["full_name"]})
-    response.set_cookie(STAFF_COOKIE, signed, **cookie_options(STAFF_MAX_AGE))
+    response.set_cookie(SessionStore.COOKIE, raw, **cookie_options(SessionStore.MAX_AGE))
     return response
 
 
-@api_view(["POST"])
-@require_csrf
+@public_route(["POST"])
 def staff_logout(request):
+    principal = SessionStore.resolve(request.COOKIES.get(SessionStore.COOKIE))
+    if principal:
+        TenantContext.set(staff_id=principal.id)
+        SessionStore.revoke(principal.session_id)
     response = Response({"status": "logged_out"})
-    response.delete_cookie(STAFF_COOKIE, path="/")
+    response.delete_cookie(SessionStore.COOKIE, path="/")
     return response
 
 
-@api_view(["GET"])
-def staff_me(request):
-    user = staff_from_request(request)
+@staff_route(["GET"])
+def staff_me(request, principal, target):
     memberships = all_rows(
         "SELECT tenant_id, outlet_id, role FROM staff_membership WHERE user_id = %s AND active ORDER BY role",
-        [user["id"]],
+        [principal.id],
     )
-    return Response({**user, "memberships": memberships})
+    return Response({"id": principal.id, "email": principal.email, "full_name": principal.full_name,
+                     "memberships": memberships})
 
 
-@api_view(["GET"])
-def staff_outlets(request):
-    user = staff_from_request(request)
-    outlets = all_rows(
-        """SELECT o.id, o.tenant_id, o.brand_id, o.name, o.slug,
-                  o.ordering_enabled, b.display_name AS brand_name,
-                  EXISTS (SELECT 1 FROM staff_membership bm
-                          WHERE bm.user_id = %s AND bm.active AND bm.tenant_id = o.tenant_id
-                            AND bm.outlet_id IS NULL AND bm.role IN ('OWNER', 'MANAGER')) AS can_edit_brand,
-                  ARRAY(SELECT DISTINCT sm.role FROM staff_membership sm
-                        WHERE sm.user_id = %s AND sm.active AND sm.tenant_id = o.tenant_id
-                          AND (sm.outlet_id IS NULL OR sm.outlet_id = o.id)
-                        ORDER BY sm.role) AS roles
-           FROM outlet o JOIN brand b ON b.id = o.brand_id
-           JOIN tenant t ON t.id = o.tenant_id
-           WHERE o.active AND b.active AND t.active
-             AND EXISTS (SELECT 1 FROM staff_membership sm
-                         WHERE sm.user_id = %s AND sm.active AND sm.tenant_id = o.tenant_id
-                           AND (sm.outlet_id IS NULL OR sm.outlet_id = o.id))
-           ORDER BY b.display_name, o.name""",
-        [user["id"], user["id"], user["id"]],
-    )
+@staff_route(["GET"])
+def staff_outlets(request, principal, target):
+    tenants = all_rows("SELECT DISTINCT tenant_id FROM staff_membership WHERE user_id = %s AND active",
+                       [principal.id])
+    outlets = []
+    for tenant in tenants:
+        # Outlets are tenant rows: read each tenant under its own context.
+        TenantContext.set(tenant_id=tenant["tenant_id"], staff_id=principal.id)
+        outlets += all_rows(
+            """SELECT o.id, o.tenant_id, o.brand_id, o.name, o.slug,
+                      o.ordering_enabled, b.display_name AS brand_name,
+                      EXISTS (SELECT 1 FROM staff_membership bm
+                              WHERE bm.user_id = %s AND bm.active AND bm.tenant_id = o.tenant_id
+                                AND bm.outlet_id IS NULL AND bm.role IN ('OWNER', 'MANAGER')) AS can_edit_brand,
+                      ARRAY(SELECT DISTINCT sm.role FROM staff_membership sm
+                            WHERE sm.user_id = %s AND sm.active AND sm.tenant_id = o.tenant_id
+                              AND (sm.outlet_id IS NULL OR sm.outlet_id = o.id)
+                            ORDER BY sm.role) AS roles
+               FROM outlet o JOIN brand b ON b.id = o.brand_id
+               JOIN tenant t ON t.id = o.tenant_id
+               WHERE o.active AND b.active AND t.active
+                 AND EXISTS (SELECT 1 FROM staff_membership sm
+                             WHERE sm.user_id = %s AND sm.active AND sm.tenant_id = o.tenant_id
+                               AND (sm.outlet_id IS NULL OR sm.outlet_id = o.id))""",
+            [principal.id, principal.id, principal.id],
+        )
+    outlets.sort(key=lambda row: (row["brand_name"], row["name"]))
     return Response({"outlets": outlets})
 
 
-@api_view(["GET", "POST"])
-@require_csrf
-def staff_tables(request, outlet_id):
+@staff_route(["GET", "POST"], entity="outlet")
+def staff_tables(request, principal, target, outlet_id):
     if request.method == "POST":
-        return admin_views.create_table(request, outlet_id)
-    require_outlet_role(request, outlet_id, {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
+        AccessPolicy.require_role(target, MANAGERS)
+        return admin_views.create_table(request, principal, outlet_id)
     return Response(staff.tables_snapshot(outlet_id))
 
 
-@api_view(["GET"])
-def staff_catalogue(request, outlet_id):
-    require_outlet_role(request, outlet_id, {"OWNER", "MANAGER"})
+@staff_route(["GET"], entity="outlet", roles=MANAGERS)
+def staff_catalogue(request, principal, target, outlet_id):
     rows = all_rows(
         """SELECT c.id AS category_id, c.name AS category_name, c.display_order AS category_order,
                   mi.id AS item_id, mi.name AS item_name, mi.description, mi.dietary_type,
@@ -223,15 +247,13 @@ def staff_catalogue(request, outlet_id):
     return Response({"outlet_id": outlet_id, "items": rows})
 
 
-@api_view(["GET"])
-def staff_queue(request, outlet_id):
-    require_outlet_role(request, outlet_id, {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
+@staff_route(["GET"], entity="outlet")
+def staff_queue(request, principal, target, outlet_id):
     return Response({"outlet_id": outlet_id, "lines": staff.kitchen_queue(outlet_id)})
 
 
-@api_view(["GET"])
-def staff_requests(request, outlet_id):
-    require_outlet_role(request, outlet_id, {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
+@staff_route(["GET"], entity="outlet")
+def staff_requests(request, principal, target, outlet_id):
     rows = all_rows(
         """SELECT sr.id, sr.visit_id, sr.kind, sr.requested_at, dt.label AS table_label
            FROM service_request sr JOIN dining_visit dv ON dv.id = sr.visit_id
@@ -242,89 +264,58 @@ def staff_requests(request, outlet_id):
     return Response({"outlet_id": outlet_id, "requests": rows})
 
 
-@api_view(["GET"])
-def staff_visit_orders(request, visit_id):
-    _visit_staff(request, visit_id, {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
+@staff_route(["GET"], entity="visit")
+def staff_visit_orders(request, principal, target, visit_id):
     orders_for_visit = all_rows("SELECT id FROM orders WHERE visit_id = %s ORDER BY placed_at, id", [visit_id])
     return Response({"visit_id": visit_id,
                      "orders": [services.order_snapshot(row["id"]) for row in orders_for_visit],
                      "reconciliation": staff.reconciliation(visit_id)})
 
 
-@api_view(["POST"])
-@require_csrf
-def staff_order_seen(request, order_id):
-    order = one("SELECT outlet_id FROM orders WHERE id = %s", [order_id])
-    if not order:
-        raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
-    user, _ = require_outlet_role(request, order["outlet_id"], {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
-    staff.mark_seen(order_id, user["id"])
+@staff_route(["POST"], entity="order")
+def staff_order_seen(request, principal, target, order_id):
+    staff.mark_seen(order_id, principal.id)
     return Response({"id": order_id, "seen": True})
 
 
-@api_view(["PATCH"])
-@require_csrf
-def staff_line_progress(request, line_id):
+@staff_route(["PATCH"], entity="line", roles={"OWNER", "MANAGER", "KITCHEN", "WAITER"})
+def staff_line_progress(request, principal, target, line_id):
     serializer = ProgressInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    target = one("SELECT outlet_id FROM order_line WHERE id = %s", [line_id])
-    if not target:
-        raise DomainError("LINE_NOT_FOUND", "Order line not found.", 404)
-    roles = ({"OWNER", "MANAGER"} if data["to_state"] == "CANCELLED" else
-             {"OWNER", "MANAGER", "WAITER"} if data["to_state"] == "SERVED" else
-             {"OWNER", "MANAGER", "KITCHEN"})
-    user, _ = require_outlet_role(request, target["outlet_id"], roles)
-    return Response(staff.progress_line(line_id, user["id"], data["to_state"],
+    AccessPolicy.require_role(target, MANAGERS if data["to_state"] == "CANCELLED" else
+                              {"OWNER", "MANAGER", "WAITER"} if data["to_state"] == "SERVED" else
+                              {"OWNER", "MANAGER", "KITCHEN"})
+    return Response(staff.progress_line(line_id, principal.id, data["to_state"],
                                         data["quantity"], data["expected_revision"], data["reason"],
                                         data.get("from_state")))
 
 
-def _visit_staff(request, visit_id, roles):
-    visit = one("SELECT outlet_id FROM dining_visit WHERE id = %s", [visit_id])
-    if not visit:
-        raise DomainError("VISIT_NOT_FOUND", "Visit not found.", 404)
-    user, _ = require_outlet_role(request, visit["outlet_id"], roles)
-    return user
+@staff_route(["POST"], entity="visit", roles={"OWNER", "MANAGER", "CASHIER"})
+def staff_checkout(request, principal, target, visit_id):
+    return Response(staff.start_checkout(visit_id, principal.id))
 
 
-@api_view(["POST"])
-@require_csrf
-def staff_checkout(request, visit_id):
-    user = _visit_staff(request, visit_id, {"OWNER", "MANAGER", "CASHIER"})
-    return Response(staff.start_checkout(visit_id, user["id"]))
+@staff_route(["POST"], entity="visit", roles={"OWNER", "MANAGER", "CASHIER"})
+def staff_cancel_checkout(request, principal, target, visit_id):
+    return Response(staff.cancel_checkout(visit_id, principal.id))
 
 
-@api_view(["POST"])
-@require_csrf
-def staff_cancel_checkout(request, visit_id):
-    user = _visit_staff(request, visit_id, {"OWNER", "MANAGER", "CASHIER"})
-    return Response(staff.cancel_checkout(visit_id, user["id"]))
-
-
-@api_view(["POST"])
-@require_csrf
-def staff_complete_billing(request, visit_id):
-    user = _visit_staff(request, visit_id, {"OWNER", "MANAGER", "CASHIER"})
+@staff_route(["POST"], entity="visit", roles={"OWNER", "MANAGER", "CASHIER"})
+def staff_complete_billing(request, principal, target, visit_id):
     serializer = BillingInput(data=request.data)
     serializer.is_valid(raise_exception=True)
-    closure, created = staff.complete_billing(visit_id, user["id"], serializer.validated_data)
+    closure, created = staff.complete_billing(visit_id, principal.id, serializer.validated_data)
     return Response(closure, status=201 if created else 200)
 
 
-@api_view(["POST"])
-@require_csrf
-def staff_resolve_request(request, request_id):
-    target = one("SELECT outlet_id FROM service_request WHERE id = %s", [request_id])
-    if not target:
-        raise DomainError("REQUEST_NOT_FOUND", "Service request not found.", 404)
-    user, _ = require_outlet_role(request, target["outlet_id"], {"OWNER", "MANAGER", "WAITER", "CASHIER"})
-    return Response(staff.resolve_request(request_id, user["id"]))
+@staff_route(["POST"], entity="request", roles={"OWNER", "MANAGER", "WAITER", "CASHIER"})
+def staff_resolve_request(request, principal, target, request_id):
+    return Response(staff.resolve_request(request_id, principal.id))
 
 
-@api_view(["GET"])
-def staff_events(request, outlet_id):
-    require_outlet_role(request, outlet_id, {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
+@staff_route(["GET"], entity="outlet")
+def staff_events(request, principal, target, outlet_id):
     after = _event_cursor(request)
     if _cursor_expired(outlet_id, after):
         return Response({"resync_required": True}, status=409)
@@ -359,9 +350,22 @@ def _cursor_expired(outlet_id, after):
     return old["id"] is not None and after <= old["id"]
 
 
-@api_view(["GET"])
-def staff_event_stream(request, outlet_id):
-    require_outlet_role(request, outlet_id, {"OWNER", "MANAGER", "CASHIER", "KITCHEN", "WAITER"})
+def _poll_events(tenant_id, staff_id, outlet_id, cursor):
+    """The stream outlives its request, so each poll sets and clears its own context."""
+    TenantContext.set(tenant_id=tenant_id, staff_id=staff_id)
+    try:
+        return all_rows(
+            """SELECT id, event_type, payload, created_at FROM domain_event
+               WHERE outlet_id = %s AND id > %s AND created_at > now() - interval '7 days'
+               ORDER BY id LIMIT 100""",
+            [outlet_id, cursor],
+        )
+    finally:
+        TenantContext.clear()
+
+
+@staff_route(["GET"], entity="outlet")
+def staff_event_stream(request, principal, target, outlet_id):
     after = _event_cursor(request)
     if _cursor_expired(outlet_id, after):
         return Response({"resync_required": True}, status=409)
@@ -372,12 +376,8 @@ def staff_event_stream(request, outlet_id):
         deadline = loop.time() + 30
         last_heartbeat = loop.time()
         while loop.time() < deadline:
-            rows = await sync_to_async(all_rows, thread_sensitive=True)(
-                """SELECT id, event_type, payload, created_at FROM domain_event
-                   WHERE outlet_id = %s AND id > %s AND created_at > now() - interval '7 days'
-                   ORDER BY id LIMIT 100""",
-                [outlet_id, cursor],
-            )
+            rows = await sync_to_async(_poll_events, thread_sensitive=True)(
+                target.tenant_id, principal.id, outlet_id, cursor)
             for row in rows:
                 cursor = row["id"]
                 data = json.dumps(row, cls=DjangoJSONEncoder, separators=(",", ":"))

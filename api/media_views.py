@@ -8,15 +8,14 @@ from django.conf import settings
 from django.db import transaction
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
-from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from api.admin_views import _brand_event
-from api.auth import require_tenant_role
 from api.catalog import _asset_url
-from api.csrf import require_csrf
 from api.db import all_rows, one
 from api.errors import DomainError
+from api.security import limits
+from api.security.policy import MANAGERS, staff_route
 
 
 register_heif_opener(thumbnails=False)
@@ -66,11 +65,9 @@ def _prepare(upload):
         raise DomainError("INVALID_IMAGE", "Upload a valid JPEG, PNG, WebP, or HEIC photo.", 422)
 
 
-@api_view(["GET", "POST"])
-@require_csrf
-def item_images(request, item_id):
+@staff_route(["GET", "POST"], entity="item", roles=MANAGERS, scope="tenant", limit=limits.UPLOAD)
+def item_images(request, principal, target, item_id):
     item = _item(item_id)
-    user = require_tenant_role(request, item["tenant_id"], {"OWNER", "MANAGER"})
     if request.method == "GET":
         return Response({"images": _images(item_id)})
 
@@ -108,7 +105,7 @@ def item_images(request, item_id):
                        VALUES (%s, %s, %s, %s, %s) RETURNING id""",
                     [item["tenant_id"], item["brand_id"], item_id, asset["id"], count["last_order"] + offset],
                 )
-            _brand_event({"id": item["brand_id"], "tenant_id": item["tenant_id"]}, user["id"],
+            _brand_event({"id": item["brand_id"], "tenant_id": item["tenant_id"]}, principal.id,
                          "catalogue.images_added", "menu_item", item_id)
         committed = True
     finally:
@@ -118,17 +115,15 @@ def item_images(request, item_id):
     return Response({"images": _images(item_id)}, status=201)
 
 
-@api_view(["DELETE"])
-@require_csrf
-def item_image_remove(request, item_id, image_id):
+@staff_route(["DELETE"], entity="item", roles=MANAGERS, scope="tenant")
+def item_image_remove(request, principal, target, item_id, image_id):
     item = _item(item_id)
-    user = require_tenant_role(request, item["tenant_id"], {"OWNER", "MANAGER"})
     with transaction.atomic():
         target = one("SELECT id FROM menu_item_image WHERE id = %s AND item_id = %s AND active FOR UPDATE",
                      [image_id, item_id])
         if not target:
             raise DomainError("IMAGE_NOT_FOUND", "Photo not found.", 404)
         one("UPDATE menu_item_image SET active = false WHERE id = %s RETURNING id", [image_id])
-        _brand_event({"id": item["brand_id"], "tenant_id": item["tenant_id"]}, user["id"],
+        _brand_event({"id": item["brand_id"], "tenant_id": item["tenant_id"]}, principal.id,
                      "catalogue.image_removed", "menu_item", item_id)
     return Response({"images": _images(item_id)})

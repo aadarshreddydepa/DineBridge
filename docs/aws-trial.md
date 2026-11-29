@@ -1,6 +1,6 @@
 # AWS trial deployment (one EC2 instance)
 
-This is a learning and demonstration deployment. It runs PostgreSQL, Django, and the React site on one EC2 instance with Docker Compose. Caddy serves HTTPS and routes `/api/*` and `/q/*` to Django, so guest and staff cookies stay on the same origin. PostgreSQL is reachable only inside the Docker network. It has one server and no automatic off-instance backups; do not use it for live restaurant service.
+This is a learning and demonstration deployment. It runs PostgreSQL, Redis, Django, and the React site on one EC2 instance with Docker Compose. Caddy serves HTTPS and routes `/api/*` and `/q/*` to Django, so guest and staff cookies stay on the same origin. PostgreSQL is reachable only inside the Docker network. It has one server and no automatic off-instance backups; do not use it for live restaurant service.
 
 ## 1. Before launching an instance
 
@@ -81,11 +81,16 @@ cd ~/dinebridge
 bash deploy/init-aws-env.sh YOUR_HOSTNAME
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml config --quiet
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml build
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d db api
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d db redis
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm api python db/migrate.py
-sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d web
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm api python db/set_app_password.py
+sed -i 's/^APP_DB_USER=.*/APP_DB_USER=dinebridge_app/' deploy/aws.env
+grep '^APP_DB_USER=' deploy/aws.env
+sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml up -d api web
 sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml ps
 ```
+
+The order matters. `init-aws-env.sh` writes `APP_DB_USER=` empty. The migrations create the restricted database role `dinebridge_app`, `db/set_app_password.py` gives it the generated `APP_DB_PASSWORD`, and the `sed` line then tells the API to connect as that role; `grep` must print `APP_DB_USER=dinebridge_app`. If `APP_DB_USER` is left empty, the API connects as the database owner, `/healthz` returns 503 `{"status":"unsafe_database_role"}`, the `api` container never becomes healthy, and `web` does not start.
 
 Use a hostname without `https://` when running `init-aws-env.sh`. It creates unique database and Django secrets in `deploy/aws.env` with file mode 600. Keep this file private and back it up securely. Caddy obtains and renews a public HTTPS certificate; initial issuance can take a few minutes. Ports 80 and 443 must reach the instance, and the hostname must resolve to its public IP.
 
@@ -129,7 +134,7 @@ The key stays in the ignored `deploy/aws.env` file on EC2 and is passed only to 
 
 ## 6. Operate or stop the trial
 
-From `~/dinebridge` on EC2, inspect logs with `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml logs --tail=100 api web`. To deploy code changes, commit and push on your Mac, then run these commands on EC2. For a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning. Run migrations from the newly built image before starting the updated API:
+From `~/dinebridge` on EC2, inspect logs with `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml logs --tail=100 api web`. To deploy code changes, commit and push on your Mac, then run these commands on EC2. For a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning. Run migrations from the newly built image before starting the updated API. If this deployment was created before the phase 1 security release (its `deploy/aws.env` has no `APP_DB_PASSWORD`, or `APP_DB_USER` is empty), do not use the commands below for that one update; follow "Upgrading an existing deployment to the phase 1 security release" in [deployment.md](deployment.md) instead.
 
 ```sh
 cd ~/dinebridge

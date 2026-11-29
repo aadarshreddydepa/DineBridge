@@ -15,8 +15,9 @@ COPY --chown=app:app api /app/api
 COPY --chown=app:app dinebridge /app/dinebridge
 COPY --chown=app:app db/migrations /app/db/migrations
 COPY --chown=app:app db/migrate.py /app/db/migrate.py
+COPY --chown=app:app db/set_app_password.py /app/db/set_app_password.py
 RUN mkdir -p /app/uploads && chown app:app /app/uploads
 
 USER app
 EXPOSE 8000
-CMD ["sh", "-c", "exec gunicorn dinebridge.asgi:application -k uvicorn_worker.UvicornWorker --workers 1 --bind 0.0.0.0:${PORT:-8000}"]
+CMD ["sh", "-c", "exec gunicorn dinebridge.asgi:application -k uvicorn_worker.UvicornWorker --workers ${WEB_CONCURRENCY:-3} --bind 0.0.0.0:${PORT:-8000}"]
