@@ -31,6 +31,12 @@ def append_event(tenant_id, outlet_id, event_type, payload, visit_id=None):
     return event["id"]
 
 
+def emit(tenant_id, outlet_id, events, visit_id=None):
+    """Append several (event_type, payload) pairs in order. Last in the transaction, like append_event."""
+    for event_type, payload in events:
+        append_event(tenant_id, outlet_id, event_type, payload, visit_id)
+
+
 def audit(tenant_id, outlet_id, actor_id, action, entity_type, entity_id, reason=None, before=None, after=None):
     execute(
         """INSERT INTO audit_event(tenant_id, outlet_id, actor_id, action, entity_type,
