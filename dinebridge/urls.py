@@ -91,6 +91,9 @@ urlpatterns = [
     path("api/v1/staff/bills/<uuid:bill_id>/payments", billing_views.bill_payments),
     path("api/v1/staff/payments/<uuid:payment_id>/reverse", billing_views.payment_reverse),
     path("api/v1/staff/bills/<uuid:bill_id>/tips", billing_views.bill_tips),
+    path("api/v1/staff/bills/<uuid:bill_id>/void", billing_views.bill_void),
+    path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
+    path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),
 ]
 
 if settings.DEBUG:

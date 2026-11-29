@@ -3,9 +3,9 @@ from rest_framework.response import Response
 
 from api.billing import config, service
 from api.billing.payments import PaymentService
-from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, IssueInput,
-                                     LegalProfileInput, PaymentInput, ReverseInput, TaxCategoryInput,
-                                     TaxCategoryUpdateInput, TipInput)
+from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, CreditNoteInput,
+                                     IssueInput, LegalProfileInput, PaymentInput, ReasonInput, ReverseInput,
+                                     TaxCategoryInput, TaxCategoryUpdateInput, TipInput)
 from api.security import limits
 from api.security.policy import MANAGERS, AccessPolicy, staff_route
 
@@ -125,3 +125,25 @@ def bill_tips(request, principal, target, bill_id):
     data = serializer.validated_data
     return _answer(*PaymentService.tip(bill_id, data["amount_paise"], data["method"], data["staff_user_id"],
                                        principal.id, _key(request)))
+
+
+@staff_route(["POST"], entity="bill", roles=MANAGERS, limit=limits.BILL_WRITE)
+def bill_void(request, principal, target, bill_id):
+    serializer = ReasonInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    service.void_bill(bill_id, principal.id, serializer.validated_data["reason"])
+    return Response(service.bill_detail(bill_id))
+
+
+@staff_route(["POST"], entity="bill", roles=MANAGERS, limit=limits.BILL_WRITE)
+def bill_credit_note(request, principal, target, bill_id):
+    serializer = CreditNoteInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    return _answer(*PaymentService.credit_note(bill_id, principal.id, data["reason"], data["refunds"], _key(request)))
+
+
+@staff_route(["POST"], entity="visit", roles=MANAGERS, limit=limits.BILL_WRITE)
+def visit_close_empty(request, principal, target, visit_id):
+    service.close_empty(visit_id, principal.id)
+    return Response({"visit_id": visit_id, "status": "CLOSED"})

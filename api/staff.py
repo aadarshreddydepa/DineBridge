@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import transaction
 
 from api import dispatch, eta, lines
+from api.billing import guard
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.policy import MANAGERS
@@ -256,6 +257,8 @@ def cancel_checkout(visit_id, actor_id):
         target, table, visit = locked_visit(visit_id)
         if visit["status"] != "CHECKOUT":
             raise DomainError("INVALID_VISIT_STATE", "Only checkout visits can return to ordering.", 409)
+        # An issued bill holds the visit in checkout. A manager voids it first.
+        guard.require_no_bill(visit_id)
         execute("UPDATE dining_visit SET status = 'OPEN', checkout_at = NULL, revision = revision + 1 WHERE id = %s", [visit_id])
         audit(target["tenant_id"], target["outlet_id"], actor_id, "visit.checkout_cancelled", "dining_visit", visit_id)
         append_event(target["tenant_id"], target["outlet_id"], "visit.checkout_cancelled", {"visit_id": str(visit_id)}, visit_id)
@@ -296,6 +299,8 @@ def complete_billing(visit_id, actor_id, billing):
                               "record its payment instead.", 409)
         if visit["status"] == "CLOSED":
             closure = one("SELECT * FROM closure_record WHERE visit_id = %s", [visit_id])
+            if not closure:  # closed by a paid bill, before the outlet went back to its own system
+                raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
             return closure, False
         if visit["status"] != "CHECKOUT":
             raise DomainError("INVALID_VISIT_STATE", "Start checkout before completing billing.", 409)

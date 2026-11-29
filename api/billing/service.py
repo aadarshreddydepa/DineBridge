@@ -573,3 +573,54 @@ def outlet_bills(outlet_id, business_date=None, status=None):
     for bill in bills:
         bill["due_paise"] = bill["total_paise"] - bill["paid_paise"] if bill["status"] == "ISSUED" else 0
     return {"outlet_id": outlet_id, "business_date": day, "bills": bills}
+
+
+# --- void, and a visit with nothing to bill ----------------------------------------------------
+
+def void_bill(bill_id, actor_id, reason):
+    """ISSUED -> VOID, before any money is kept. The number stays used; the visit stays in checkout
+    with its adjustments, ready for a corrected bill or for more orders. Voiding twice changes nothing."""
+    reason = (reason or "").strip()
+    found = one("SELECT visit_id FROM bill WHERE id = %s", [bill_id])
+    if not found:
+        raise DomainError("BILL_NOT_FOUND", "Bill not found.", 404)
+    with transaction.atomic():
+        target, table, visit = locked_visit(found["visit_id"])
+        bill = one("SELECT * FROM bill WHERE id = %s FOR UPDATE", [bill_id])
+        if bill["status"] == "VOID":
+            return
+        if bill["status"] != "ISSUED":
+            raise DomainError("BILL_NOT_ISSUED", "A paid bill cannot be voided. Issue a credit note instead.", 409)
+        if not reason:
+            raise DomainError("REASON_REQUIRED", "Say why this bill is being voided.", 422)
+        if paid_paise(bill_id) != 0:
+            raise DomainError("PAYMENTS_RECORDED", "Reverse the payments on this bill before voiding it.", 409)
+        from api.billing import payments  # payments imports this module
+        events = payments.reverse_tips(bill, actor_id, f"void-{bill_id}")
+        execute("UPDATE bill SET status = 'VOID', voided_at = now(), voided_by_id = %s, void_reason = %s WHERE id = %s",
+                [actor_id, reason, bill_id])
+        execute("SELECT bill_assert_consistent(%s)", [bill_id])
+        audit(target["tenant_id"], target["outlet_id"], actor_id, "bill.voided", "bill", bill_id, reason=reason,
+              before={"status": "ISSUED"}, after={"status": "VOID", "invoice_number": bill["invoice_number"]})
+        events.append(("bill.voided", {"bill_id": str(bill_id), "visit_id": str(bill["visit_id"]),
+                                       "invoice_number": bill["invoice_number"]}))
+        emit(target["tenant_id"], target["outlet_id"], events, bill["visit_id"])
+
+
+def close_empty(visit_id, actor_id):
+    """Close a visit in checkout that has nothing to bill (every unit cancelled, or no order at
+    all), without a bill. Works in either billing mode."""
+    with transaction.atomic():
+        target, table, visit = locked_visit(visit_id)
+        if visit["status"] == "CLOSED":
+            return
+        if visit["status"] != "CHECKOUT":
+            raise DomainError("INVALID_VISIT_STATE", "Start checkout before closing the table.", 409)
+        guard.require_no_bill(visit_id)
+        left = one("""SELECT coalesce(sum(ol.quantity - ol.cancelled_qty), 0)::integer AS billable
+                      FROM order_line ol JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = %s""", [visit_id])
+        if left["billable"]:
+            raise DomainError("VISIT_HAS_ORDERS", "This table has dishes to bill. Issue its bill instead.", 409)
+        events = _resolve_requests(visit_id, actor_id, only_bill=False)
+        events += close_visit(target, table, visit, actor_id, action="visit.closed_empty")
+        emit(target["tenant_id"], target["outlet_id"], events, visit_id)

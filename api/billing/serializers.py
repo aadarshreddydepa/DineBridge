@@ -173,3 +173,17 @@ class TipInput(serializers.Serializer):
     amount_paise = serializers.IntegerField(min_value=1, max_value=10**10)
     method = serializers.ChoiceField(choices=METHODS)
     staff_user_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+
+
+class ReasonInput(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+
+
+class CreditNoteInput(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+    refunds = TenderInput(many=True, required=False, default=list)
+
+    def validate_refunds(self, value):
+        if len(value) > 10:
+            raise serializers.ValidationError("A credit note has at most 10 refund tenders.")
+        return value
