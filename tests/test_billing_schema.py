@@ -12,7 +12,7 @@ from api import staff
 from api.db import all_rows, execute, one
 from api.errors import exception_handler
 from tests import billing
-from tests.factory import make_restaurant, make_staff, scan_and_order, set_ctx, sibling_outlet
+from tests.factory import make_restaurant, make_staff, make_table, scan_and_order, set_ctx, sibling_outlet
 
 READ_WRITE_NO_DELETE = {"SELECT": True, "INSERT": True, "UPDATE": True, "DELETE": False}
 INSERT_ONLY = {"SELECT": True, "INSERT": True, "UPDATE": False, "DELETE": False}
@@ -628,6 +628,22 @@ def test_a_hand_made_inconsistent_bill_cannot_commit(alpha):
     # Paying in full without marking the bill PAID is as wrong as marking it PAID without the money.
     tampered(bill_id, {"C9"}, lambda: billing.raw_payment(alpha, bill_id, billing.BASE["total_paise"]))
     tampered(bill_id, {"C9"}, lambda: execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [bill_id]))
+
+
+def test_an_adjustment_can_only_point_at_a_line_of_its_own_bill(alpha):
+    """The reference carries the bill: a line of another bill of the same outlet is no target."""
+    made = Tamperable(alpha)
+    made.bill()
+    _, second_qr = make_table(alpha, "T2")
+    other_bill = billing.raw_bill(alpha, billing.served_visit(alpha, qr_raw=second_qr, key="other-table")["visit_id"])
+    own_line = one("SELECT id FROM bill_line WHERE bill_id = %s", [made.bill_id])["id"]
+    other_line = one("SELECT id FROM bill_line WHERE bill_id = %s", [other_bill])["id"]
+    with pytest.raises(DatabaseError) as caught, transaction.atomic():
+        made.applied("LINE_DISCOUNT", bill_line_id=other_line, method="FIXED", value_paise=100)
+    assert caught.value.__cause__.sqlstate == "23503"   # the foreign key, at the statement
+    with transaction.atomic():   # its own line is a valid target (the sums are wrong: rolled back)
+        made.applied("LINE_DISCOUNT", bill_line_id=own_line, method="FIXED", value_paise=100)
+        transaction.set_rollback(True)
 
 
 def test_a_wrong_child_row_is_caught_after_the_bills_own_check_has_already_run(alpha):

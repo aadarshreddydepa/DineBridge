@@ -288,6 +288,9 @@ CREATE TABLE bill_line (
     CHECK (net_paise = gross_paise - line_discount_paise - bill_discount_share_paise AND net_paise >= 0),
   CONSTRAINT bill_line_quantity_check CHECK (quantity >= 1 AND complimentary_qty BETWEEN 0 AND quantity),
   UNIQUE (tenant_id, outlet_id, id),
+  -- What bill_adjustment references: with the bill in the key, an adjustment cannot name a line
+  -- of another bill.
+  UNIQUE (tenant_id, outlet_id, bill_id, id),
   UNIQUE (bill_id, line_no),
   UNIQUE (bill_id, order_line_id),
   FOREIGN KEY (tenant_id, outlet_id, bill_id) REFERENCES bill(tenant_id, outlet_id, id) ON DELETE RESTRICT,
@@ -337,7 +340,10 @@ CREATE TABLE bill_adjustment (
     CHECK ((kind IN ('LINE_DISCOUNT','COMPLIMENTARY')) = (bill_line_id IS NOT NULL)),
   UNIQUE (bill_id, visit_adjustment_id),
   FOREIGN KEY (tenant_id, outlet_id, bill_id) REFERENCES bill(tenant_id, outlet_id, id) ON DELETE RESTRICT,
-  FOREIGN KEY (tenant_id, outlet_id, bill_line_id) REFERENCES bill_line(tenant_id, outlet_id, id) ON DELETE RESTRICT,
+  -- Its own bill_id is part of the reference: the line belongs to this bill, not to another one
+  -- of the outlet.
+  FOREIGN KEY (tenant_id, outlet_id, bill_id, bill_line_id)
+    REFERENCES bill_line(tenant_id, outlet_id, bill_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, outlet_id, visit_adjustment_id)
     REFERENCES visit_adjustment(tenant_id, outlet_id, id) ON DELETE RESTRICT
 );
