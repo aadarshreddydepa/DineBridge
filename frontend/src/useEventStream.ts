@@ -44,11 +44,12 @@ export function useEventStream(
       const stream = new EventSource(`${base}${path}`, { withCredentials: true })
       source = stream
       lastActivity = Date.now()
-      // Only something actually delivered proves the connection works: a stream that opens and
-      // then stays silent keeps backing off.
-      const delivered = () => { lastActivity = Date.now(); failures = 0 }
+      // Only something actually delivered proves the connection works (the server sends an `hb`
+      // at once): a stream that opens and then stays silent, as behind a buffering proxy, is never
+      // called live and keeps backing off.
+      const delivered = () => { lastActivity = Date.now(); failures = 0; setStatus('live') }
       watchdog = window.setInterval(() => { if (Date.now() - lastActivity > SILENCE_MS) retryLater() }, 5000)
-      stream.onopen = () => { lastActivity = Date.now(); setStatus('live'); handler.current({ id: lastId, type: 'stream.open' }) }
+      stream.onopen = () => { lastActivity = Date.now(); handler.current({ id: lastId, type: 'stream.open' }) }
       // A named event: it reaches this listener only, never onmessage below.
       stream.addEventListener('hb', delivered)
       stream.onmessage = message => {

@@ -40,6 +40,9 @@ def frames_until(generator, done):
     return async_to_sync(consume)()
 
 
+OPENING = ["retry: 2000\n\n", "event: hb\ndata: 1\n\n"]  # delivered at once by every stream
+
+
 def has_id(event_id):
     return lambda frame: frame.startswith(f"id: {event_id}\n")
 
@@ -92,9 +95,9 @@ def test_replays_from_the_database_then_relays_live_without_duplicates():
     frames = frames_of(streams.event_stream(
         "outlet:x", 0, reader([event(1), event(2)]), streams.staff_frame,
         subscribe=subscriber(subscription), **QUICK))
-    assert frames[0] == "retry: 2000\n\n"
-    assert frames[1] == 'id: 1\ndata: {"id":1,"type":"order.placed","visit_id":null,"payload":{}}\n\n'
-    assert [data(frame)["id"] for frame in frames[1:]] == [1, 2, 3]
+    assert frames[:2] == OPENING
+    assert frames[2] == 'id: 1\ndata: {"id":1,"type":"order.placed","visit_id":null,"payload":{}}\n\n'
+    assert [data(frame)["id"] for frame in frames[2:]] == [1, 2, 3]
     assert subscription.closed
 
 
@@ -102,15 +105,17 @@ def test_replay_starts_after_the_cursor_and_reads_every_page():
     stored = [event(number) for number in range(1, 451)]
     frames = frames_of(streams.event_stream(
         "outlet:x", 2, reader(stored), streams.staff_frame, subscribe=subscriber(FakeSubscription()), **QUICK))
-    assert [data(frame)["id"] for frame in frames[1:]] == list(range(3, 451))
+    assert [data(frame)["id"] for frame in frames[2:]] == list(range(3, 451))
 
 
 def test_heartbeats_are_named_events_the_browser_can_see():
     """An SSE comment never reaches JavaScript; a named event does. No id: the cursor stays put."""
+    beats = []
     frames = frames_until(streams.event_stream(
         "outlet:x", 0, reader([]), streams.staff_frame, subscribe=subscriber(FakeSubscription()),
-        lifetime=5, heartbeat=0.02, catchup=5, fallback=5), lambda frame: frame.startswith("event:"))
-    assert frames == ["retry: 2000\n\n", "event: hb\ndata: 1\n\n"]
+        lifetime=5, heartbeat=0.02, catchup=5, fallback=5), lambda frame: beats.append(frame) or len(beats) == 3)
+    # One at once, so a healthy connection proves itself without waiting; then one per interval.
+    assert frames == OPENING + ["event: hb\ndata: 1\n\n"]
 
 
 def test_without_redis_it_polls_the_database():
@@ -125,7 +130,7 @@ def test_without_redis_it_polls_the_database():
     frames = frames_until(streams.event_stream(
         "outlet:x", 0, fetch, streams.staff_frame, subscribe=no_redis,
         lifetime=5, heartbeat=5, catchup=5, fallback=0.02), has_id(8))
-    assert [data(frame)["id"] for frame in frames[1:]] == [7, 8]
+    assert [data(frame)["id"] for frame in frames[2:]] == [7, 8]
     assert calls == [0, 0, 7]  # each read starts where the last one ended
 
 
@@ -134,7 +139,7 @@ def test_when_the_live_channel_fails_it_is_closed_and_the_database_takes_over():
     frames = frames_of(streams.event_stream(
         "outlet:x", 0, reader([event(4)]), streams.staff_frame,
         subscribe=subscriber(subscription, subscribe_calls), lifetime=1, heartbeat=5, catchup=5, fallback=0.05))
-    assert [data(frame)["id"] for frame in frames[1:]] == [4]
+    assert [data(frame)["id"] for frame in frames[2:]] == [4]
     assert subscription.closed
     # It retries the subscription once per fallback interval (about 20 times in this second), not
     # in a tight loop. The lower bound holds unless the runner stalls for most of the second.
@@ -158,7 +163,7 @@ def test_a_new_subscription_is_followed_by_a_database_read_straight_away():
     frames = frames_until(streams.event_stream(
         "outlet:x", 0, fetch, streams.staff_frame, subscribe=subscribe,
         lifetime=1, heartbeat=5, catchup=5, fallback=0.02), has_id(9))
-    assert [data(frame)["id"] for frame in frames[1:]] == [9]
+    assert [data(frame)["id"] for frame in frames[2:]] == [9]
     # However many reads came before it, the second subscription is followed at once by one more.
     assert log.count("subscribe") == 2 and log[-2:] == ["subscribe", "fetch"]
 
@@ -182,7 +187,7 @@ def test_catches_up_from_the_database_when_nothing_is_published():
     frames = frames_until(streams.event_stream(
         "outlet:x", 0, fetch, streams.staff_frame, subscribe=subscriber(FakeSubscription()),
         lifetime=5, heartbeat=5, catchup=0.02, fallback=5), has_id(5))
-    assert [data(frame)["id"] for frame in frames[1:]] == [5]
+    assert [data(frame)["id"] for frame in frames[2:]] == [5]
 
 
 def test_a_database_failure_ends_the_stream_and_releases_everything():
@@ -195,7 +200,7 @@ def test_a_database_failure_ends_the_stream_and_releases_everything():
         "outlet:x", 0, fetch, streams.staff_frame, subscribe=subscriber(subscription),
         on_close=lambda: closed.append(1), **QUICK))
     # The second retry tells the browser to wait 15 s, not 2 s, before piling onto a struggling database.
-    assert frames == ["retry: 2000\n\n", "retry: 15000\n\n"]
+    assert frames == OPENING + ["retry: 15000\n\n"]
     assert closed == [1] and subscription.closed
 
 
@@ -288,7 +293,7 @@ def test_the_generator_reads_the_real_database_on_the_callers_thread(alpha):
     scope = streams.Scope(tenant_id=alpha.tenant_id, outlet_id=alpha.outlet_id, staff_id=alpha.owner_id)
     fetch = sync_to_async(partial(streams.fetch_events, scope), thread_sensitive=True)
     frames = frames_of(streams.event_stream("outlet:x", 0, fetch, streams.staff_frame, subscribe=no_redis, **QUICK))
-    assert [data(frame)["type"] for frame in frames[1:]] == ["order.placed"]
+    assert [data(frame)["type"] for frame in frames[2:]] == ["order.placed"]
 
 
 def test_stream_cap_counts_open_streams_and_gives_slots_back():

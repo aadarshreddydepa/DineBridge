@@ -197,6 +197,9 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
 
     try:
         yield f"retry: {RETRY_MS}\n\n"
+        # At once: the client calls the stream live only when a frame arrives, so a connection
+        # that works proves it immediately and one behind a buffering proxy never does.
+        yield HEARTBEAT_FRAME
         # Subscribe before the first database read, so nothing published in between is missed.
         subscription = await try_subscribe()
         resubscribe_at = loop.time() + jittered(fallback)

@@ -25,6 +25,8 @@
    Do instead: only INSERT into `audit_event`, `domain_event`, `line_progress_event`, `closure_record` from API code; schema fixes go in a migration (owner role).
 9. **[2026-11-30] Events are signals; snapshots are the truth; streams outlive their request**
    Do instead: after a state change call `append_event` (it feeds the outbox) and let clients refetch; keep `streams.guest_frame` an allow-list (id and type only); read through `streams.fetch_events`. In tests drive stream generators with `async_to_sync` (no pytest-asyncio) and close an unread stream with the `close(response)` helper in `tests/test_stream_routes.py`: a plain `response.close()` runs `close_old_connections` and ends the test's transaction.
+10. **[2026-11-29] The test client sends no `Accept` header, so it hides content-negotiation failures (EventSource got 406 in every browser)**
+   Do instead: open stream routes in tests with `HTTP_ACCEPT="text/event-stream"` (the `sse()` helper in `tests/test_stream_routes.py`); declare a new stream route with `stream=True` on `staff_route`/`guest_route`. Every stream starts with `retry:` then one `hb` frame.
 
 ## Shell & Command Reliability
 1. **[2026-11-29] Catting several source files at once overflows tool output**

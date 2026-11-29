@@ -357,31 +357,44 @@ def _cursor_expired(outlet_id, after):
     return old["id"] is not None and after <= old["id"]
 
 
-def _open_stream(scope, after, render, cap, ident):
-    """Shared by both stream routes. The decorator has already authorized and set the context."""
+def _open_stream(scope, after, render, caps):
+    """Shared by both stream routes. The decorator has already authorized and set the context.
+    caps: (StreamCap, key) pairs; a slot is taken from each and all are given back on close."""
     # No cursor, or one too far back (streams.REPLAY_WINDOW): the client loads a snapshot when the
     # stream opens and needs only what happens next.
     cursor = streams.replay_start(scope.outlet_id, after)
-    release = cap.acquire(ident)
+    releases = []
+
+    def release():
+        for give_back in releases:
+            give_back()
+
+    try:
+        for cap, ident in caps:
+            releases.append(cap.acquire(ident))
+    except DomainError:
+        release()  # a later cap is full: the slots already taken must not wait for their expiry
+        raise
     fetch = sync_to_async(partial(streams.fetch_events, scope), thread_sensitive=True)
     return streams.sse_response(streams.event_stream(
         outbox.channel(scope.outlet_id), cursor, fetch, render, on_close=release))
 
 
-@staff_route(["GET"], entity="outlet")
+@staff_route(["GET"], entity="outlet", stream=True)
 def staff_event_stream(request, principal, target, outlet_id):
     # No 409 resync_required here (staff_events keeps it): an expired cursor is outside the replay
     # window or has nothing left to replay, and the client resyncs on every stream open anyway.
     scope = streams.Scope(tenant_id=target.tenant_id, outlet_id=outlet_id, staff_id=principal.id)
-    return _open_stream(scope, _event_cursor(request), streams.staff_frame, limits.STAFF_STREAMS,
-                        principal.session_id)
+    return _open_stream(scope, _event_cursor(request), streams.staff_frame,
+                        [(limits.STAFF_STREAMS, principal.session_id)])
 
 
-@guest_route(["GET"])
+@guest_route(["GET"], stream=True)
 def guest_event_stream(request, principal):
     """Only this guest's visit and menu changes, as event type and id; see streams.guest_frame."""
     access = principal.access
     scope = streams.Scope(tenant_id=access["tenant_id"], outlet_id=access["outlet_id"],
                           guest=True, visit_id=access["visit_id"])
     return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=access["visit_id"]),
-                        limits.GUEST_STREAMS, principal.id)
+                        [(limits.GUEST_STREAMS, principal.id),
+                         (limits.GUEST_ADDRESS_STREAMS, limits.client_ip(request))])

@@ -52,6 +52,13 @@ def test_every_response_carries_a_request_id(client):
     assert replaced != "bad id with spaces!" and len(replaced) == 32
 
 
+def test_a_request_id_ending_in_a_newline_is_replaced(client):
+    """`$` also matches before a trailing newline; the id is echoed in a header and written to logs."""
+    assert logs._REQUEST_ID.fullmatch("trace-abc-12345") and not logs._REQUEST_ID.fullmatch("trace-abc-12345\n")
+    replaced = client.get("/healthz", HTTP_X_REQUEST_ID="trace-abc-12345\n")["X-Request-ID"]
+    assert len(replaced) == 32 and "\n" not in replaced
+
+
 def test_the_access_line_names_the_route_and_never_the_qr_token(client, alpha, caplog):
     caplog.set_level(logging.INFO, logger="dinebridge.access")
     caplog.clear()

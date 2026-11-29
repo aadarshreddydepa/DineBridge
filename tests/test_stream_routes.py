@@ -23,6 +23,12 @@ def staff_stream(outlet_id):
     return f"/api/v1/staff/outlets/{outlet_id}/events/stream"
 
 
+def sse(client, path, **extra):
+    """Open a stream the way a browser's EventSource does. The test client sends no Accept header
+    by default, which hides content-negotiation failures (a 406 for every real browser)."""
+    return client.get(path, HTTP_ACCEPT="text/event-stream", **extra)
+
+
 def read_stream(response):
     """Run the response's async body to its end and return it as text."""
     async def consume():
@@ -41,8 +47,13 @@ def close(response):
         request_finished.connect(close_old_connections)
 
 
+OPENING = "retry: 2000\n\n" + streams.HEARTBEAT_FRAME  # what every stream delivers at once
+
+
 def events_in(body):
-    return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+    """The data of every frame except heartbeats."""
+    return [json.loads(frame.split("data: ", 1)[1]) for frame in body.split("\n\n")
+            if "data: " in frame and not frame.startswith("event: hb")]
 
 
 def event_ids(restaurant):
@@ -59,14 +70,98 @@ def quick_streams(monkeypatch):
 
 
 def test_staff_stream_opens_for_a_member_only(client, alpha, beta):
-    assert client.get(staff_stream(alpha.outlet_id)).status_code == 401
+    assert sse(client, staff_stream(alpha.outlet_id)).status_code == 401
     login(client, alpha.owner_email)
-    response = client.get(staff_stream(alpha.outlet_id))
+    response = sse(client, staff_stream(alpha.outlet_id))
     assert response.status_code == 200
     assert response["Content-Type"].startswith("text/event-stream")
     assert response["Cache-Control"] == "no-cache, no-transform" and response["X-Accel-Buffering"] == "no"
     close(response)
-    assert client.get(staff_stream(beta.outlet_id)).status_code == 403
+    assert sse(client, staff_stream(beta.outlet_id)).status_code == 403
+
+
+ACCEPTS = pytest.mark.parametrize("accept", ["text/event-stream", "*/*", "text/event-stream, */*;q=0.1", None])
+
+
+def get(client, path, accept):
+    return client.get(path, **({} if accept is None else {"HTTP_ACCEPT": accept}))
+
+
+def is_json_error(response, status, code):
+    return (response.status_code == status and response["Content-Type"] == "application/json"
+            and response.json()["code"] == code)
+
+
+@ACCEPTS
+def test_staff_stream_answers_an_eventsource_request_and_its_errors_are_json(client, alpha, beta, accept):
+    """EventSource sends Accept: text/event-stream. Neither the stream nor a refusal may be a 406."""
+    assert is_json_error(get(client, staff_stream(alpha.outlet_id), accept), 401, "AUTH_REQUIRED")
+    login(client, alpha.owner_email)
+    opened = [get(client, staff_stream(alpha.outlet_id), accept) for _ in range(4)]
+    for response in opened:
+        assert response.status_code == 200 and response["Content-Type"].startswith("text/event-stream")
+    refused = get(client, staff_stream(alpha.outlet_id), accept)
+    assert is_json_error(refused, 429, "TOO_MANY_STREAMS") and refused["Retry-After"] == "30"
+    for response in opened:
+        close(response)
+    assert is_json_error(get(client, staff_stream(beta.outlet_id), accept), 403, "FORBIDDEN")
+    assert is_json_error(get(client, staff_stream(uuid.uuid4()), accept), 404, "OUTLET_NOT_FOUND")
+
+
+@ACCEPTS
+def test_guest_stream_answers_an_eventsource_request_and_its_errors_are_json(alpha, accept):
+    guest = Client()
+    assert is_json_error(get(guest, GUEST, accept), 401, "ACCESS_REQUIRED")
+    scan_and_order(guest, alpha)
+    opened = [get(guest, GUEST, accept) for _ in range(3)]
+    for response in opened:
+        assert response.status_code == 200 and response["Content-Type"].startswith("text/event-stream")
+    assert is_json_error(get(guest, GUEST, accept), 429, "TOO_MANY_STREAMS")
+    for response in opened:
+        close(response)
+
+
+def test_stream_routes_refuse_a_client_that_accepts_neither_events_nor_json(client, alpha):
+    login(client, alpha.owner_email)
+    assert client.get(staff_stream(alpha.outlet_id), HTTP_ACCEPT="image/png").status_code == 406
+
+
+def test_other_routes_negotiate_as_before(client, alpha):
+    """The event-stream media type belongs to the two stream routes only."""
+    login(client, alpha.owner_email)
+    assert client.get("/api/v1/staff/me", HTTP_ACCEPT="text/event-stream").status_code == 406
+    assert client.get("/api/v1/staff/me", HTTP_ACCEPT="application/json").status_code == 200
+    assert client.get(f"/api/v1/staff/outlets/{alpha.outlet_id}/events",
+                      HTTP_ACCEPT="text/event-stream").status_code == 406
+
+
+def test_one_address_holds_at_most_twenty_guest_streams_across_accesses(alpha):
+    """One device can mint an access per scan: the per-access cap alone bounds nothing."""
+    opened = []
+    for _ in range(7):  # 7 accesses x 3 streams: the 21st stream is the last one
+        guest = Client()
+        assert guest.get(f"/q/{alpha.qr_raw}").status_code == 302
+        opened += [sse(guest, GUEST) for _ in range(3)]
+    assert [response.status_code for response in opened] == [200] * 20 + [429]
+    assert is_json_error(opened[-1], 429, "TOO_MANY_STREAMS")
+    # The refused request gave back its per-access slot: only the address is full.
+    elsewhere = sse(guest, GUEST, REMOTE_ADDR="198.51.100.7")
+    assert elsewhere.status_code == 200
+    other = Client(REMOTE_ADDR="198.51.100.8")
+    assert other.get(f"/q/{alpha.qr_raw}").status_code == 302
+    more = [sse(other, GUEST) for _ in range(3)]
+    assert [response.status_code for response in more] == [200] * 3
+    for response in opened[:-1] + [elsewhere] + more:
+        close(response)
+
+
+def test_a_finished_guest_stream_gives_both_its_slots_back(alpha, quick_streams):
+    guest = Client()
+    assert guest.get(f"/q/{alpha.qr_raw}").status_code == 302
+    for _ in range(22):  # more than the cap per access (3) and per address (20), one after another
+        response = sse(guest, GUEST)
+        assert response.status_code == 200
+        assert read_stream(response) == OPENING
 
 
 def test_staff_stream_replays_after_the_cursor_and_is_live_only_without_one(client, alpha, quick_streams):
@@ -76,14 +171,14 @@ def test_staff_stream_replays_after_the_cursor_and_is_live_only_without_one(clie
     ids = event_ids(alpha)
     login(client, alpha.owner_email)
 
-    replayed = read_stream(client.get(staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(ids["order.placed"])))
-    assert replayed.startswith("retry: 2000\n\n")
+    replayed = read_stream(sse(client, staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(ids["order.placed"])))
+    assert replayed.startswith(OPENING)
     assert events_in(replayed) == [{
         "id": ids["line.progress"], "type": "line.progress", "visit_id": order["visit_id"],
         "payload": {"line_id": order["lines"][0]["id"], "to_state": "PREPARING", "quantity": 2}}]
     assert f"id: {ids['line.progress']}\n" in replayed
 
-    assert events_in(read_stream(client.get(staff_stream(alpha.outlet_id)))) == []
+    assert events_in(read_stream(sse(client, staff_stream(alpha.outlet_id)))) == []
 
 
 def _menu_events(restaurant, count):
@@ -101,10 +196,10 @@ def test_a_cursor_outside_the_replay_window_replays_nothing_on_either_stream(cli
     ids = _menu_events(alpha, 8)
     login(client, alpha.owner_email)
     for cursor in (1, ids[-6], ids[-1] + 1, 2**62):  # too old, just too old, ahead of the newest
-        staff_body = read_stream(client.get(staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(cursor)))
-        assert staff_body == "retry: 2000\n\n"
-        assert read_stream(guest.get(GUEST, HTTP_LAST_EVENT_ID=str(cursor))) == "retry: 2000\n\n"
-        assert read_stream(guest.get(f"{GUEST}?after={cursor}")) == "retry: 2000\n\n"
+        staff_body = read_stream(sse(client, staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(cursor)))
+        assert staff_body == OPENING
+        assert read_stream(sse(guest, GUEST, HTTP_LAST_EVENT_ID=str(cursor))) == OPENING
+        assert read_stream(sse(guest, f"{GUEST}?after={cursor}")) == OPENING
 
 
 def test_a_cursor_inside_the_replay_window_replays_what_was_missed_in_order(client, alpha, quick_streams,
@@ -115,9 +210,9 @@ def test_a_cursor_inside_the_replay_window_replays_what_was_missed_in_order(clie
     ids = _menu_events(alpha, 8)
     login(client, alpha.owner_email)
     for cursor, missed in ((ids[-3], ids[-2:]), (ids[-5], ids[-4:])):  # the second is the oldest allowed
-        staff_body = read_stream(client.get(staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(cursor)))
+        staff_body = read_stream(sse(client, staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(cursor)))
         assert [event["id"] for event in events_in(staff_body)] == missed
-        assert events_in(read_stream(guest.get(GUEST, HTTP_LAST_EVENT_ID=str(cursor)))) == [
+        assert events_in(read_stream(sse(guest, GUEST, HTTP_LAST_EVENT_ID=str(cursor)))) == [
             {"id": event_id, "type": "menu.changed"} for event_id in missed]
 
 
@@ -135,9 +230,9 @@ def test_replay_start_honours_any_cursor_while_the_outlet_has_fewer_events_than_
 
 def test_a_fifth_staff_stream_is_refused(client, alpha):
     login(client, alpha.owner_email)
-    opened = [client.get(staff_stream(alpha.outlet_id)) for _ in range(4)]
+    opened = [sse(client, staff_stream(alpha.outlet_id)) for _ in range(4)]
     assert [response.status_code for response in opened] == [200] * 4
-    refused = client.get(staff_stream(alpha.outlet_id))
+    refused = sse(client, staff_stream(alpha.outlet_id))
     assert refused.status_code == 429 and refused.json()["code"] == "TOO_MANY_STREAMS"
     assert refused["Retry-After"] == "30"
     for response in opened:
@@ -147,16 +242,16 @@ def test_a_fifth_staff_stream_is_refused(client, alpha):
 def test_a_finished_stream_gives_its_slot_back(client, alpha, quick_streams):
     login(client, alpha.owner_email)
     for _ in range(6):  # more than the cap of 4, one after another
-        response = client.get(staff_stream(alpha.outlet_id))
+        response = sse(client, staff_stream(alpha.outlet_id))
         assert response.status_code == 200
         read_stream(response)
 
 
 def test_guest_stream_needs_table_access_and_ends_with_the_visit(alpha):
     guest = Client()
-    assert guest.get(GUEST).status_code == 401
+    assert sse(guest, GUEST).status_code == 401
     order = scan_and_order(guest, alpha)
-    response = guest.get(GUEST)
+    response = sse(guest, GUEST)
     assert response.status_code == 200 and response["Content-Type"].startswith("text/event-stream")
     close(response)
     set_ctx(alpha.tenant_id, alpha.owner_id)
@@ -164,7 +259,7 @@ def test_guest_stream_needs_table_access_and_ends_with_the_visit(alpha):
         staff.progress_line(order["lines"][0]["id"], alpha.owner_id, state, 2, revision, "")
     staff.start_checkout(order["visit_id"], alpha.owner_id)
     staff.complete_billing(order["visit_id"], alpha.owner_id, BILL)
-    assert guest.get(GUEST).status_code == 401  # billing revoked the access
+    assert sse(guest, GUEST).status_code == 401  # billing revoked the access
 
 
 def test_guest_stream_delivers_only_the_guests_own_visit_and_never_a_payload(alpha, quick_streams):
@@ -191,7 +286,7 @@ def test_guest_stream_delivers_only_the_guests_own_visit_and_never_a_payload(alp
     my_progress = all_rows("""SELECT id FROM domain_event WHERE event_type = 'line.progress' AND visit_id = %s""",
                            [order["visit_id"]])[0]["id"]
 
-    body = read_stream(mine.get(GUEST, HTTP_LAST_EVENT_ID=str(cursor)))
+    body = read_stream(sse(mine, GUEST, HTTP_LAST_EVENT_ID=str(cursor)))
     assert events_in(body) == [{"id": my_progress, "type": "line.progress"},
                                {"id": menu_event, "type": "menu.changed"}]
     for leaked in ("payload", "order_id", "line_id", "table_id", theirs.json()["id"], theirs.json()["visit_id"]):
@@ -201,9 +296,9 @@ def test_guest_stream_delivers_only_the_guests_own_visit_and_never_a_payload(alp
 def test_a_fourth_guest_stream_is_refused(alpha):
     guest = Client()
     scan_and_order(guest, alpha)
-    opened = [guest.get(GUEST) for _ in range(3)]
+    opened = [sse(guest, GUEST) for _ in range(3)]
     assert [response.status_code for response in opened] == [200] * 3
-    assert guest.get(GUEST).json()["code"] == "TOO_MANY_STREAMS"
+    assert sse(guest, GUEST).json()["code"] == "TOO_MANY_STREAMS"
     for response in opened:
         close(response)
 

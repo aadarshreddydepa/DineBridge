@@ -119,3 +119,6 @@ class StreamCap:
 
 STAFF_STREAMS = StreamCap("staff_streams", 4)  # keyed on the staff session
 GUEST_STREAMS = StreamCap("guest_streams", 3)  # keyed on the guest access
+# Keyed on the client address: one device can mint an access per scan, and every open stream
+# reads the database, so the per-access cap alone does not bound what one device can open.
+GUEST_ADDRESS_STREAMS = StreamCap("guest_address_streams", 20)

@@ -21,7 +21,7 @@ access_logger = logging.getLogger("dinebridge.access")
 # One dict per request. It is mutated in place, so values bound in the worker thread that runs
 # the view are visible to the middleware that created it.
 _context = contextvars.ContextVar("dinebridge_log_context", default=None)
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")  # used with fullmatch: `$` allows a trailing newline
 # Applied to text before it is JSON-encoded. A path is logged percent-decoded, so a token can hold
 # any character; _safe() below covers the ones this pattern stops at.
 _QR_PATH = re.compile(r"(/q/)[^\s?#]+")
@@ -85,7 +85,7 @@ def request_log_middleware(get_response):
 
     def middleware(request):
         supplied = request.META.get("HTTP_X_REQUEST_ID", "")
-        context = {"request_id": supplied if _REQUEST_ID.match(supplied) else uuid.uuid4().hex}
+        context = {"request_id": supplied if _REQUEST_ID.fullmatch(supplied) else uuid.uuid4().hex}
         token = _context.set(context)
         started = time.monotonic()
         status = 500

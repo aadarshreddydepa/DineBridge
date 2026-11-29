@@ -173,7 +173,7 @@ def test_scan_order_serve_bill(client, alpha):
     assert queue.status_code == 200 and len(queue.json()["lines"]) == 1, queue.content
     visit_orders = client.get(f"/api/v1/staff/visits/{visit_id}/orders")
     assert visit_orders.status_code == 200 and len(visit_orders.json()["orders"]) == 1, visit_orders.content
-    stream = client.get(f"/api/v1/staff/outlets/{outlet['id']}/events/stream")
+    stream = client.get(f"/api/v1/staff/outlets/{outlet['id']}/events/stream", HTTP_ACCEPT="text/event-stream")
     assert stream.status_code == 200 and stream["Content-Type"].startswith("text/event-stream")
     checkout = post(client, f"/api/v1/staff/visits/{visit_id}/checkout", {}, csrf)
     assert checkout.status_code == 200 and checkout.json()["status"] == "CHECKOUT", checkout.content
