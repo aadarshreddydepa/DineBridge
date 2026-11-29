@@ -1,10 +1,14 @@
 """The delivery worker: its database role, the notify trigger, and delivery itself."""
+import json
 import uuid
 
 import psycopg
 import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import override_settings
 
-from api import services
+from api import outbox, services
 from api.db import all_rows, one
 from tests.factory import make_restaurant, set_ctx
 
@@ -84,3 +88,87 @@ def test_api_role_reads_outbox_lag_through_the_function(alpha):
     assert one("SELECT count(*) AS n FROM outbox_entry")["n"] == 0
     status = one("SELECT pending, oldest_seconds FROM outbox_status()")
     assert status["pending"] >= 1 and status["oldest_seconds"] >= 0
+
+
+def _ids_sent(sent):
+    return [message["id"] for _, message in sent]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_delivers_in_event_order_and_marks_rows_processed(worker_db, committed):
+    first, second = _unique_restaurant(), _unique_restaurant()
+    early = _emit(first, 2)
+    middle = _emit(second, 1)
+    late = _emit(first, 1)
+    everything = early + middle + late
+    sent = []
+
+    def publish(channel, message):
+        sent.append((channel, json.loads(message)))
+
+    assert outbox.deliver_batch(worker_db, publish) == (4, 0)
+    assert _ids_sent(sent) == sorted(everything)
+    assert [message["id"] for channel, message in sent if channel == f"outlet:{first.outlet_id}"] == early + late
+    assert sent[0] == (f"outlet:{first.outlet_id}",
+                       {"id": early[0], "type": "test.ping", "visit_id": None, "payload": {"n": 0}})
+    rows = worker_db.execute(
+        "SELECT attempts, processed_at, last_error FROM outbox_entry WHERE event_id = ANY(%s)",
+        [everything]).fetchall()
+    assert len(rows) == 4
+    assert all(row["attempts"] == 1 and row["processed_at"] and row["last_error"] is None for row in rows)
+    assert outbox.deliver_batch(worker_db, publish) == (0, 0)
+    assert len(sent) == 4
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_failed_publish_backs_off_and_holds_back_only_that_outlet(worker_db, committed):
+    first, second = _unique_restaurant(), _unique_restaurant()
+    first_ids = _emit(first, 2)
+    second_ids = _emit(second, 1)
+
+    def broken(channel, message):
+        raise ConnectionError("redis is down")
+
+    assert outbox.deliver_batch(worker_db, broken) == (0, 1)
+    head = worker_db.execute(
+        """SELECT attempts, last_error, processed_at, next_attempt_at > now() AS waiting
+           FROM outbox_entry WHERE event_id = %s""", [first_ids[0]]).fetchone()
+    assert head == {"attempts": 1, "last_error": "ConnectionError: redis is down",
+                    "processed_at": None, "waiting": True}
+
+    sent = []
+
+    def publish(channel, message):
+        sent.append((channel, json.loads(message)))
+
+    # The first outlet's second event waits behind the failed one; the other outlet is not held up.
+    assert outbox.deliver_batch(worker_db, publish) == (1, 0)
+    assert _ids_sent(sent) == second_ids
+    worker_db.execute("UPDATE outbox_entry SET next_attempt_at = now() WHERE event_id = %s", [first_ids[0]])
+    assert outbox.deliver_batch(worker_db, publish) == (2, 0)
+    assert _ids_sent(sent) == second_ids + first_ids
+
+
+def test_backoff_doubles_up_to_thirty_seconds():
+    assert [outbox.backoff_seconds(attempts) for attempts in (1, 2, 3, 4, 5, 6, 50)] == [2, 4, 8, 16, 30, 30, 30]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_run_delivers_touches_the_alive_marker_and_stops(worker_db, committed):
+    restaurant = _unique_restaurant()
+    ids = _emit(restaurant, 2)
+    sent, beats = [], []
+    answers = iter([False, False])  # outer loop check, inner loop check, then stop
+
+    outbox.run(lambda channel, message: sent.append((channel, json.loads(message))),
+               lambda: next(answers, True), poll_seconds=0.05, alive=lambda: beats.append(1))
+    assert _ids_sent(sent) == ids
+    assert beats == [1]
+    # The advisory lock was released with the connection: a second run can take it.
+    answers = iter([False, False])
+    outbox.run(lambda channel, message: None, lambda: next(answers, True), poll_seconds=0.05)
+
+
+def test_run_outbox_refuses_to_start_without_redis():
+    with override_settings(REDIS_URL=""), pytest.raises(CommandError):
+        call_command("run_outbox")
