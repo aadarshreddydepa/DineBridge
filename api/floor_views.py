@@ -2,10 +2,12 @@
 the kitchen's bulk move and undo, and orders entered by staff."""
 from rest_framework.response import Response
 
-from api import dispatch, staff, visits
+from api import dispatch, services, staff, visits
 from api.errors import DomainError
+from api.security import limits
 from api.security.policy import MANAGERS, AccessPolicy, staff_route
-from api.serializers import AssignInput, DutyInput, OrderProgressInput, UndoInput, VoidInput
+from api.serializers import (AssignInput, DutyInput, OrderInput, OrderProgressInput, UndoInput,
+                             VoidInput)
 
 FLOOR = frozenset({"OWNER", "MANAGER", "WAITER"})  # the people who stand at tables
 
@@ -105,3 +107,12 @@ def line_undo(request, principal, target, line_id):
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
     return Response(staff.undo_line(line_id, principal.id, target.roles, data["expected_revision"], data["reason"]))
+
+
+@staff_route(["POST"], entity="table", roles=FLOOR, limit=limits.STAFF_ORDER)
+def table_orders(request, principal, target, table_id):
+    serializer = OrderInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    order_id, created = services.place_staff_order(table_id, principal.id, serializer.validated_data,
+                                                   request.headers.get("Idempotency-Key", ""))
+    return Response(services.order_snapshot(order_id), status=201 if created else 200)

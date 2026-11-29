@@ -307,6 +307,45 @@ def place_order(access, payload, idempotency_key):
         return order_id, True
 
 
+def place_staff_order(table_id, actor_id, payload, idempotency_key):
+    """An order entered by staff for the guests at a table. Neither the ordering pause nor the visit
+    gate applies: the pause stops guest phones, and staff are standing at the table."""
+    _check_key(idempotency_key)
+    request_hash = _canonical_hash(payload)
+    with transaction.atomic():
+        table = one(TABLE_FOR_UPDATE, [table_id])
+        if not table or not serving(table):
+            raise DomainError("TABLE_NOT_FOUND", "Table not found.", 404)
+        current = one(
+            "SELECT id, request_hash, created_by_staff_id FROM orders WHERE outlet_id = %s AND idempotency_key = %s",
+            [table["outlet_id"], idempotency_key],
+        )
+        if current:
+            if current["created_by_staff_id"] != actor_id or bytes(current["request_hash"]) != request_hash:
+                raise DomainError("IDEMPOTENCY_CONFLICT", "That key belongs to a different order.", 409)
+            return current["id"], False
+        visit = active_visit(table["id"])
+        if visit and visit["status"] == "PENDING":
+            raise DomainError("VISIT_PENDING", "Accept or reject the guests waiting at this table first.", 409,
+                              {"visit_id": str(visit["id"])})
+        if visit and visit["status"] == "CHECKOUT":
+            raise DomainError("VISIT_IN_CHECKOUT", "Billing has started for this table.", 409)
+        validated, subtotal = _validate_lines(table["outlet_id"], payload["lines"])
+
+        events = []
+        if not visit:
+            visit = start_visit(table, "OPEN", actor_id)
+            audit(table["tenant_id"], table["outlet_id"], actor_id, "visit.opened_by_staff", "dining_visit", visit["id"])
+            events.append(("visit.opened", {"visit_id": str(visit["id"]), "table_id": str(table["id"])}))
+        order_id, display_ref = _insert_order(table, visit, validated, subtotal, idempotency_key, request_hash,
+                                              staff_id=actor_id)
+        audit(table["tenant_id"], table["outlet_id"], actor_id, "order.placed_by_staff", "order", order_id)
+        events.append(("order.placed", {"order_id": str(order_id), "display_ref": display_ref,
+                                        "table_id": str(table["id"])}))
+        emit(table["tenant_id"], table["outlet_id"], events, visit["id"])
+        return order_id, True
+
+
 def order_snapshot(order_id, estimates=None, for_access=None):
     """estimates: eta.line_estimates(outlet_id), passed in by callers that return several orders.
     for_access: a guest's access ID; the snapshot then says whether that phone placed the order."""
