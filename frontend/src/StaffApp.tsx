@@ -75,10 +75,13 @@ export default function StaffApp() {
   useEffect(() => { setPendingOrdering(!!config?.ordering_enabled) }, [config?.ordering_enabled, outletId])
   useEffect(() => { if (!notice && !error) return; const timer = window.setTimeout(() => { setNotice(''); setError('') }, 4500); return () => window.clearTimeout(timer) }, [notice, error])
   const refreshTimer = useRef(0)
+  // The unseen-order total of the last refresh, and the outlet it was for.
+  const unseenBefore = useRef<{ outlet: string; count: number } | null>(null)
   const kitchenAlert = useKitchenAlert()
   const streamStatus = useEventStream(outletId && user ? `/api/v1/staff/outlets/${outletId}/events/stream` : null, onStreamEvent)
   useEffect(() => {
     if (!outletId || !user) return
+    unseenBefore.current = null
     void refresh(outletId)
     // A refetch still waiting from a stream event belongs to the outlet or session being left.
     return () => window.clearTimeout(refreshTimer.current)
@@ -109,6 +112,12 @@ export default function StaffApp() {
         api.get<{ requests: ServiceRequest[] }>(`/api/v1/staff/outlets/${id}/service-requests`),
         api.config(id),
       ])
+      // Orders that arrive by polling (streams off, down, or this tab over the stream cap) must
+      // sound too. Not on the first load after sign-in or an outlet switch: nothing to compare with.
+      const unseen = tableData.tables.reduce((sum, table) => sum + Number(table.unseen_orders || 0), 0)
+      const before = unseenBefore.current
+      if (before && before.outlet === id && unseen > before.count) kitchenAlert.play()
+      unseenBefore.current = { outlet: id, count: unseen }
       setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig)
       if (!quiet) { setBrandName(outletConfig.display_name); setPrimaryColor(outletConfig.primary_color); setAccentColor(outletConfig.accent_color) }
       setLastUpdated(new Date()); setError('')

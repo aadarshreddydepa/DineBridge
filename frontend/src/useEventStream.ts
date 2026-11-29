@@ -8,6 +8,9 @@ export type StreamStatus = 'connecting' | 'live' | 'down'
 const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 // VITE_EVENT_STREAMS=0 keeps a deployment on polling (the Vercel proxy cannot hold a stream open).
 const supported = import.meta.env.VITE_EVENT_STREAMS !== '0' && typeof EventSource !== 'undefined'
+// The server sends an `hb` event every 15 seconds. A stream that is open but has delivered nothing
+// for this long is stuck (a buffering proxy, a half-open connection) and is not "live".
+const SILENCE_MS = 45000
 
 export function useEventStream(
   path: string | null,
@@ -23,18 +26,33 @@ export function useEventStream(
     if (!path || !supported) { setStatus('down'); return }
     let source: EventSource | null = null
     let timer = 0
+    let watchdog = 0
     let failures = 0
     let lastId = 0
+    let lastActivity = 0
     let stopped = false
 
-    const close = () => { window.clearTimeout(timer); source?.close(); source = null }
-    const connect = () => {
+    const close = () => { window.clearTimeout(timer); window.clearInterval(watchdog); source?.close(); source = null }
+    // Give up on this connection and open a new one ourselves, a little later each time.
+    const retryLater = () => {
+      close(); failures += 1; setStatus('down')
+      timer = window.setTimeout(connect, Math.min(60000, 2000 * 2 ** Math.min(failures - 1, 5)))
+    }
+    function connect() {
       if (stopped || source || (pauseWhenHidden && document.hidden)) return
       setStatus('connecting')
       const stream = new EventSource(`${base}${path}`, { withCredentials: true })
       source = stream
-      stream.onopen = () => { failures = 0; setStatus('live'); handler.current({ id: lastId, type: 'stream.open' }) }
+      lastActivity = Date.now()
+      // Only something actually delivered proves the connection works: a stream that opens and
+      // then stays silent keeps backing off.
+      const delivered = () => { lastActivity = Date.now(); failures = 0 }
+      watchdog = window.setInterval(() => { if (Date.now() - lastActivity > SILENCE_MS) retryLater() }, 5000)
+      stream.onopen = () => { lastActivity = Date.now(); setStatus('live'); handler.current({ id: lastId, type: 'stream.open' }) }
+      // A named event: it reaches this listener only, never onmessage below.
+      stream.addEventListener('hb', delivered)
       stream.onmessage = message => {
+        delivered()
         let event: StreamEvent
         try { event = JSON.parse(message.data) as StreamEvent } catch { return }
         // Delivery is at-least-once: ignore anything not newer than the last event handled.
@@ -46,8 +64,7 @@ export function useEventStream(
         // Still CONNECTING: the browser is retrying by itself and will send Last-Event-ID.
         if (stream.readyState !== EventSource.CLOSED) { setStatus('connecting'); return }
         // CLOSED: the server refused (signed out, too many tabs, unavailable). Retry slowly ourselves.
-        close(); failures += 1; setStatus('down')
-        timer = window.setTimeout(connect, Math.min(60000, 2000 * 2 ** Math.min(failures - 1, 5)))
+        retryLater()
       }
     }
     const onVisibility = () => {
