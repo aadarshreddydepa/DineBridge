@@ -4,7 +4,6 @@ import ipaddress
 import logging
 import time
 from dataclasses import dataclass
-from functools import partial
 
 from django.conf import settings
 from django.core.cache import cache
@@ -83,41 +82,39 @@ PUBLIC_DEFAULT = Limit("public", 1200, 60)
 
 @dataclass(frozen=True)
 class StreamCap:
-    """At most `limit` event streams open at once per key. The count lives in the cache."""
+    """At most `limit` event streams open at once per key. Each open stream holds one slot key in
+    the cache. A slot that is never given back (the process was killed, or the client left before
+    the stream started) expires by itself `ttl` seconds after it was taken: nothing refreshes it."""
     scope: str
     limit: int
-    ttl: int = 360  # the longest stream (300 s) plus a margin, so slots of a killed process expire
+    ttl: int = 360  # the longest stream (300 s) plus a margin
 
     def acquire(self, ident):
         """Take a slot. Returns the function that gives it back. Fails open like the other limits."""
         digest = hashlib.sha256(str(ident).encode()).hexdigest()[:32]
-        key = f"sc:{self.scope}:{digest}"
         try:
-            cache.add(key, 0, timeout=self.ttl)
-            try:
-                count = cache.incr(key)
-            except ValueError:  # the key expired between add and incr
-                cache.set(key, 1, timeout=self.ttl)
-                count = 1
-            if count <= self.limit:
-                cache.touch(key, self.ttl)
+            slot = next((key for key in (f"sc:{self.scope}:{digest}:{n}" for n in range(self.limit))
+                         if cache.add(key, 1, timeout=self.ttl)), None)
         except Exception:
             logger.exception("Stream cap unavailable for scope %s", self.scope)
             return lambda: None
-        if count > self.limit:
-            self._release(key)
+        if slot is None:
             raise DomainError("TOO_MANY_STREAMS",
                               "Too many live connections are open from this device. Close another tab.",
                               429, {"retry_after": 30})
-        return partial(self._release, key)
+        released = False
 
-    @staticmethod
-    def _release(key):
-        try:
-            if cache.decr(key) < 0:
-                cache.incr(key)
-        except Exception:  # the key expired (ValueError) or the cache is unreachable: nothing to return
-            pass
+        def release():
+            # Once only: after the first call the slot may already belong to another stream.
+            nonlocal released
+            if released:
+                return
+            released = True
+            try:
+                cache.delete(slot)
+            except Exception:  # the cache is unreachable: the slot expires by itself
+                pass
+        return release
 
 
 STAFF_STREAMS = StreamCap("staff_streams", 4)  # keyed on the staff session

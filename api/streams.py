@@ -7,6 +7,7 @@ domain_event itself, so it keeps working, more slowly, when Redis or the worker 
 import asyncio
 import json
 import logging
+import random
 from contextlib import suppress
 from dataclasses import dataclass
 from uuid import UUID
@@ -25,8 +26,12 @@ LIFETIME_SECONDS = 300      # then the server ends the response and the browser 
 HEARTBEAT_SECONDS = 15
 CATCHUP_SECONDS = 15        # database read while the live channel is healthy
 FALLBACK_POLL_SECONDS = 3   # database read while it is not
-REPLAY_LIMIT = 200
+REPLAY_LIMIT = 200         # events per database read
+REPLAY_WINDOW = 500        # a client cursor further behind than this many events is not replayed
 RETRY_MS = 2000
+RETRY_AFTER_FAILURE_MS = 15000  # browser reconnect delay after a failed database read
+JITTER = 0.2               # the periodic reads vary by this share, so streams do not read in lockstep
+HEARTBEAT_FRAME = "event: hb\ndata: 1\n\n"  # a named event: JavaScript never sees an SSE comment
 
 GUEST_VISIT_EVENTS = frozenset({
     "order.placed", "line.progress", "visit.checkout", "visit.checkout_cancelled", "visit.closed",
@@ -47,9 +52,21 @@ class Scope:
     visit_id: UUID | None = None
 
 
-def latest_event_id(outlet_id):
-    """Newest event of the outlet, 0 if none. The caller has set the tenant context."""
-    return one("SELECT coalesce(max(id), 0) AS id FROM domain_event WHERE outlet_id = %s", [outlet_id])["id"]
+def replay_start(outlet_id, after):
+    """Where a new stream starts: the client's cursor when it is one of the outlet's newest
+    REPLAY_WINDOW events, otherwise the newest event (nothing is replayed). The caller has set the
+    tenant context.
+
+    A cursor from long ago, or one invented by the client, would otherwise page through the whole
+    retained history. Starting at the newest event loses nothing: the screen refetches its
+    snapshots whenever a stream opens.
+    """
+    recent = one(
+        """SELECT coalesce(max(id), 0) AS newest, coalesce(min(id), 0) AS oldest, count(*) AS total
+           FROM (SELECT id FROM domain_event WHERE outlet_id = %s ORDER BY id DESC LIMIT %s) newest_events""",
+        [outlet_id, REPLAY_WINDOW])
+    floor = recent["oldest"] if recent["total"] >= REPLAY_WINDOW else 1
+    return after if floor <= after <= recent["newest"] else recent["newest"]
 
 
 def fetch_events(scope, cursor):
@@ -111,9 +128,15 @@ class RedisSubscription:
         if raw is None:
             return None
         try:
-            return json.loads(raw["data"])
+            event = json.loads(raw["data"])
         except (TypeError, ValueError):
             return None
+        # Anything else on the channel is skipped: the renderers index into the event.
+        if (isinstance(event, dict) and type(event.get("id")) is int and isinstance(event.get("type"), str)
+                and "visit_id" in event and isinstance(event["visit_id"], (str, type(None)))):
+            return event
+        logger.warning("stream: ignored a malformed message on the live channel")
+        return None
 
     async def close(self):
         with suppress(Exception):
@@ -136,6 +159,10 @@ async def open_subscription(channel_name):
     return RedisSubscription(client, pubsub)
 
 
+def jittered(seconds):
+    return seconds * random.uniform(1 - JITTER, 1 + JITTER)
+
+
 async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_subscription,
                        lifetime=None, heartbeat=None, catchup=None, fallback=None, on_close=None):
     """Async generator of SSE frames for one client.
@@ -143,7 +170,7 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
     fetch(cursor): awaitable, one page of events after cursor from the database.
     render(event): the frame text, or None when this client must not see the event.
     subscribe(channel_name): awaitable returning an object with get(timeout) and close().
-    on_close(): called once when the stream ends for any reason.
+    on_close(): called once, on a worker thread, when the stream ends for any reason.
     """
     lifetime = LIFETIME_SECONDS if lifetime is None else lifetime
     heartbeat = HEARTBEAT_SECONDS if heartbeat is None else heartbeat
@@ -172,7 +199,7 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
         yield f"retry: {RETRY_MS}\n\n"
         # Subscribe before the first database read, so nothing published in between is missed.
         subscription = await try_subscribe()
-        resubscribe_at = loop.time() + fallback
+        resubscribe_at = loop.time() + jittered(fallback)
         next_catchup = loop.time()
         next_beat = loop.time() + heartbeat
         while loop.time() < deadline:
@@ -182,6 +209,9 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
                         page = await fetch(cursor)
                     except Exception:
                         logger.exception("stream: database read failed; ending so the client reconnects")
+                        # Slowly: the default 2 s from every open stream would pile onto the database.
+                        # The next stream that opens sets it back.
+                        yield f"retry: {RETRY_AFTER_FAILURE_MS}\n\n"
                         return
                     for event in page:
                         cursor = event["id"]
@@ -192,10 +222,15 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
                         break
                 if subscription is None and loop.time() >= resubscribe_at:
                     subscription = await try_subscribe()
-                    resubscribe_at = loop.time() + fallback
-                next_catchup = loop.time() + (catchup if subscription else fallback)
+                    resubscribe_at = loop.time() + jittered(fallback)
+                    if subscription is not None:
+                        # Read again now: what was committed between the read above and the
+                        # subscription was neither read nor published to us.
+                        next_catchup = loop.time()
+                        continue
+                next_catchup = loop.time() + jittered(catchup if subscription else fallback)
             if loop.time() >= next_beat:
-                yield ": heartbeat\n\n"
+                yield HEARTBEAT_FRAME
                 next_beat = loop.time() + heartbeat
             wait = max(0.0, min(next_catchup, next_beat, deadline) - loop.time())
             if subscription is None:
@@ -207,7 +242,7 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
                 degraded("live channel lost", exc)
                 await subscription.close()
                 subscription = None
-                resubscribe_at = loop.time() + fallback
+                resubscribe_at = loop.time() + jittered(fallback)
                 next_catchup = loop.time()
                 continue
             # The database read may already have delivered it: ids only ever go up.
@@ -220,7 +255,9 @@ async def event_stream(channel_name, cursor, fetch, render, *, subscribe=open_su
         if subscription is not None:
             await subscription.close()
         if on_close is not None:
-            on_close()
+            # It talks to the cache: a dead Redis must not block the event loop. Once handed to the
+            # executor it runs even if this wait is cancelled.
+            await loop.run_in_executor(None, on_close)
 
 
 def sse_response(frames):

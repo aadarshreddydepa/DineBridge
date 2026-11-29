@@ -359,8 +359,9 @@ def _cursor_expired(outlet_id, after):
 
 def _open_stream(scope, after, render, cap, ident):
     """Shared by both stream routes. The decorator has already authorized and set the context."""
-    # No cursor: the client has just loaded a snapshot and needs only what happens next.
-    cursor = after or streams.latest_event_id(scope.outlet_id)
+    # No cursor, or one too far back (streams.REPLAY_WINDOW): the client loads a snapshot when the
+    # stream opens and needs only what happens next.
+    cursor = streams.replay_start(scope.outlet_id, after)
     release = cap.acquire(ident)
     fetch = sync_to_async(partial(streams.fetch_events, scope), thread_sensitive=True)
     return streams.sse_response(streams.event_stream(
@@ -369,11 +370,11 @@ def _open_stream(scope, after, render, cap, ident):
 
 @staff_route(["GET"], entity="outlet")
 def staff_event_stream(request, principal, target, outlet_id):
-    after = _event_cursor(request)
-    if _cursor_expired(outlet_id, after):
-        return Response({"resync_required": True}, status=409)
+    # No 409 resync_required here (staff_events keeps it): an expired cursor is outside the replay
+    # window or has nothing left to replay, and the client resyncs on every stream open anyway.
     scope = streams.Scope(tenant_id=target.tenant_id, outlet_id=outlet_id, staff_id=principal.id)
-    return _open_stream(scope, after, streams.staff_frame, limits.STAFF_STREAMS, principal.session_id)
+    return _open_stream(scope, _event_cursor(request), streams.staff_frame, limits.STAFF_STREAMS,
+                        principal.session_id)
 
 
 @guest_route(["GET"])

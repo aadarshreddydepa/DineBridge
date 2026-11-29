@@ -86,6 +86,53 @@ def test_staff_stream_replays_after_the_cursor_and_is_live_only_without_one(clie
     assert events_in(read_stream(client.get(staff_stream(alpha.outlet_id)))) == []
 
 
+def _menu_events(restaurant, count):
+    set_ctx(restaurant.tenant_id)
+    return [services.append_event(restaurant.tenant_id, restaurant.outlet_id, "catalogue.item_created", {"n": n})
+            for n in range(count)]
+
+
+def test_a_cursor_outside_the_replay_window_replays_nothing_on_either_stream(client, alpha, quick_streams,
+                                                                             monkeypatch):
+    """A cursor from long ago, or an invented one, must not page through the outlet's history."""
+    monkeypatch.setattr(streams, "REPLAY_WINDOW", 5)
+    guest = Client()
+    scan_and_order(guest, alpha)
+    ids = _menu_events(alpha, 8)
+    login(client, alpha.owner_email)
+    for cursor in (1, ids[-6], ids[-1] + 1, 2**62):  # too old, just too old, ahead of the newest
+        staff_body = read_stream(client.get(staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(cursor)))
+        assert staff_body == "retry: 2000\n\n"
+        assert read_stream(guest.get(GUEST, HTTP_LAST_EVENT_ID=str(cursor))) == "retry: 2000\n\n"
+        assert read_stream(guest.get(f"{GUEST}?after={cursor}")) == "retry: 2000\n\n"
+
+
+def test_a_cursor_inside_the_replay_window_replays_what_was_missed_in_order(client, alpha, quick_streams,
+                                                                            monkeypatch):
+    monkeypatch.setattr(streams, "REPLAY_WINDOW", 5)
+    guest = Client()
+    scan_and_order(guest, alpha)
+    ids = _menu_events(alpha, 8)
+    login(client, alpha.owner_email)
+    for cursor, missed in ((ids[-3], ids[-2:]), (ids[-5], ids[-4:])):  # the second is the oldest allowed
+        staff_body = read_stream(client.get(staff_stream(alpha.outlet_id), HTTP_LAST_EVENT_ID=str(cursor)))
+        assert [event["id"] for event in events_in(staff_body)] == missed
+        assert events_in(read_stream(guest.get(GUEST, HTTP_LAST_EVENT_ID=str(cursor)))) == [
+            {"id": event_id, "type": "menu.changed"} for event_id in missed]
+
+
+def test_replay_start_honours_any_cursor_while_the_outlet_has_fewer_events_than_the_window(alpha, beta):
+    set_ctx(alpha.tenant_id)
+    assert streams.replay_start(alpha.outlet_id, 0) == 0  # no events yet
+    assert streams.replay_start(alpha.outlet_id, 7) == 0
+    ids = _menu_events(alpha, 3)
+    assert streams.replay_start(alpha.outlet_id, 0) == ids[-1]  # no cursor: live only
+    assert streams.replay_start(alpha.outlet_id, 1) == 1
+    assert streams.replay_start(alpha.outlet_id, ids[0]) == ids[0]
+    assert streams.replay_start(alpha.outlet_id, ids[-1] + 1) == ids[-1]
+    assert streams.replay_start(beta.outlet_id, ids[0]) == 0  # another tenant's outlet: nothing is visible
+
+
 def test_a_fifth_staff_stream_is_refused(client, alpha):
     login(client, alpha.owner_email)
     opened = [client.get(staff_stream(alpha.outlet_id)) for _ in range(4)]
