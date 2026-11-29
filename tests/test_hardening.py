@@ -77,3 +77,31 @@ def test_seed_commands_refuse_to_run_outside_debug(settings, command):
     settings.DEBUG = False
     with pytest.raises(CommandError, match="DJANGO_DEBUG=0"):
         call_command(command)
+
+
+def test_seeding_the_browser_suite_must_be_asked_for_by_name(settings, monkeypatch):
+    """DEBUG alone is not enough: the command runs as the database owner and prints working credentials."""
+    settings.DEBUG = True
+    monkeypatch.delenv("E2E_SEED", raising=False)
+    with pytest.raises(CommandError, match="E2E_SEED=1"):
+        call_command("seed_e2e_tenant")
+
+
+@pytest.mark.parametrize("host", ["db.example.com", "10.0.0.7", "postgres"])
+def test_seeding_the_browser_suite_refuses_a_database_that_is_not_local(settings, monkeypatch, host):
+    """Both refusals come before any query: these tests have no database access to give the command."""
+    settings.DEBUG = True
+    monkeypatch.setenv("E2E_SEED", "1")
+    monkeypatch.delenv("E2E_SEED_REMOTE", raising=False)
+    monkeypatch.setitem(settings.DATABASES["default"], "HOST", host)
+    with pytest.raises(CommandError, match="E2E_SEED_REMOTE=1"):
+        call_command("seed_e2e_tenant")
+
+
+@pytest.mark.parametrize("host,local", [
+    ("127.0.0.1", True), ("localhost", True), ("::1", True), ("db", True), ("/var/run/postgresql", True), ("", True),
+    ("db.example.com", False), ("10.0.0.7", False), ("localhost.example.com", False),
+])
+def test_which_database_hosts_count_as_local_for_seeding(host, local):
+    from api.management.commands.seed_e2e_tenant import is_local_host
+    assert is_local_host(host) is local

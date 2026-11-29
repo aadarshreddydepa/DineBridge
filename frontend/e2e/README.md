@@ -7,7 +7,7 @@ request that touches `frontend/` or a route the screens call, and say in the pul
 ## Run
 
 ```sh
-# 1. The stack, from the repository root (DJANGO_DEBUG=1 in .env: seeding is refused otherwise)
+# 1. The stack, from the repository root (DJANGO_DEBUG=1 in .env: seeding is refused otherwise; see below)
 docker compose up -d --build db redis api worker
 docker compose run --rm ops python db/migrate.py
 
@@ -28,12 +28,21 @@ Run one file with `npx playwright test specs/03-waiter.spec.ts`, and watch it wi
 ## How they stay independent
 
 - **Each spec file seeds its own restaurant** in `beforeAll` with
-  `docker compose run --rm -T ops python manage.py seed_e2e_tenant`: a new tenant, six free tables
-  (T1 to T6), three dishes, and one account per role with fresh email addresses. Nothing depends on
-  data left by a person or by another spec. The restaurants stay in the local database; they are
-  small, and `docker compose down -v` removes everything.
+  `docker compose run --rm -T -e E2E_SEED=1 ops python manage.py seed_e2e_tenant`: a new tenant,
+  six free tables (T1 to T6), three dishes, and one account per role with fresh email addresses.
+  Nothing depends on data left by a person or by another spec.
+- **The seed command refuses unless three things hold**, because it runs as the database owner and
+  prints working credentials: `DJANGO_DEBUG=1`; `E2E_SEED=1` in its environment (the suite passes
+  it); and a database host that is local (`127.0.0.1`, `localhost`, `::1`, a Unix socket path, or
+  the Compose service `db`). `E2E_SEED_REMOTE=1` lifts the last one, for a throwaway database
+  somewhere else.
+- **Seeded restaurants accumulate.** Every spec file of every run leaves a tenant named `e2e-…` in
+  the local database, and there is no command that removes them: a tenant owns append-only ledgers
+  and rows that other rows refer to with `RESTRICT`, so it cannot simply be deleted. They are
+  small. To clear them, recreate the local database volume (`docker compose down -v`, then bring
+  the stack up and migrate again as in "Run"); that removes everything else in it too.
 - If the API runs outside Compose (`uv run python manage.py runserver`), seed with
-  `E2E_SEED_COMMAND="uv run python manage.py seed_e2e_tenant" npm test`.
+  `E2E_SEED_COMMAND="E2E_SEED=1 uv run python manage.py seed_e2e_tenant" npm test`.
 - **Rate limits are real.** Sign-in allows 20 attempts a minute per address and 10 per account in
   15 minutes, so `staffPage()` signs in once per person per restaurant and gives every later page
   of that person the same session; a guest's browser may place 10 orders and 6 calls a minute, and

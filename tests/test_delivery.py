@@ -1,4 +1,6 @@
 """Ready food: one delivery task per visit, kept in step with the ready units of its lines."""
+import uuid
+
 import pytest
 from django.db import DatabaseError, transaction
 from django.test import Client
@@ -465,3 +467,15 @@ def test_a_delivery_whose_waiter_left_after_answering_can_be_claimed(alpha):
     assert action(asha, task_id, "claim").status_code == 200
     held = tasks(alpha)[0]
     assert (held["status"], held["assigned_to_id"]) == ("ACKNOWLEDGED", asha_id)
+
+
+def test_served_refuses_a_list_of_more_than_200_lines(alpha):
+    _, ravi = waiter_with_table(alpha)
+    first, _, _ = two_line_order(alpha)
+    make_ready(alpha, first)
+    task_id = tasks(alpha)[0]["id"]
+    too_many = {"lines": {str(uuid.uuid4()): 1 for _ in range(201)}}
+    refused = action(ravi, task_id, "served", too_many)
+    assert refused.status_code == 400, refused.content
+    assert tasks(alpha)[0]["status"] != "DONE"
+    assert serve(ravi, alpha, task_id).status_code == 200

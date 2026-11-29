@@ -4,8 +4,9 @@ import json
 import pytest
 from django.test import Client
 
-from api import dispatch, staff, streams
+from api import dispatch, staff, streams, visits
 from api.db import all_rows, execute, one
+from api.errors import DomainError
 from tests.factory import (event_types, go_on_duty, make_staff, make_table, order_body, post, scan,
                            scan_and_order, set_ctx, set_gate, staff_client)
 
@@ -178,3 +179,16 @@ def test_guests_are_told_that_their_visit_changed_and_nothing_more():
         frame = streams.guest_frame(event, mine)
         assert json.loads(frame.split("data: ", 1)[1]) == {"id": 7, "type": kind}
         assert streams.guest_frame({**event, "visit_id": other}, mine) is None
+
+
+def test_a_table_of_a_deactivated_outlet_cannot_be_opened(alpha):
+    owner = staff_client(alpha.owner_email)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert execute("UPDATE outlet SET active = false WHERE id = %s", [alpha.outlet_id]) == 1
+    refused = post(owner, open_path(alpha.table_id), {})
+    assert refused.status_code == 404 and refused.json()["code"] == "TABLE_NOT_FOUND", refused.content
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT count(*) AS n FROM dining_visit")["n"] == 0
+    with pytest.raises(DomainError) as refusal:  # the service itself, not only the route in front of it
+        visits.open_table(alpha.table_id, alpha.owner_id)
+    assert refusal.value.code == "TABLE_NOT_FOUND"

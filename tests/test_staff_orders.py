@@ -3,7 +3,7 @@ import pytest
 from django.test import Client
 
 from api.db import execute, one
-from tests.factory import event_types, member, order_body, post, scan, scan_and_order, set_ctx, set_gate, staff_client
+from tests.factory import event_types, make_table, member, order_body, post, scan, scan_and_order, set_ctx, set_gate, staff_client
 
 
 def place(client, table_id, body, key="staff-order-one"):
@@ -97,3 +97,16 @@ def test_a_staff_member_enters_at_most_thirty_orders_a_minute(alpha, frozen_limi
         assert place(ravi, alpha.table_id, order_body(alpha, quantity=1), key=f"staff-order-{index:03d}").status_code == 201
     limited = place(ravi, alpha.table_id, order_body(alpha, quantity=1), key="staff-order-030")
     assert limited.status_code == 429 and limited.json()["code"] == "RATE_LIMITED"
+
+
+def test_a_replayed_key_and_body_for_another_table_is_a_conflict(alpha):
+    """A replay answers only for the table the order was entered at, never with another table's order."""
+    _, ravi = member(alpha, "WAITER", "ravi")
+    other_table, _ = make_table(alpha, "T2")
+    first = place(ravi, alpha.table_id, order_body(alpha))
+    assert first.status_code == 201, first.content
+    elsewhere = place(ravi, other_table, order_body(alpha))
+    assert elsewhere.status_code == 409 and elsewhere.json()["code"] == "IDEMPOTENCY_CONFLICT", elsewhere.content
+    assert place(ravi, alpha.table_id, order_body(alpha)).json()["id"] == first.json()["id"]
+    set_ctx(alpha.tenant_id)
+    assert one("SELECT count(*) AS n FROM orders")["n"] == 1

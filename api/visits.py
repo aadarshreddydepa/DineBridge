@@ -16,8 +16,8 @@ def open_table(table_id, actor_id):
     """Staff seat guests: an OPEN visit with no orders, so the first order goes straight to the
     kitchen under every visit gate. Returns (visit, created)."""
     with transaction.atomic():
-        table = one("SELECT * FROM dining_table WHERE id = %s AND active FOR UPDATE", [table_id])
-        if not table:
+        table = one(services.TABLE_FOR_UPDATE, [table_id])
+        if not table or not services.serving(table):
             raise DomainError("TABLE_NOT_FOUND", "Table not found.", 404)
         visit = services.active_visit(table_id)
         if visit and visit["status"] == "PENDING":

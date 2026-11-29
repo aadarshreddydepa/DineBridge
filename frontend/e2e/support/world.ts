@@ -43,7 +43,7 @@ export async function closeAll() {
 // Each spec file seeds its own restaurant in beforeAll, so no spec depends on another's leftovers
 // and no account meets an earlier run's login limit.
 export function seedTenant(): Tenant {
-  const command = process.env.E2E_SEED_COMMAND || 'docker compose run --rm -T ops python manage.py seed_e2e_tenant'
+  const command = process.env.E2E_SEED_COMMAND || 'docker compose run --rm -T -e E2E_SEED=1 ops python manage.py seed_e2e_tenant'
   const output = execSync(command, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
   return JSON.parse(output.slice(output.indexOf('{'))) as Tenant
 }

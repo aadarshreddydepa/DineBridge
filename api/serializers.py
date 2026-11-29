@@ -218,6 +218,8 @@ class ServedInput(serializers.Serializer):
     lines = serializers.DictField(child=serializers.IntegerField(min_value=1, max_value=20), allow_empty=False)
 
     def validate_lines(self, value):
+        if len(value) > 200:
+            raise serializers.ValidationError("At most 200 lines.")
         try:
             return {uuid.UUID(line_id): quantity for line_id, quantity in value.items()}
         except ValueError as exc:

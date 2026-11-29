@@ -1,10 +1,15 @@
-"""Create a fresh restaurant for one run of the browser tests in frontend/e2e (DEBUG only).
+"""Create a fresh restaurant for one run of the browser tests in frontend/e2e.
+
+It runs as the database owner and prints working credentials, so it refuses unless all three hold:
+DJANGO_DEBUG=1, E2E_SEED=1 in the environment, and a database on this machine or in this Compose
+project (E2E_SEED_REMOTE=1 lifts the last one, for a test database that lives elsewhere).
 
 Every run gets a tenant, staff accounts and tables of its own, so the suite never depends on what
 an earlier run or a person left behind, and never meets yesterday's rate limits.
 """
 import hashlib
 import json
+import os
 import secrets
 import uuid
 
@@ -32,14 +37,27 @@ STAFF = {
     "former": ("WAITER", "Farid Former", False),  # can still sign in, has no restaurant access
 }
 TABLES = ("T1", "T2", "T3", "T4", "T5", "T6")
+LOCAL_HOSTS = {"", "127.0.0.1", "localhost", "::1", "db"}  # "db" is the Compose service; "" is libpq's local socket
+
+
+def is_local_host(host):
+    """Whether a database HOST is this machine, a Unix socket directory, or the Compose `db` service."""
+    host = host or ""
+    return host in LOCAL_HOSTS or host.startswith("/")
 
 
 class Command(BaseCommand):
-    help = "Seed a throwaway restaurant for the Playwright suite and print its details as JSON (DEBUG only)"
+    help = "Seed a throwaway restaurant for the Playwright suite and print its details as JSON (DEBUG, E2E_SEED=1, local database)"
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError("End-to-end seeding is disabled when DJANGO_DEBUG=0.")
+        if os.environ.get("E2E_SEED") != "1":
+            raise CommandError("End-to-end seeding must be asked for: set E2E_SEED=1.")
+        host = settings.DATABASES["default"].get("HOST")
+        if not is_local_host(host) and os.environ.get("E2E_SEED_REMOTE") != "1":
+            raise CommandError(f"End-to-end seeding refuses the database host {host!r}: it is not local. "
+                               "Set E2E_SEED_REMOTE=1 if that database is a throwaway one.")
         suffix = uuid.uuid4().hex[:8]
         password = secrets.token_urlsafe(18)
         hashed = make_password(password)

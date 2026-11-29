@@ -311,7 +311,9 @@ def place_staff_order(table_id, actor_id, payload, idempotency_key):
     """An order entered by staff for the guests at a table. Neither the ordering pause nor the visit
     gate applies: the pause stops guest phones, and staff are standing at the table."""
     _check_key(idempotency_key)
-    request_hash = _canonical_hash(payload)
+    # The table is part of what a replay must repeat: the same key and lines sent for another
+    # table of the outlet are a different order, not a retry of the first.
+    request_hash = _canonical_hash({**payload, "table_id": str(table_id)})
     with transaction.atomic():
         table = one(TABLE_FOR_UPDATE, [table_id])
         if not table or not serving(table):
