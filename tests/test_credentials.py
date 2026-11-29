@@ -67,3 +67,15 @@ def test_password_change_attempts_are_limited(alpha):
         assert post(client, "/api/v1/staff/password/change", body, csrf).status_code == 403
     limited = post(client, "/api/v1/staff/password/change", body, csrf)
     assert limited.status_code == 429 and limited.json()["code"] == "RATE_LIMITED", limited.content
+
+
+def test_changing_password_voids_an_outstanding_reset_link(client, alpha):
+    """A link a manager issued earlier must not undo the password the person has just chosen."""
+    TenantContext.set(tenant_id=alpha.tenant_id, staff_id=alpha.owner_id)
+    token = _token(CredentialService.issue(alpha.owner_id, "RESET"))
+    csrf = login(client, alpha.owner_email)
+    changed = post(client, "/api/v1/staff/password/change", {"current": PASSWORD, "new": NEW_PASSWORD}, csrf)
+    assert changed.status_code == 200, changed.content
+    stale = post(client, "/api/v1/staff/password/setup", {"token": token, "password": "another-long-passphrase"}, csrf)
+    assert stale.status_code == 410 and stale.json()["code"] == "LINK_INVALID", stale.content
+    login(Client(), alpha.owner_email, NEW_PASSWORD)

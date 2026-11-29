@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 from django.db import DatabaseError, transaction
 from django.test import Client
@@ -180,3 +182,44 @@ def test_service_functions_cannot_cross_tenants_even_without_a_role_check(alpha,
     assert staff.tables_snapshot(beta.outlet_id)["tables"] == []
     with pytest.raises(DomainError):
         staff.start_checkout(order["visit_id"], alpha.owner_id)
+
+
+def _staff_view(tenant_id, staff_id):
+    """What a context can see and change of a tenant's staff: (accounts, that tenant's memberships, updatable rows)."""
+    set_ctx(tenant_id, staff_id)
+    users = {row["id"] for row in all_rows("SELECT id FROM staff_user")}
+    memberships = one("SELECT count(*) AS n FROM staff_membership WHERE tenant_id = %s", [tenant_id])["n"]
+    with transaction.atomic():
+        updated = execute("UPDATE staff_membership SET active = false WHERE tenant_id = %s", [tenant_id])
+        transaction.set_rollback(True)
+    return users, memberships, updated
+
+
+def test_staff_rows_need_an_active_membership_in_the_tenant(alpha, beta):
+    """A staff id alone is not enough: it must belong to an active member of the tenant in the context."""
+    waiter_id, waiter_membership = make_staff(alpha, "WAITER", "waiter@alpha.invalid")
+    # A real account that is not a member of alpha sees only itself; an unknown id sees nothing.
+    assert _staff_view(alpha.tenant_id, beta.owner_id) == ({beta.owner_id}, 0, 0)
+    assert _staff_view(alpha.tenant_id, uuid.uuid4()) == (set(), 0, 0)
+    set_ctx(alpha.tenant_id, beta.owner_id)
+    assert one("SELECT count(*) AS n FROM staff_user WHERE password IS NOT NULL AND id <> %s", [beta.owner_id])["n"] == 0
+    # Members still see and manage their own tenant.
+    assert _staff_view(alpha.tenant_id, alpha.owner_id) == ({alpha.owner_id, waiter_id}, 2, 2)
+    assert _staff_view(alpha.tenant_id, waiter_id) == ({alpha.owner_id, waiter_id}, 2, 2)
+    # A deactivated member is no longer a member: own account and own membership row only.
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert execute("UPDATE staff_membership SET active = false WHERE id = %s", [waiter_membership]) == 1
+    assert _staff_view(alpha.tenant_id, waiter_id) == ({waiter_id}, 1, 0)
+    set_ctx(alpha.tenant_id, waiter_id)
+    assert [row["user_id"] for row in all_rows("SELECT user_id FROM staff_membership")] == [waiter_id]
+    assert _staff_view(alpha.tenant_id, alpha.owner_id) == ({alpha.owner_id, waiter_id}, 2, 2)
+
+
+def test_membership_check_function_is_restricted_to_the_app_role():
+    for signature in ("app_staff_in_tenant()", "void_credential_tokens(uuid)"):
+        row = one("""SELECT has_function_privilege('dinebridge_app', p.oid, 'EXECUTE') AS app,
+                            has_function_privilege('public', p.oid, 'EXECUTE') AS everyone,
+                            p.prosecdef, p.proconfig
+                     FROM pg_proc p WHERE p.oid = %s::regprocedure""", [signature])
+        assert row == {"app": True, "everyone": False, "prosecdef": True,
+                       "proconfig": ["search_path=public, pg_temp"]}, signature

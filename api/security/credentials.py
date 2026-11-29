@@ -61,3 +61,4 @@ class CredentialService:
         execute("UPDATE staff_user SET password = %s, updated_at = now() WHERE id = %s",
                 [make_password(password), user_id])
         SessionStore.revoke_all(user_id)
+        execute("SELECT void_credential_tokens(%s)", [user_id])  # links issued before this password

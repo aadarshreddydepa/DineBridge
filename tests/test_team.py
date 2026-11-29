@@ -149,18 +149,36 @@ def test_manager_resets_a_waiter(alpha):
     assert issued.status_code == 200 and "/staff/setup?token=" in issued.json()["reset_url"]
 
 
-def test_a_tenant_always_keeps_one_owner(alpha):
-    """Two owners removing each other at the same moment: the second must be refused."""
-    second_owner, _ = make_staff(alpha, "OWNER", "owner2@alpha.invalid")
+def _stale_owner_removes_the_first_owner(alpha, second_owner):
+    """second_owner's request was authorized as OWNER just before their owner membership was deactivated."""
     set_ctx(alpha.tenant_id, alpha.owner_id)
-    execute("UPDATE staff_membership SET active = false WHERE user_id = %s", [second_owner])
+    assert execute("UPDATE staff_membership SET active = false WHERE user_id = %s AND role = 'OWNER'",
+                   [second_owner]) == 1
     first = one("SELECT id FROM staff_membership WHERE user_id = %s", [alpha.owner_id])["id"]
     TenantContext.set(tenant_id=alpha.tenant_id, staff_id=second_owner)
     stale = TeamService(StaffPrincipal(second_owner, "owner2@alpha.invalid", "", second_owner),
                         Target(alpha.tenant_id, None, None, frozenset({"OWNER"})))
     with pytest.raises(DomainError) as caught:
         stale.update(first, active=False)
-    assert caught.value.code == "LAST_OWNER"
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert one("SELECT active FROM staff_membership WHERE id = %s", [first])["active"] is True
+    return caught.value.code
+
+
+def test_a_tenant_always_keeps_one_owner(alpha):
+    """Two owners removing each other at the same moment: the second must be refused. The second
+    owner still works here in another role, so they can still see the team; the owner count stops them."""
+    second_owner, _ = make_staff(alpha, "OWNER", "owner2@alpha.invalid")
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    execute("INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role) VALUES (%s, %s, %s, 'WAITER')",
+            [second_owner, alpha.tenant_id, alpha.outlet_id])
+    assert _stale_owner_removes_the_first_owner(alpha, second_owner) == "LAST_OWNER"
+
+
+def test_a_removed_owner_with_no_other_role_cannot_even_see_the_team(alpha):
+    """The same race when the owner membership was their only one: the database hides the team from them."""
+    second_owner, _ = make_staff(alpha, "OWNER", "owner2@alpha.invalid")
+    assert _stale_owner_removes_the_first_owner(alpha, second_owner) == "MEMBERSHIP_NOT_FOUND"
 
 
 def test_membership_elsewhere_active_or_not_blocks_a_reset_link(alpha, beta):

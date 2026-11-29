@@ -77,7 +77,7 @@ Additional staff menu routes: `PATCH`/`DELETE /api/v1/staff/items/{id}` edits or
 | PATCH | `/api/v1/staff/memberships/{membership_id}` | Owner/manager: change `role` or `active`. Deactivating an active membership signs the person out everywhere; repeating it on an inactive one does not. |
 | POST | `/api/v1/staff/memberships/{membership_id}/reset-link` | Owner/manager: one-time `reset_url` (valid 1 hour). Refused for people who have a membership, active or not, at another restaurant (the API no longer creates such accounts; older ones may exist). |
 | POST | `/api/v1/staff/password/setup` | Public: `{token, password}` from a setup or reset link. |
-| POST | `/api/v1/staff/password/change` | Signed-in staff: `{current, new}`. Signs out every device. |
+| POST | `/api/v1/staff/password/change` | Signed-in staff: `{current, new}`. Signs out every device and voids any setup or reset link still outstanding for the account. |
 | GET, DELETE | `/api/v1/staff/sessions` | Signed-in staff: list own sessions; sign out everywhere. |
 
 Managers manage cashiers, kitchen staff and waiters; only owners manage managers and owners. Nobody changes their own access, and a restaurant keeps at least one active owner. An account belongs to one restaurant: the setup link goes to whoever adds the person, so an existing account is never attached to a second restaurant. Passwords need 12 or more characters and must not be a common password. Setup and reset links open the frontend page `/staff/setup?token=…`.
