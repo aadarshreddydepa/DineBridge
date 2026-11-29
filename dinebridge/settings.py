@@ -59,19 +59,28 @@ def _database():
 DATABASES = {"default": _database()}
 
 
-def _worker_database():
-    """psycopg options for the outbox worker (api/outbox.py). It never uses DATABASES."""
+# OPTIONS keys that are Django's own settings, not connection parameters.
+_DJANGO_ONLY_DB_OPTIONS = {"pool", "isolation_level", "server_side_binding", "assume_role"}
+
+
+def _worker_database(default):
+    """psycopg options for the outbox worker (api/outbox.py). It never uses DATABASES.
+
+    Without WORKER_DATABASE_URL it reaches the default database's server with the same connection
+    OPTIONS (sslmode and the like, so the worker's TLS is never weaker), as its own role.
+    """
     url = os.environ.get("WORKER_DATABASE_URL")
     if url:
         return {"conninfo": url}
-    default = DATABASES["default"]
-    options = {"host": default.get("HOST"), "port": default.get("PORT"), "dbname": default.get("NAME"),
-               "user": os.environ.get("WORKER_DB_USER", "dinebridge_worker"),
-               "password": os.environ.get("WORKER_DB_PASSWORD", "")}
+    options = {key: value for key, value in (default.get("OPTIONS") or {}).items()
+               if key not in _DJANGO_ONLY_DB_OPTIONS}
+    options.update({"host": default.get("HOST"), "port": default.get("PORT"), "dbname": default.get("NAME"),
+                    "user": os.environ.get("WORKER_DB_USER", "dinebridge_worker"),
+                    "password": os.environ.get("WORKER_DB_PASSWORD", "")})
     return {key: value for key, value in options.items() if value not in ("", None)}
 
 
-WORKER_DATABASE = _worker_database()
+WORKER_DATABASE = _worker_database(DATABASES["default"])
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],

@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 
 from db.migrate import apply_migrations, connection_options
 from db.set_app_password import set_password
-from tests.factory import make_restaurant
+from tests.factory import make_restaurant, set_ctx
 
 
 def _is_local_host(host):
@@ -81,3 +81,5 @@ def committed(worker_db):
     worker_db.execute(drain)
     yield
     worker_db.execute(drain)
+    # These tests run in autocommit: the context they set would stay on the connection.
+    set_ctx()
