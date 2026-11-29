@@ -5,7 +5,7 @@
   "description": "Browser tests of the guest menu and the staff portal against a local stack",
   "scripts": {
     "test": "playwright test",
-    "test:slow": "playwright test --grep @slow",
+    "test:slow": "E2E_SLOW=1 playwright test --grep @slow",
     "report": "playwright show-report"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, beeps, expectNoSidewaysScroll, expectTapTarget, guestPage, openView, orderByApi, problems, seedTenant, staffPage, type Tenant } from '../support/world'
+import { PHONE, beeps, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, guestPage, openView, orderByApi, seedTenant, staffPage, expectTapTargets, type Tenant } from '../support/world'
 
 let tenant: Tenant
 let kitchen: Page
@@ -8,8 +8,8 @@ test.beforeAll(async ({ browser }) => {
   kitchen = await staffPage(browser, tenant, 'kitchen')
   await openView(kitchen, 'Kitchen')
 })
-test.beforeEach(() => { problems.length = 0 })
-test.afterEach(() => { expect(problems).toEqual([]) })
+test.afterEach(() => { expectNoProblems() })
+test.afterAll(async () => { await closeAll() })
 
 const ticket = (label: string) => kitchen.getByTestId('ticket').filter({ has: kitchen.locator('.kds-table', { hasText: label }) })
 
@@ -63,5 +63,6 @@ test('a new order sounds once, and the display works on a phone with thumb-sized
   await expectTapTarget(ticket('T3').getByTestId('ticket-line'))
   await expectTapTarget(ticket('T3').getByTestId('ticket-all'))
   await expectTapTarget(kitchen.getByRole('button', { name: /new-order sound/ }))
+  await expectTapTargets(kitchen, '[data-testid="kitchen-view"] button')
   await expectNoSidewaysScroll(kitchen)
 })

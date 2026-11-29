@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 
 // What `manage.py seed_e2e_tenant` prints: a fresh restaurant for one spec file.
 export type Tenant = {
@@ -11,16 +11,33 @@ export type Tenant = {
   dishes: string[]
 }
 export type Role = keyof Tenant['staff']
+type Session = Awaited<ReturnType<BrowserContext['storageState']>>
 
 export const PHONE = { width: 390, height: 844 }
 export const DESKTOP = { width: 1280, height: 800 }
 const REPO = path.resolve(__dirname, '../../..')
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:5173'
 
-// Every context is made here, so each one has the base URL whatever the runner's defaults are.
-export function newContext(browser: Browser, viewport = DESKTOP): Promise<BrowserContext> {
+// Every context is made here, so each one has the base URL whatever the runner's defaults are,
+// and each one is closed again: the browser outlives a spec file, and a page left open keeps
+// polling and holding an event stream while the next file runs.
+const opened: BrowserContext[] = []
+export async function newContext(browser: Browser, viewport = DESKTOP, storageState?: Session): Promise<BrowserContext> {
   const phone = viewport.width < 600
-  return browser.newContext({ baseURL: BASE_URL, viewport, isMobile: phone, hasTouch: phone })
+  const context = await browser.newContext({ baseURL: BASE_URL, viewport, isMobile: phone, hasTouch: phone, storageState })
+  opened.push(context)
+  return context
+}
+// The person puts this phone away. For a guest whose access a test has ended: the page goes on
+// to be refused once or twice more (its stream reconnects), and that belongs to no later test.
+export async function leave(page: Page) {
+  const context = page.context()
+  opened.splice(opened.indexOf(context), 1)
+  await context.close()
+}
+// For afterAll of every spec file.
+export async function closeAll() {
+  await Promise.all(opened.splice(0).map(context => context.close()))
 }
 
 // Each spec file seeds its own restaurant in beforeAll, so no spec depends on another's leftovers
@@ -33,12 +50,42 @@ export function seedTenant(): Tenant {
 
 export const tableOf = (tenant: Tenant, label: string) => tenant.tables.find(table => table.label === label)!
 
-// Page errors and server errors seen by any page of the running test. Each spec asserts in
-// afterEach that there were none: a refused request (401, 403, 409, 429) is not a problem, a 500 is.
+// Everything that went wrong on any page of the running test: uncaught page errors, console
+// errors, requests that failed, and every 4xx or 5xx answer to a request the page itself made
+// (requests the helpers make through `call` are checked where they are made). Each spec asserts in
+// afterEach, through `expectNoProblems()`, that there were none. A refusal a test provokes on purpose is named in that
+// test with `allow(...)`: nothing is allowed by default.
 export const problems: string[] = []
-function watch(page: Page) {
+const allowed: RegExp[] = []
+// Patterns are matched against lines like "401 GET /api/v1/table" or "console: ...".
+export function allow(...patterns: RegExp[]) { allowed.push(...patterns) }
+// For afterEach. Nothing is cleared before a test, so what a page opened in beforeAll ran into
+// while it loaded is reported by the first test of its file.
+export function expectNoProblems() {
+  const unexpected = problems.filter(problem => !allowed.some(pattern => pattern.test(problem)))
+  problems.length = 0; allowed.length = 0
+  expect(unexpected, 'page errors, console errors, failed requests and 4xx/5xx answers nobody asked for').toEqual([])
+}
+const pathOf = (url: string) => new URL(url).pathname.replace(/\/q\/.+/, '/q/<token>')
+export function watch(page: Page) {
   page.on('pageerror', error => problems.push(`pageerror: ${error.message}`))
-  page.on('response', response => { if (response.status() >= 500) problems.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname.replace(/\/q\/.+/, '/q/<token>')}`) })
+  page.on('console', message => {
+    // Chromium also logs every failed response as a console error; the response listener has those.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) problems.push(`console: ${message.text()}`)
+  })
+  page.on('response', response => { if (response.status() >= 400) problems.push(`${response.status()} ${response.request().method()} ${pathOf(response.url())}`) })
+  page.on('requestfailed', request => {
+    // ERR_ABORTED is the page cancelling its own request: a navigation, a reload, or an event
+    // stream it closes to open a new one. Anything else (refused, reset, timed out) is a problem.
+    const reason = request.failure()?.errorText || 'failed'
+    if (reason !== 'net::ERR_ABORTED') problems.push(`requestfailed: ${reason} ${request.method()} ${pathOf(request.url())}`)
+  })
+}
+// A page with no session and no table access, for the tests that sign in through the form.
+export async function blankPage(browser: Browser, viewport = DESKTOP): Promise<Page> {
+  const page = await (await newContext(browser, viewport)).newPage()
+  watch(page)
+  return page
 }
 // Counts the tones the page plays (each alert is two oscillators), as the phase 2 browser run did.
 const countBeeps = () => {
@@ -55,18 +102,26 @@ async function csrf(page: Page) {
   return (await (await page.request.get('/api/v1/csrf')).json()).csrf_token as string
 }
 
-// A signed-in staff browser on the portal. Signs in through the API: one login per call, and the
-// API allows 20 a minute per address, so call it once per person per spec file and keep the page.
+// A signed-in staff browser on the portal. Signs in through the API once per person per restaurant
+// and keeps the session's cookies: the API allows 20 sign-ins a minute per address and 10 per
+// account in 15 minutes, so a second page for the same person reuses the first one's session.
+const sessions = new Map<string, Session>()
 export async function staffPage(browser: Browser, tenant: Tenant, role: Role, viewport = DESKTOP): Promise<Page> {
-  const context = await newContext(browser, viewport)
+  const key = `${tenant.tenant_slug}:${role}`
+  const context = await newContext(browser, viewport, sessions.get(key))
   await context.addInitScript(countBeeps)
   const page = await context.newPage()
   watch(page)
-  const login = await page.request.post('/api/v1/staff/login', {
-    data: { email: tenant.staff[role].email, password: tenant.password }, headers: { 'X-CSRFToken': await csrf(page) },
-  })
-  expect(login.status(), `sign-in of ${role}`).toBe(200)
+  if (!sessions.has(key)) {
+    const login = await page.request.post('/api/v1/staff/login', {
+      data: { email: tenant.staff[role].email, password: tenant.password }, headers: { 'X-CSRFToken': await csrf(page) },
+    })
+    expect(login.status(), `sign-in of ${role}`).toBe(200)
+    sessions.set(key, await context.storageState())
+  }
   await page.goto('/staff')
+  // The portal draws its shell only after it has asked who is signed in and for which outlets.
+  await page.locator('.staff-app, [data-testid="no-access"]').first().waitFor()
   return page
 }
 
@@ -76,7 +131,15 @@ export async function guestPage(browser: Browser, tenant: Tenant, label: string)
   await context.addInitScript(outlet => sessionStorage.setItem(`dinebridge:intro:${outlet}`, '1'), tenant.outlet_id)  // no welcome animation
   const page = await context.newPage()
   watch(page)
-  await page.goto(tableOf(tenant, label).qr_path)  // /q/<token> answers 302 to /menu?outlet=...
+  // /q/<token> sets the table cookie and answers 302 to FRONTEND_URL/menu?outlet=... . On a
+  // developer's machine FRONTEND_URL is often the LAN address real phones use, which this browser
+  // must not follow: the scan is made here without following it, and the page opens the same path
+  // on the address under test, where the cookie now is.
+  const scan = await page.request.get(tableOf(tenant, label).qr_path, { maxRedirects: 0 })
+  expect(scan.status(), `scan of ${label}`).toBe(302)
+  const target = new URL(scan.headers()['location'])
+  expect(target.pathname).toBe('/menu')
+  await page.goto(target.pathname + target.search)
   await page.waitForSelector('.dish-card')
   return page
 }
@@ -121,6 +184,7 @@ export async function goOnDuty(staff: Page, tenant: Tenant, tables: string[] = [
 // Open a staff view from whichever navigation is on screen: the sidebar, or the phone's bottom bar
 // (and its "More" menu when the view is in there).
 export async function openView(page: Page, label: string) {
+  await page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible').first().waitFor()
   const inNav = page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible').filter({ hasText: new RegExp(`^${label}`) })
   if (!await inNav.count()) await page.getByTestId('bar-more').click()
   await page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible, .staff-more button:visible').filter({ hasText: new RegExp(`^${label}`) }).first().click()
@@ -138,4 +202,50 @@ export async function expectTapTarget(control: Locator, min = 44) {
 
 export async function expectNoSidewaysScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+}
+
+// Every visible control that `selector` matches inside `scope` is thumb-sized. Fails when nothing
+// matches, so a renamed class cannot turn the check into a no-op. Returns how many it measured.
+export async function expectTapTargets(scope: Page | Locator, selector: string, min = 44) {
+  const boxes = await scope.locator(selector).evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect()
+    return { what: node.outerHTML.slice(0, 90), width: box.width, height: box.height }
+  }).filter(box => box.width > 0 && box.height > 0))
+  expect(boxes.length, `visible controls matching ${selector}`).toBeGreaterThan(0)
+  const small = boxes.filter(box => Math.min(box.width, box.height) < min - 0.5).map(box => `${Math.round(box.width)}x${Math.round(box.height)} ${box.what}`)
+  expect(small, `controls smaller than ${min} px`).toEqual([])
+  return boxes.length
+}
+
+// The words of `locator` are all on screen: not cut with an ellipsis, not clipped by its box.
+export async function expectFullText(locator: Locator) {
+  const hidden = await locator.evaluate(node => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect().width - node.getBoundingClientRect().width
+  })
+  expect(hidden, `pixels of "${await locator.textContent()}" that do not fit`).toBeLessThanOrEqual(0.5)
+}
+
+// A guest's order through the menu itself: dish, "Add", basket, "Place order". Returns the order.
+export async function orderOnScreen(guest: Page, dish: string, expectStatus = 201) {
+  await guest.locator('.dish-card', { hasText: dish }).locator('.dish-bottom button').click()
+  await guest.locator('.item-sheet .sheet-action .primary-button').click()
+  await guest.locator('.floating-cart button').click()
+  const placed = guest.waitForResponse(response => response.url().endsWith('/api/v1/orders') && response.request().method() === 'POST')
+  await guest.locator('.cart-sheet .checkout-button').click()
+  const response = await placed
+  expect(response.status(), 'order placed on screen').toBe(expectStatus)
+  return response.json()
+}
+
+// How long `happened` took, in milliseconds, written into the report: the suite's record of how
+// fast a pushed change really reaches another screen.
+export async function timed(label: string, happened: () => Promise<unknown>) {
+  const started = Date.now()
+  await happened()
+  const took = Date.now() - started
+  test.info().annotations.push({ type: 'delay', description: `${label}: ${took} ms` })
+  console.log(`      delay  ${label}: ${took} ms`)
+  return took
 }

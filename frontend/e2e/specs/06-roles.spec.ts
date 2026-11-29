@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, call, newContext, openView, problems, seedTenant, staffPage, tableOf, type Tenant } from '../support/world'
+import { PHONE, call, closeAll, expectNoProblems, allow, blankPage, openView, seedTenant, staffPage, tableOf, type Tenant } from '../support/world'
 
 let tenant: Tenant
 test.beforeAll(() => { tenant = seedTenant() })
-test.beforeEach(() => { problems.length = 0 })
-test.afterEach(() => { expect(problems).toEqual([]) })
+test.afterEach(() => { expectNoProblems() })
+test.afterAll(async () => { await closeAll() })
 
 const navLabels = (page: import('@playwright/test').Page) => page.locator('.staff-sidebar nav button span').allTextContents()
 
@@ -56,7 +56,8 @@ test('a manager lands on the floor, switches between every view, and the choice 
 })
 
 test('someone removed from the team can sign in but sees only that they have no access, and can sign out', async ({ browser }) => {
-  const page = await (await newContext(browser, PHONE)).newPage()
+  const page = await blankPage(browser, PHONE)
+  allow(/^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
   await page.goto('/staff')
   await page.fill('.staff-login-form input[type=email]', tenant.staff.former.email)
   await page.fill('.staff-login-form input[type=password]', tenant.password)
@@ -64,6 +65,7 @@ test('someone removed from the team can sign in but sees only that they have no 
   await expect(page.getByTestId('no-access')).toContainText('No restaurant access')
   await expect(page.getByTestId('no-access')).toContainText(tenant.staff.former.email)
   await expect(page.locator('.staff-sidebar, .staff-mobile-nav, .staff-topbar')).toHaveCount(0)
+  await expect(page.locator('button, a[href], input, select')).toHaveCount(1)   // signing out is all there is to do
   const signOut = await page.getByTestId('no-access-sign-out').boundingBox()
   expect(signOut!.height).toBeGreaterThanOrEqual(44)
   await page.getByTestId('no-access-sign-out').click()

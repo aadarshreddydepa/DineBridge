@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, expectTapTarget, goOnDuty, guestPage, openView, problems, seedTenant, staffPage, tickets, type Tenant } from '../support/world'
+import { PHONE, tickets, closeAll, expectNoProblems, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectNoSidewaysScroll, expectTapTargets, type Tenant } from '../support/world'
 
 let tenant: Tenant
 let waiter: Page
@@ -9,8 +9,8 @@ test.beforeAll(async ({ browser }) => {
   await goOnDuty(waiter, tenant, ['T1'])
   await openView(waiter, 'Waiter')
 })
-test.beforeEach(() => { problems.length = 0 })
-test.afterEach(() => { expect(problems).toEqual([]) })
+test.afterEach(() => { expectNoProblems() })
+test.afterAll(async () => { await closeAll() })
 
 test('a waiter enters an order for a table from their phone and it reaches the kitchen and the guests', async ({ browser }) => {
   await waiter.locator('.waiter-chips button', { hasText: 'T1' }).click()
@@ -22,7 +22,10 @@ test('a waiter enters an order for a table from their phone and it reaches the k
   await entry.locator('.item-sheet textarea').fill('Less spicy')
   await entry.locator('.item-sheet .sheet-action .primary-button').click()
   await expectTapTarget(entry.getByTestId('staff-basket'))
+  await expectTapTargets(entry, '.staff-order-bar button')
+  await expectNoSidewaysScroll(waiter)
   await entry.getByTestId('staff-basket').click()
+  await expectTapTarget(entry.locator('.cart-sheet .checkout-button'))
   await entry.locator('.cart-sheet .checkout-button').click()
   await expect(waiter.getByTestId('staff-order')).toHaveCount(0)
   await expect(waiter.locator('.staff-toast.success')).toContainText('Order T1-1-1 is with the kitchen.')

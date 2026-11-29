@@ -1,15 +1,16 @@
 import { expect, test } from '@playwright/test'
-import { beeps, guestPage, newContext, openView, problems, seedTenant, staffPage, tickets, type Tenant } from '../support/world'
+import { beeps, tickets, closeAll, expectNoProblems, guestPage, allow, blankPage, openView, seedTenant, staffPage, type Tenant } from '../support/world'
 
 // What already worked before the service flow: sign-in through the form, a guest's order through
 // the real menu, and the kitchen hearing about it at once. Later tasks must keep this green.
 let tenant: Tenant
 test.beforeAll(() => { tenant = seedTenant() })
-test.beforeEach(() => { problems.length = 0 })
-test.afterEach(() => { expect(problems).toEqual([]) })
+test.afterEach(() => { expectNoProblems() })
+test.afterAll(async () => { await closeAll() })
 
 test('a staff member signs in through the form and signs out again', async ({ browser }) => {
-  const page = await (await newContext(browser)).newPage()
+  const page = await blankPage(browser)
+  allow(/^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
   await page.goto('/staff')
   await page.fill('.staff-login-form input[type=email]', tenant.staff.owner.email)
   await page.fill('.staff-login-form input[type=password]', tenant.password)

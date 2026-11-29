@@ -18,7 +18,7 @@ cd frontend && npm ci && npm run dev
 cd frontend/e2e
 npm ci
 npx playwright install chromium     # once per machine
-npm test                            # about three minutes
+npm test                            # about two minutes
 npm run test:slow                   # the escalation timers: waits out the real 60 and 120 seconds
 npm run report                      # the HTML report of the last run, with traces of failures
 ```
@@ -34,14 +34,29 @@ Run one file with `npx playwright test specs/03-waiter.spec.ts`, and watch it wi
   small, and `docker compose down -v` removes everything.
 - If the API runs outside Compose (`uv run python manage.py runserver`), seed with
   `E2E_SEED_COMMAND="uv run python manage.py seed_e2e_tenant" npm test`.
-- **Rate limits are real.** Sign-in allows 20 attempts a minute per address, so `staffPage()` is
-  called once per person per spec file and the page is kept; a guest's browser may place 10 orders
-  and 6 calls a minute. One worker, no retries.
+- **Rate limits are real.** Sign-in allows 20 attempts a minute per address and 10 per account in
+  15 minutes, so `staffPage()` signs in once per person per restaurant and gives every later page
+  of that person the same session; a guest's browser may place 10 orders and 6 calls a minute, and
+  one table takes 12 calls a minute. One worker, no retries.
+- **A scan is not followed to `FRONTEND_URL`.** `/q/<token>` redirects to `FRONTEND_URL`, which on
+  a developer's machine is often the LAN address real phones use. `guestPage()` makes the scan
+  without following the redirect and opens the same path on the address under test.
+- **A phone that scanned an empty table learns of its first visit by asking** (every 15 seconds),
+  unless it started the visit on its own screen; from then on changes are pushed. Tests that mean
+  "pushed" wait 5 seconds at most, and say so; the one wait for that first poll allows 20.
 - Setup that is not the subject of a test goes through the API (`orderByApi`, `makeReady`,
   `goOnDuty`, `setGate` in `support/world.ts`); the thing under test goes through the screen.
-- Every spec fails on a page error or a 5xx response from any page it opened.
-- New controls of the staff screens are checked with `expectTapTarget` (at least 44 by 44 CSS
-  pixels) on a 390 by 844 phone.
+- **Nothing goes wrong quietly.** Every page made by the helpers is watched: an uncaught page
+  error, a console error, a failed request, or any 4xx or 5xx answer to a request the page itself
+  made fails the test in `afterEach` (`expectNoProblems()`). A refusal a test provokes on purpose
+  is named in that test with `allow(/^401 GET \/api\/v1\/table$/)`; nothing is allowed by default.
+  Pages are closed in `afterAll` (`closeAll()`), and a phone whose access a test ends is put away
+  with `leave(page)`, so one file's pages never report into another's tests.
+- `timed(label, ...)` writes how long a pushed change took to reach another screen into the report
+  (the `delay` annotations, also printed by the list reporter).
+- New controls are checked with `expectTapTarget` and, for every button of a view at once,
+  `expectTapTargets` (at least 44 by 44 CSS pixels) on a 390 by 844 phone; `expectFullText` checks
+  that a label is not cut with an ellipsis.
 
 ## Why not in CI
 

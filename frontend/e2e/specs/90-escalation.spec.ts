@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, call, goOnDuty, guestPage, openView, problems, seedTenant, staffPage, type Tenant } from '../support/world'
+import { PHONE, call, closeAll, expectNoProblems, goOnDuty, guestPage, openView, seedTenant, staffPage, type Tenant } from '../support/world'
 
 // @slow: waits out the real timers (60 s amber, 120 s red and take-over). Run with `npm run test:slow`.
 let tenant: Tenant
 test.beforeAll(() => { tenant = seedTenant() })
-test.beforeEach(() => { problems.length = 0 })
-test.afterEach(() => { expect(problems).toEqual([]) })
+test.afterEach(() => { expectNoProblems() })
+test.afterAll(async () => { await closeAll() })
 
 test('an unanswered call turns amber, then red; only then may another waiter take it, and the manager is told @slow', async ({ browser }) => {
   test.setTimeout(200_000)
