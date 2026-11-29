@@ -19,6 +19,7 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "api.security.context.tenant_context_middleware",
 ]
 ROOT_URLCONF = "dinebridge.urls"
 ASGI_APPLICATION = "dinebridge.asgi.application"
