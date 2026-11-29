@@ -1,0 +1,121 @@
+"""Structured logging: JSON lines carrying the request id, the tenant and the staff member.
+
+No line may contain a table token: /q/<token> is the permanent secret of a table. The access line
+records the URL pattern instead of the path, and both formatters redact whatever follows /q/
+(Django's own django.request warnings include the real path). Query strings, cookies, headers
+and bodies are never logged: Django attaches the request object to those warnings, and its text
+form holds the query string, so the formatters never write it.
+
+This module imports nothing from Django, so settings.py can import it.
+"""
+import contextvars
+import json
+import logging
+import re
+import time
+import uuid
+from datetime import datetime, timezone
+
+access_logger = logging.getLogger("dinebridge.access")
+
+# One dict per request. It is mutated in place, so values bound in the worker thread that runs
+# the view are visible to the middleware that created it.
+_context = contextvars.ContextVar("dinebridge_log_context", default=None)
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+# Applied to text before it is JSON-encoded. A path is logged percent-decoded, so a token can hold
+# any character; _safe() below covers the ones this pattern stops at.
+_QR_PATH = re.compile(r"(/q/)[^\s?#]+")
+# "request" is the request object on django.request records: its text form is the full path with
+# the query string.
+_RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "request"}
+_SECRET_HEADERS = {"cookie", "authorization", "x-csrftoken", "idempotency-key"}
+_QUIET_ROUTES = {"healthz", "readyz"}
+
+
+def redact(value):
+    """Hide the table token in a string, or in every string inside a list or dict."""
+    if isinstance(value, str):
+        return _QR_PATH.sub(r"\1[redacted]", value)
+    if isinstance(value, (list, tuple)):
+        return [redact(item) for item in value]
+    if isinstance(value, dict):
+        return {key: redact(item) for key, item in value.items()}
+    return value
+
+
+def _safe(record, text):
+    """redact(), and first the exact path of the request a django.request record is about."""
+    path = getattr(getattr(record, "request", None), "path", None)
+    if isinstance(path, str) and path.startswith("/q/"):
+        # Django writes the path with unicode_escape applied.
+        for form in (path, path.encode("unicode_escape").decode("ascii")):
+            text = text.replace(form, "/q/[redacted]")
+    return redact(text)
+
+
+def bind(**values):
+    """Attach values (tenant_id, staff_id) to every later log line of this request."""
+    current = _context.get()
+    if current is not None:
+        current.update({key: str(value) for key, value in values.items() if value})
+
+
+class TextFormatter(logging.Formatter):
+    def format(self, record):
+        return _safe(record, super().format(record))
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record):
+        entry = {
+            "ts": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": _safe(record, record.getMessage()),
+            **(_context.get() or {}),
+            **{key: value for key, value in record.__dict__.items() if key not in _RESERVED},
+        }
+        if record.exc_info:
+            entry["exc"] = self.formatException(record.exc_info)
+        return json.dumps(redact(entry), default=lambda value: redact(str(value)), separators=(",", ":"))
+
+
+def request_log_middleware(get_response):
+    """Outermost middleware: request id in, X-Request-ID and one access line out."""
+
+    def middleware(request):
+        supplied = request.META.get("HTTP_X_REQUEST_ID", "")
+        context = {"request_id": supplied if _REQUEST_ID.match(supplied) else uuid.uuid4().hex}
+        token = _context.set(context)
+        started = time.monotonic()
+        status = 500
+        try:
+            response = get_response(request)
+            status = response.status_code
+            response["X-Request-ID"] = context["request_id"]
+            return response
+        finally:
+            match = getattr(request, "resolver_match", None)
+            route = match.route if match else "unmatched"
+            if not (route in _QUIET_ROUTES and status < 400):
+                access_logger.info("request", extra={
+                    **context, "method": request.method, "route": route, "status": status,
+                    "duration_ms": round((time.monotonic() - started) * 1000, 1)})
+            _context.reset(token)
+
+    return middleware
+
+
+def scrub_event(event, hint):
+    """sentry_sdk before_send: drop cookies, bodies, query strings and secret headers; hide the
+    table token wherever it appears in the event."""
+    request = event.get("request")
+    if isinstance(request, dict):
+        for key in ("cookies", "data", "query_string", "env"):
+            request.pop(key, None)
+        if isinstance(request.get("headers"), dict):
+            request["headers"] = {name: value for name, value in request["headers"].items()
+                                  if name.lower() not in _SECRET_HEADERS}
+        if isinstance(request.get("url"), str):
+            request["url"] = request["url"].split("?")[0]
+    return redact(event)

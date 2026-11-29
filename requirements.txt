@@ -10,6 +10,8 @@ botocore==1.44.13
     # via
     #   boto3
     #   s3transfer
+certifi==2026.11.20
+    # via sentry-sdk
 click==8.5.0
     # via uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
@@ -67,6 +69,8 @@ redis==8.2.0
     # via dinebridge-api
 s3transfer==0.19.3
     # via boto3
+sentry-sdk==2.77.0
+    # via dinebridge-api
 six==1.17.0
     # via python-dateutil
 sqlparse==0.6.0
@@ -76,7 +80,9 @@ tzdata==2026.5 ; sys_platform == 'win32'
     #   django
     #   psycopg
 urllib3==2.8.0
-    # via botocore
+    # via
+    #   botocore
+    #   sentry-sdk
 uvicorn==0.54.0
     # via
     #   dinebridge-api
