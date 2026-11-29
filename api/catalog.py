@@ -4,11 +4,12 @@ from django.conf import settings
 
 from api.db import all_rows, one
 from api.errors import DomainError
+from api.storage import get_storage
 
 
 def _asset_url(key):
     if key and key.startswith("uploaded/"):
-        return f"/uploads/{quote(key, safe='/')}"
+        return get_storage().url(key)
     base = getattr(settings, "ASSET_BASE_URL", "")
     return f"{base.rstrip('/')}/{quote(key, safe='/')}" if base and key else None
 

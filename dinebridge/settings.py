@@ -96,6 +96,20 @@ QR_PUBLIC_BASE_URL = os.environ.get("QR_PUBLIC_BASE_URL", "").rstrip("/")
 QR_SIGNING_KEY = os.environ.get("QR_SIGNING_KEY") or SECRET_KEY
 ASSET_BASE_URL = os.environ.get("ASSET_BASE_URL", "")
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "uploads"))
+# Where uploaded menu photos go: "local" (MEDIA_ROOT) or "s3" (any S3-compatible bucket).
+MEDIA_STORAGE = os.environ.get("MEDIA_STORAGE") or "local"
+S3_BUCKET = os.environ.get("S3_BUCKET", "")
+S3_REGION = os.environ.get("S3_REGION", "")
+S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "")
+# Empty: boto3's default chain (for example an EC2 instance role).
+S3_ACCESS_KEY_ID = os.environ.get("S3_ACCESS_KEY_ID", "")
+S3_SECRET_ACCESS_KEY = os.environ.get("S3_SECRET_ACCESS_KEY", "")
+# Public URL prefix of the bucket or its CDN; photos are read from there, never through the API.
+MEDIA_PUBLIC_BASE_URL = os.environ.get("MEDIA_PUBLIC_BASE_URL", "").rstrip("/")
+if MEDIA_STORAGE not in ("local", "s3"):
+    raise ImproperlyConfigured("MEDIA_STORAGE must be 'local' or 's3'")
+if MEDIA_STORAGE == "s3" and not (S3_BUCKET and MEDIA_PUBLIC_BASE_URL):
+    raise ImproperlyConfigured("MEDIA_STORAGE=s3 needs S3_BUCKET and MEDIA_PUBLIC_BASE_URL")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 

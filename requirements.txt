@@ -4,6 +4,12 @@ asgiref==3.12.1
     # via
     #   django
     #   django-cors-headers
+boto3==1.44.13
+    # via dinebridge-api
+botocore==1.44.13
+    # via
+    #   boto3
+    #   s3transfer
 click==8.5.0
     # via uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
@@ -28,6 +34,10 @@ h11==0.16.0
     # via uvicorn
 iniconfig==2.3.1
     # via pytest
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
 packaging==26.3
     # via
     #   gunicorn
@@ -49,16 +59,24 @@ pygments==2.21.0
 pytest==9.1.1
     # via pytest-django
 pytest-django==4.14.0
+python-dateutil==2.9.0.post0
+    # via botocore
 python-dotenv==1.2.4
     # via dinebridge-api
 redis==8.2.0
     # via dinebridge-api
+s3transfer==0.19.3
+    # via boto3
+six==1.17.0
+    # via python-dateutil
 sqlparse==0.6.0
     # via django
 tzdata==2026.5 ; sys_platform == 'win32'
     # via
     #   django
     #   psycopg
+urllib3==2.8.0
+    # via botocore
 uvicorn==0.54.0
     # via
     #   dinebridge-api
