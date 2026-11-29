@@ -65,7 +65,7 @@ requires-dist = [
     { name = "pillow-heif", specifier = ">=1.8,<2" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "python-dotenv", specifier = ">=1,<2" },
-    { name = "redis", specifier = ">=5" },
+    { name = "redis", specifier = ">=5.0.1" },
     { name = "uvicorn", specifier = ">=0.35,<1" },
     { name = "uvicorn-worker", specifier = ">=0.4,<1" },
 ]

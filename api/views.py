@@ -1,20 +1,18 @@
-import asyncio
-import json
 import logging
+from functools import partial
 from urllib.parse import urlencode
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.http import HttpResponseRedirect, StreamingHttpResponse
+from django.http import HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.response import Response
 
-from api import admin_views, catalog, services, staff
+from api import admin_views, catalog, outbox, services, staff, streams
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -350,18 +348,14 @@ def _cursor_expired(outlet_id, after):
     return old["id"] is not None and after <= old["id"]
 
 
-def _poll_events(tenant_id, staff_id, outlet_id, cursor):
-    """The stream outlives its request, so each poll sets and clears its own context."""
-    TenantContext.set(tenant_id=tenant_id, staff_id=staff_id)
-    try:
-        return all_rows(
-            """SELECT id, event_type, payload, created_at FROM domain_event
-               WHERE outlet_id = %s AND id > %s AND created_at > now() - interval '7 days'
-               ORDER BY id LIMIT 100""",
-            [outlet_id, cursor],
-        )
-    finally:
-        TenantContext.clear()
+def _open_stream(scope, after, render, cap, ident):
+    """Shared by both stream routes. The decorator has already authorized and set the context."""
+    # No cursor: the client has just loaded a snapshot and needs only what happens next.
+    cursor = after or streams.latest_event_id(scope.outlet_id)
+    release = cap.acquire(ident)
+    fetch = sync_to_async(partial(streams.fetch_events, scope), thread_sensitive=True)
+    return streams.sse_response(streams.event_stream(
+        outbox.channel(scope.outlet_id), cursor, fetch, render, on_close=release))
 
 
 @staff_route(["GET"], entity="outlet")
@@ -369,25 +363,15 @@ def staff_event_stream(request, principal, target, outlet_id):
     after = _event_cursor(request)
     if _cursor_expired(outlet_id, after):
         return Response({"resync_required": True}, status=409)
+    scope = streams.Scope(tenant_id=target.tenant_id, outlet_id=outlet_id, staff_id=principal.id)
+    return _open_stream(scope, after, streams.staff_frame, limits.STAFF_STREAMS, principal.session_id)
 
-    async def stream():
-        cursor = after
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 30
-        last_heartbeat = loop.time()
-        while loop.time() < deadline:
-            rows = await sync_to_async(_poll_events, thread_sensitive=True)(
-                target.tenant_id, principal.id, outlet_id, cursor)
-            for row in rows:
-                cursor = row["id"]
-                data = json.dumps(row, cls=DjangoJSONEncoder, separators=(",", ":"))
-                yield f"id: {cursor}\nevent: {row['event_type']}\ndata: {data}\n\n"
-            if loop.time() - last_heartbeat >= 15:
-                yield ": heartbeat\n\n"
-                last_heartbeat = loop.time()
-            await asyncio.sleep(2)
 
-    response = StreamingHttpResponse(stream(), content_type="text/event-stream")
-    response["Cache-Control"] = "no-cache, no-transform"
-    response["X-Accel-Buffering"] = "no"
-    return response
+@guest_route(["GET"])
+def guest_event_stream(request, principal):
+    """Only this guest's visit and menu changes, as event type and id; see streams.guest_frame."""
+    access = principal.access
+    scope = streams.Scope(tenant_id=access["tenant_id"], outlet_id=access["outlet_id"],
+                          guest=True, visit_id=access["visit_id"])
+    return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=access["visit_id"]),
+                        limits.GUEST_STREAMS, principal.id)
