@@ -58,6 +58,8 @@ export interface Config {
   hero_url: string | null
   ordering_enabled: boolean
   delay_message: string | null
+  kitchen_parallelism?: number | null
+  avg_unit_minutes?: number | null
   presentation: Record<string, unknown>
 }
 export interface CartLine {
@@ -87,6 +89,7 @@ export interface OrderLine {
   ready_qty: number
   served_qty: number
   cancelled_qty: number
+  expected_ready_at?: string | null
 }
 export interface Order {
   id: string
@@ -94,5 +97,6 @@ export interface Order {
   placed_at?: string
   seen_at?: string | null
   subtotal_paise: number
+  expected_ready_at?: string | null
   lines: OrderLine[]
 }

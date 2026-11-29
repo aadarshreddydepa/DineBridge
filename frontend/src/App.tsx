@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowRight, Check, Clock3, Coffee, Flame, Heart, Leaf, MapPin, Menu as MenuIcon, Minus, Plus, Search, ShoppingBag, Sparkles, UtensilsCrossed, X } from 'lucide-react'
 import { api, ApiError } from './api'
+import { useEventStream, type StreamEvent } from './useEventStream'
 import { demoConfig, demoMenu } from './demo'
 import type { CartLine, Config, Menu, MenuItem, ModifierGroup, Order, Variant } from './types'
 import './gallery.css'
@@ -35,6 +36,12 @@ function itemPrice(item: MenuItem) {
 function optionGroupValid(group: ModifierGroup, selected: string[]) {
   const count = group.options.filter(option => selected.includes(option.id)).length
   return count >= group.min_choices && count <= group.max_choices
+}
+
+function readyLabel(order: Order) {
+  // Only while something is still being made; a finished order keeps its normal heading.
+  if (!order.expected_ready_at || order.lines.every(line => line.queued_qty + line.preparing_qty === 0)) return ''
+  return `Ready around ${new Date(order.expected_ready_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
 }
 
 function Intro({ name, onClose }: { name: string; onClose: () => void }) {
@@ -171,12 +178,17 @@ export default function App() {
     return () => { document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', escape) }
   }, [cartOpen, selectedItem])
 
+  // restartKey: a browser that had not ordered is bound to no visit, so its stream carries only
+  // menu changes. Reopening after the first order makes the server read the visit again.
+  const streamStatus = useEventStream(hasAccess && !demo ? '/api/v1/events/stream' : null, onStreamEvent, { restartKey: orders.length ? 1 : 0, pauseWhenHidden: true })
+  const streamWork = useRef({ timer: 0, menu: false, orders: false })
+  useEffect(() => () => window.clearTimeout(streamWork.current.timer), [])
   useEffect(() => {
     if (activeTab !== 'orders' || demo || !hasAccess) return
     refreshOrders()
-    const timer = window.setInterval(refreshOrders, 15000)
+    const timer = window.setInterval(refreshOrders, streamStatus === 'live' ? 60000 : 15000)
     return () => window.clearInterval(timer)
-  }, [activeTab, hasAccess])
+  }, [activeTab, hasAccess, streamStatus])
 
   function closeIntro() { setIntroOpen(false); sessionStorage.setItem(`dinebridge:intro:${demo ? 'demo' : outletId}`, '1') }
   async function refreshOrders() {
@@ -184,6 +196,18 @@ export default function App() {
     try { const result = await api.orders(); setOrders(result.orders); setOrderError('') }
     catch (error) { setOrderError((error as Error).message) }
     finally { setOrderLoading(false) }
+  }
+  function onStreamEvent(event: StreamEvent) {
+    // A burst of events (a reconnect can replay several) becomes one refetch of each kind.
+    const work = streamWork.current
+    if (event.type === 'menu.changed') work.menu = true
+    else if (activeTab === 'orders' || orders.length) work.orders = true
+    window.clearTimeout(work.timer)
+    work.timer = window.setTimeout(() => {
+      if (work.menu) api.menu(outletId).then(setMenu).catch(() => {})
+      if (work.orders) void refreshOrders()
+      work.menu = work.orders = false
+    }, 250)
   }
   function addItem(item: MenuItem, variant: Variant, optionIds: string[], notes: string, quantity: number) {
     const sorted = [...optionIds].sort()
@@ -273,7 +297,7 @@ export default function App() {
           {filtered.length ? filtered.map(group => <section className="category-block" key={group.id}><div className="category-heading"><div><span className="category-accent" /><h3>{group.name}</h3></div><span>{group.items.length} {group.items.length === 1 ? 'dish' : 'dishes'}</span></div><div className="dish-grid">{group.items.map((item, index) => <article className="dish-card" key={item.id} style={{ animationDelay: `${Math.min(index, 5) * 60}ms` }}><button className="dish-image-button" onClick={() => setSelectedItem(item)} aria-label={`View ${item.name}`}><FoodImage item={item} className="dish-image" /><span className="image-gloss" /></button><div className="dish-content"><div className="dish-topline"><span className={`diet-badge ${item.dietary_type.toLowerCase()}`}><span className="diet-dot" />{dietaryLabel(item.dietary_type) || 'Chef’s pick'}</span><span className="time-label"><Clock3 size={13} />{item.variants[0]?.estimate_max_minutes} min</span></div><h4>{item.name}</h4><p>{item.description}</p><div className="dish-bottom"><div><span>FROM</span><strong>{formatMoney(itemPrice(item), currency)}</strong></div><button onClick={() => setSelectedItem(item)} aria-label={`Add ${item.name}`}><Plus size={19} strokeWidth={2.1} /></button></div></div></article>)}</div></section>) : <div className="empty-results"><Search size={27} /><h3>No dishes found</h3><p>Try another search or category.</p><button onClick={() => { setSearch(''); setCategory('all') }}>Clear search</button></div>}
         </section>
         <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => requestService('WAITER')} disabled={!hasAccess || demo}>Call a waiter <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
-      </> : <section className="orders-page"><button className="back-link" onClick={() => setActiveTab('menu')}><ArrowLeft size={18} /> Back to menu</button><span className="eyebrow">YOUR TABLE</span><h1>Your orders</h1><p className="orders-intro">Good things are on their way. Check back here for updates.</p>{orderLoading && !orders.length && <div className="orders-loading">Loading your orders…</div>}{orderError && <p className="inline-error">{orderError}</p>}{!orders.length && !orderLoading && <div className="orders-empty"><ShoppingBag size={38} strokeWidth={1.3} /><h3>No orders yet</h3><p>Your freshly made picks will appear here.</p><button className="secondary-button" onClick={() => setActiveTab('menu')}>Explore the menu</button></div>}{orders.map(order => <article className="order-card" key={order.id}><div className="order-card-head"><div><span className="eyebrow">ORDER {order.display_ref || order.id.slice(0, 8)}</span><h3>Made with care</h3></div><span className="order-status">{order.lines.every(line => line.served_qty + line.cancelled_qty === line.quantity) ? 'Completed' : order.lines.some(line => line.ready_qty > 0) ? 'Ready soon' : order.lines.some(line => line.preparing_qty > 0) ? 'Being prepared' : 'Received'}</span></div>{order.lines.map(line => <div className="order-item" key={line.id}><span>{line.quantity} × {line.item_name}</span><span>{formatMoney((line.base_unit_paise + line.modifier_unit_paise) * line.quantity, currency)}</span></div>)}<div className="order-total"><span>Total</span><strong>{formatMoney(order.subtotal_paise, currency)}</strong></div></article>)}{!!orders.length && <div className="order-actions"><button onClick={() => requestService('WAITER')}><UtensilsCrossed size={17} /> Call a waiter</button><button onClick={() => requestService('BILL')}><MenuIcon size={17} /> Ask for the bill</button></div>}{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}</section>}
+      </> : <section className="orders-page"><button className="back-link" onClick={() => setActiveTab('menu')}><ArrowLeft size={18} /> Back to menu</button><span className="eyebrow">YOUR TABLE</span><h1>Your orders</h1><p className="orders-intro">Good things are on their way. This page updates on its own.</p>{orderLoading && !orders.length && <div className="orders-loading">Loading your orders…</div>}{orderError && <p className="inline-error">{orderError}</p>}{!orders.length && !orderLoading && <div className="orders-empty"><ShoppingBag size={38} strokeWidth={1.3} /><h3>No orders yet</h3><p>Your freshly made picks will appear here.</p><button className="secondary-button" onClick={() => setActiveTab('menu')}>Explore the menu</button></div>}{orders.map(order => <article className="order-card" key={order.id}><div className="order-card-head"><div><span className="eyebrow">ORDER {order.display_ref || order.id.slice(0, 8)}</span><h3>{readyLabel(order) || 'Made with care'}</h3></div><span className="order-status">{order.lines.every(line => line.served_qty + line.cancelled_qty === line.quantity) ? 'Completed' : order.lines.some(line => line.ready_qty > 0) ? 'Ready soon' : order.lines.some(line => line.preparing_qty > 0) ? 'Being prepared' : 'Received'}</span></div>{order.lines.map(line => <div className="order-item" key={line.id}><span>{line.quantity} × {line.item_name}</span><span>{formatMoney((line.base_unit_paise + line.modifier_unit_paise) * line.quantity, currency)}</span></div>)}<div className="order-total"><span>Total</span><strong>{formatMoney(order.subtotal_paise, currency)}</strong></div></article>)}{!!orders.length && <div className="order-actions"><button onClick={() => requestService('WAITER')}><UtensilsCrossed size={17} /> Call a waiter</button><button onClick={() => requestService('BILL')}><MenuIcon size={17} /> Ask for the bill</button></div>}{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}</section>}
     </main>
     <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge</small></footer>
     {cartCount > 0 && activeTab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
