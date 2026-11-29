@@ -67,14 +67,65 @@ def test_role_change_and_duplicate_role(alpha):
     assert duplicate.status_code == 409 and duplicate.json()["code"] == "ALREADY_MEMBER"
 
 
-def test_existing_account_from_another_restaurant_gets_no_link(alpha, beta):
+def _memberships_and_audits(restaurant, user_id):
+    set_ctx(restaurant.tenant_id, restaurant.owner_id)
+    return (one("SELECT count(*) AS n FROM staff_membership WHERE tenant_id = %s AND user_id = %s",
+                [restaurant.tenant_id, user_id])["n"],
+            one("SELECT count(*) AS n FROM audit_event WHERE tenant_id = %s AND action = 'team.member_added'",
+                [restaurant.tenant_id])["n"])
+
+
+def test_an_account_from_another_restaurant_cannot_be_added(alpha, beta):
     owner = Client()
     login(owner, alpha.owner_email)
-    added = post(owner, _team_url(alpha), {"email": beta.owner_email, "full_name": "Ignored", "role": "WAITER"})
-    assert added.status_code == 201 and added.json()["setup_url"] is None
-    membership_id = added.json()["membership_id"]
-    refused = post(owner, f"/api/v1/staff/memberships/{membership_id}/reset-link", {})
-    assert refused.status_code == 409 and refused.json()["code"] == "RESET_NOT_ALLOWED"
+    for role in ("WAITER", "MANAGER", "OWNER"):
+        refused = post(owner, _team_url(alpha), {"email": beta.owner_email.upper(), "full_name": "Ignored", "role": role})
+        assert refused.status_code == 409 and refused.json()["code"] == "ACCOUNT_EXISTS_ELSEWHERE", refused.content
+        assert set(refused.json()) == {"code", "message"}
+    assert _memberships_and_audits(alpha, beta.owner_id) == (0, 0)
+
+
+def test_registering_an_email_first_does_not_get_a_role_at_another_restaurant(alpha, beta):
+    """Setup links go to whoever adds the person, so beta's owner controls this account, not the email's owner."""
+    attacker, victim = Client(), Client()
+    login(attacker, beta.owner_email)
+    planted = post(attacker, _team_url(beta), {"email": "newhire@x.invalid", "full_name": "New Hire", "role": "WAITER"})
+    assert planted.status_code == 201 and "/staff/setup?token=" in planted.json()["setup_url"], planted.content
+    login(victim, alpha.owner_email)
+    refused = post(victim, _team_url(alpha), {"email": "newhire@x.invalid", "full_name": "New Hire", "role": "OWNER"})
+    assert refused.status_code == 409 and refused.json()["code"] == "ACCOUNT_EXISTS_ELSEWHERE", refused.content
+    user_id = one("SELECT user_id FROM find_staff_user('newhire@x.invalid')")["user_id"]
+    assert _memberships_and_audits(alpha, user_id) == (0, 0)
+
+
+def test_an_account_of_this_restaurant_can_join_a_sibling_outlet(alpha):
+    user_id, _ = make_staff(alpha, "WAITER", "waiter@alpha.invalid")
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    second_outlet = make_outlet_row(alpha.tenant_id, alpha.brand_id, "two")
+    owner = Client()
+    login(owner, alpha.owner_email)
+    added = post(owner, f"/api/v1/staff/outlets/{second_outlet}/team",
+                 {"email": "waiter@alpha.invalid", "full_name": "Ignored", "role": "CASHIER"})
+    assert added.status_code == 201 and added.json()["setup_url"] is None, added.content
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert all_rows("SELECT outlet_id, role FROM staff_membership WHERE user_id = %s ORDER BY role", [user_id]) == [
+        {"outlet_id": second_outlet, "role": "CASHIER"}, {"outlet_id": alpha.outlet_id, "role": "WAITER"}]
+
+
+def test_deactivating_an_inactive_member_again_does_not_sign_them_out(alpha):
+    """Accounts are global: a deactivated member can still sign in (with no roles) and must not be
+    signed out again and again by repeating the request."""
+    _, membership_id = make_staff(alpha, "WAITER", "waiter@alpha.invalid")
+    waiter, owner = Client(), Client()
+    login(waiter, "waiter@alpha.invalid")
+    login(owner, alpha.owner_email)
+    assert patch(owner, f"/api/v1/staff/memberships/{membership_id}", {"active": False}).status_code == 200
+    assert waiter.get("/api/v1/staff/me").status_code == 401
+    login(waiter, "waiter@alpha.invalid")
+    assert waiter.get("/api/v1/staff/me").json()["memberships"] == []
+    assert patch(owner, f"/api/v1/staff/memberships/{membership_id}", {"active": False}).status_code == 200
+    assert patch(owner, f"/api/v1/staff/memberships/{membership_id}", {"role": "CASHIER"}).status_code == 200
+    assert waiter.get("/api/v1/staff/me").status_code == 200
 
 
 def test_manager_cannot_reset_someone_who_is_a_manager_elsewhere(alpha):
@@ -112,17 +163,24 @@ def test_a_tenant_always_keeps_one_owner(alpha):
     assert caught.value.code == "LAST_OWNER"
 
 
-def test_inactive_membership_elsewhere_still_blocks_a_reset_link(alpha, beta):
-    """A deactivated membership can be reactivated, so the account still belongs to the other restaurant too."""
+def test_membership_elsewhere_active_or_not_blocks_a_reset_link(alpha, beta):
+    """A deactivated membership can be reactivated, so the account still belongs to the other restaurant too.
+    The API no longer creates such accounts; one that exists already (seeded here) must stay protected."""
+    user_id, membership_id = make_staff(alpha, "WAITER", "both@alpha.invalid")
+    set_ctx(beta.tenant_id, beta.owner_id)
+    elsewhere = one("""INSERT INTO staff_membership(user_id, tenant_id, outlet_id, role)
+                       VALUES (%s, %s, %s, 'WAITER') RETURNING id""", [user_id, beta.tenant_id, beta.outlet_id])["id"]
     owner = Client()
     login(owner, alpha.owner_email)
-    added = post(owner, _team_url(alpha), {"email": beta.owner_email, "full_name": "Ignored", "role": "WAITER"})
-    assert added.status_code == 201, added.content
-    set_ctx(beta.tenant_id, beta.owner_id)
-    execute("UPDATE staff_membership SET active = false WHERE user_id = %s AND tenant_id = %s",
-            [beta.owner_id, beta.tenant_id])
-    refused = post(owner, f"/api/v1/staff/memberships/{added.json()['membership_id']}/reset-link", {})
+    refused = post(owner, f"/api/v1/staff/memberships/{membership_id}/reset-link", {})
     assert refused.status_code == 409 and refused.json()["code"] == "RESET_NOT_ALLOWED", refused.content
+    set_ctx(beta.tenant_id, beta.owner_id)
+    assert execute("UPDATE staff_membership SET active = false WHERE id = %s", [elsewhere]) == 1
+    refused = post(owner, f"/api/v1/staff/memberships/{membership_id}/reset-link", {})
+    assert refused.status_code == 409 and refused.json()["code"] == "RESET_NOT_ALLOWED", refused.content
+    # Nor can this restaurant give that account a further role.
+    more = post(owner, _team_url(alpha), {"email": "both@alpha.invalid", "full_name": "Ignored", "role": "MANAGER"})
+    assert more.status_code == 409 and more.json()["code"] == "ACCOUNT_EXISTS_ELSEWHERE", more.content
 
 
 def test_manager_cannot_reset_someone_with_an_inactive_manager_membership(alpha):

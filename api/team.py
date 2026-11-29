@@ -47,7 +47,15 @@ class TeamService:
             with transaction.atomic():
                 found = one("SELECT user_id FROM find_staff_user(%s)", [email])
                 user_id = found["user_id"] if found else uuid.uuid4()
-                if not found:
+                if found:
+                    # Setup links go to whoever adds a person, so an account proves nothing about who
+                    # holds its email: a restaurant may extend only accounts that are wholly its own.
+                    scope = all_rows("SELECT tenant_id FROM staff_user_scope(%s)", [user_id])
+                    if not scope or any(entry["tenant_id"] != self.target.tenant_id for entry in scope):
+                        raise DomainError("ACCOUNT_EXISTS_ELSEWHERE",
+                                          "This email already has a DineBridge account at another restaurant. "
+                                          "Use a different email, or contact DineBridge support.", 409)
+                else:
                     # An unusable password ("!…") until the person opens their setup link.
                     execute("INSERT INTO staff_user(id, email, password, full_name) VALUES (%s, %s, %s, %s)",
                             [user_id, email, make_password(None), full_name])
@@ -57,7 +65,7 @@ class TeamService:
                     [user_id, self.target.tenant_id, outlet_id, role],
                 )
                 self._audit("team.member_added", member["id"], outlet_id, after={"role": role})
-                # An existing account keeps its password; issuing a link would hand it to this tenant.
+                # An existing account keeps its password.
                 setup_url = None if found else CredentialService.issue(user_id, "SETUP", self.principal.id)
         except IntegrityError as exc:
             raise DomainError("ALREADY_MEMBER",
@@ -108,7 +116,7 @@ class TeamService:
                 )
                 self._audit("team.member_updated", membership_id, row["outlet_id"],
                             after={"role": new_role, "active": new_active})
-                if not new_active:
+                if row["active"] and not new_active:
                     SessionStore.revoke_all(row["user_id"])
         except IntegrityError as exc:
             raise DomainError("ALREADY_MEMBER", "This person already has that role here.", 409) from exc

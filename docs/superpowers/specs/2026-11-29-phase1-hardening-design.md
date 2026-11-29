@@ -147,7 +147,7 @@ New table `staff_credential_token`: `id`, `user_id`, `purpose` (`SETUP` or `RESE
 |---|---|
 | `GET /staff/outlets/{id}/team` | Members, roles, status, last sign-in |
 | `POST /staff/outlets/{id}/team` | Add `{email, full_name, role}`; creates the user if new and returns a setup link |
-| `PATCH /staff/memberships/{id}` | Change role or deactivate |
+| `PATCH /staff/memberships/{id}` | Change role or deactivate (signs the person out only when an active membership becomes inactive) |
 | `POST /staff/memberships/{id}/reset-link` | Issue a password reset link |
 
 Rules, enforced in a `TeamService` and tested:
@@ -155,7 +155,7 @@ Rules, enforced in a `TeamService` and tested:
 - An owner manages everyone in the tenant. A manager manages only `CASHIER`, `KITCHEN` and `WAITER` in outlets they manage.
 - Nobody changes their own role or deactivates themselves.
 - A tenant always keeps at least one active owner.
-- Adding an email that already has an account in another tenant adds a membership only; no setup link is issued and no details of the existing account are returned.
+- An account belongs to one tenant. Adding an email whose account has any membership (active or not) in another tenant, or none in this one, is refused with 409 `ACCOUNT_EXISTS_ELSEWHERE` and creates nothing; an account whose memberships are all in this tenant may be given a further membership here (for example at a sibling outlet), with no setup link. Setup links are handed to whoever adds the person, so an existing account proves nothing about who controls it: attaching it would let a restaurant that registered an email first sign in with whatever role another restaurant later gave that email, and sign that person out by deactivating its own membership. The refusal reveals that the email has an account somewhere, which is accepted.
 - A reset link is refused if the person also has a membership in another tenant. A manager may issue one only for someone whose every role in the tenant is `CASHIER`, `KITCHEN` or `WAITER`. Otherwise a reset link would let one restaurant take over an account used at another, or a manager take over an owner.
 - Every change writes an `audit_event`. `audit_event.outlet_id` becomes nullable so tenant-level changes can be recorded.
 
