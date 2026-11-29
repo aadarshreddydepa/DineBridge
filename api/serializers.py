@@ -71,6 +71,7 @@ class OutletBrandInput(BrandUpdateInput):
 class OutletOrderingInput(serializers.Serializer):
     ordering_enabled = serializers.BooleanField(required=False)
     delay_message = serializers.CharField(max_length=300, allow_blank=True, allow_null=True, required=False)
+    visit_gate = serializers.ChoiceField(choices=["NONE", "ACCEPT_FIRST_ORDER", "STAFF_OPENS"], required=False)
     kitchen_parallelism = serializers.IntegerField(min_value=1, max_value=20, allow_null=True, required=False)
     avg_unit_minutes = serializers.IntegerField(min_value=1, max_value=120, allow_null=True, required=False)
 

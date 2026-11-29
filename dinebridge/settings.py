@@ -148,6 +148,20 @@ else:
 OUTBOX_LAG_WARN_SECONDS = float(os.environ.get("OUTBOX_LAG_WARN_SECONDS") or 10)
 OUTBOX_LAG_FAIL_SECONDS = float(os.environ.get("OUTBOX_LAG_FAIL_SECONDS") or 60)
 
+# Service flow. One set of values for every restaurant. /staff/outlets/{id}/tasks returns them, so
+# the screens colour and unlock things exactly when the server does.
+SERVICE_TIMINGS = {
+    "CALL_WARN_SECONDS": 60,           # an unanswered call turns amber
+    "CALL_ESCALATE_SECONDS": 120,      # red, on the manager's list; another waiter may take it
+    "DELIVERY_WARN_SECONDS": 120,      # food standing at the pass turns amber
+    "DELIVERY_ESCALATE_SECONDS": 240,  # red, on the manager's list; another waiter may take it
+    "PENDING_WARN_SECONDS": 120,       # a table waiting to be confirmed turns amber
+    "UNDO_OWN_SECONDS": 120,           # undo your own tap, no reason asked
+    "UNDO_MANAGER_SECONDS": 900,       # a manager undoes anyone's tap, with a reason
+    "DUTY_HOURS": 12,                  # the staff session lifetime: a forgotten duty switch ends with it
+    "MAX_HELD_ORDERS": 5,              # orders a table may send before staff confirm it
+}
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},

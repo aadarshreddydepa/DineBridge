@@ -144,6 +144,21 @@ BEGIN
     RAISE EXCEPTION 'cancellation without reason accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+  -- A pending visit is unconfirmed, and a table holds one active visit, pending included (migration 015).
+  BEGIN
+    INSERT INTO dining_visit(tenant_id, outlet_id, table_id, visit_number, status)
+      VALUES (tenant_b, outlet_b, table_b, 1, 'PENDING');
+    RAISE EXCEPTION 'confirmed pending visit accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  INSERT INTO dining_visit(tenant_id, outlet_id, table_id, visit_number, status, confirmed_at)
+    VALUES (tenant_b, outlet_b, table_b, 1, 'PENDING', NULL);
+  BEGIN
+    INSERT INTO dining_visit(tenant_id, outlet_id, table_id, visit_number)
+      VALUES (tenant_b, outlet_b, table_b, 2);
+    RAISE EXCEPTION 'second active visit beside a pending one accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
   INSERT INTO audit_event(tenant_id, outlet_id, action, entity_type, entity_id)
     VALUES (tenant_a, outlet_a, 'TEST', 'order', order_a);
   BEGIN

@@ -27,10 +27,11 @@ def tables_snapshot(outlet_id):
                     FROM (
                       SELECT dt.id, dt.label, dt.seating_capacity, dt.active, dv.id AS visit_id, dv.status,
                              dv.started_at, dv.checkout_at,
-                             count(DISTINCT o.id) FILTER (WHERE o.seen_at IS NULL) AS unseen_orders,
+                             -- Held orders are not counted: nobody is asked to look at them before the table is accepted.
+                             count(DISTINCT o.id) FILTER (WHERE o.seen_at IS NULL AND dv.status <> 'PENDING') AS unseen_orders,
                              count(DISTINCT sr.id) FILTER (WHERE sr.status = 'OPEN') AS open_requests
                       FROM dining_table dt
-                      LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status IN ('OPEN','CHECKOUT')
+                      LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status IN ('PENDING','OPEN','CHECKOUT')
                       LEFT JOIN orders o ON o.visit_id = dv.id
                       LEFT JOIN service_request sr ON sr.visit_id = dv.id
                       WHERE dt.outlet_id = %s AND dt.active GROUP BY dt.id, dv.id
@@ -42,41 +43,48 @@ def tables_snapshot(outlet_id):
 
 
 def kitchen_queue(outlet_id):
-    lines = all_rows(
+    # released_at: when the kitchen could first see the order (a held order is released when staff
+    # accept its table). Same order as eta.ESTIMATES.
+    rows = all_rows(
         """SELECT dt.id AS table_id, dt.label AS table_label,
-                  dv.id AS visit_id, o.id AS order_id, o.display_ref, o.placed_at,
+                  dv.id AS visit_id, o.id AS order_id, o.display_ref, o.placed_at, o.source, o.seen_at,
+                  greatest(o.placed_at, dv.confirmed_at) AS released_at,
                   ol.id AS line_id, ol.item_name_snapshot AS item_name,
                   ol.variant_name_snapshot AS variant_name,
                   ol.notes, ol.quantity, ol.queued_qty, ol.preparing_qty,
-                  ol.ready_qty, ol.served_qty, ol.cancelled_qty, ol.revision
+                  ol.ready_qty, ol.served_qty, ol.cancelled_qty, ol.revision,
+                  ol.estimate_max_minutes_snapshot AS estimate_max_minutes
            FROM order_line ol JOIN orders o ON o.id = ol.order_id
            JOIN dining_visit dv ON dv.id = o.visit_id
            JOIN dining_table dt ON dt.id = dv.table_id
            WHERE o.outlet_id = %s AND dv.status IN ('OPEN','CHECKOUT')
              AND (ol.queued_qty + ol.preparing_qty + ol.ready_qty) > 0
-           ORDER BY o.placed_at, o.id, ol.created_at, ol.id""",
+           ORDER BY greatest(o.placed_at, dv.confirmed_at), o.placed_at, o.id, ol.created_at, ol.id""",
         [outlet_id],
     )
-    line_ids = [row["line_id"] for row in lines]
+    line_ids = [row["line_id"] for row in rows]
     modifiers = all_rows(
         """SELECT line_id, group_name_snapshot AS group_name,
                   option_name_snapshot AS option_name FROM line_modifier
            WHERE line_id = ANY(%s) ORDER BY line_id, id""",
         [line_ids],
     ) if line_ids else []
-    by_line = {row["line_id"]: row for row in lines}
-    for row in lines:
+    by_line = {row["line_id"]: row for row in rows}
+    for row in rows:
         row["modifiers"] = []
     for modifier in modifiers:
         by_line[modifier.pop("line_id")]["modifiers"].append(modifier)
     estimates = eta.line_estimates(outlet_id)
-    for row in lines:
+    for row in rows:
         row["expected_ready_at"] = estimates.get(row["line_id"])
-    return lines
+    return rows
 
 
 def _require_serving(status):
-    if status == "CLOSED":
+    """Kitchen work and checkout need a confirmed visit that has not ended."""
+    if status == "PENDING":
+        raise DomainError("VISIT_PENDING", "Accept this table before working on its orders.", 409)
+    if status not in ("OPEN", "CHECKOUT"):
         raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
 
 
@@ -146,8 +154,7 @@ def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reas
 def start_checkout(visit_id, actor_id):
     with transaction.atomic():
         target, table, visit = locked_visit(visit_id)
-        if visit["status"] == "CLOSED":
-            raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
+        _require_serving(visit["status"])
         if visit["status"] == "OPEN":
             execute("UPDATE dining_visit SET status = 'CHECKOUT', checkout_at = now(), revision = revision + 1 WHERE id = %s", [visit_id])
             audit(target["tenant_id"], target["outlet_id"], actor_id, "visit.checkout", "dining_visit", visit_id)
