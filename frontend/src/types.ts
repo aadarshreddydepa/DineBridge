@@ -1,4 +1,6 @@
 export type DietaryType = 'UNSPECIFIED' | 'VEGETARIAN' | 'VEGAN' | 'NON_VEGETARIAN'
+// How a table's visit may start: see docs/api.md, "Starting a visit".
+export type VisitGate = 'NONE' | 'ACCEPT_FIRST_ORDER' | 'STAFF_OPENS'
 
 export interface ModifierOption {
   id: string
@@ -60,6 +62,7 @@ export interface Config {
   delay_message: string | null
   kitchen_parallelism?: number | null
   avg_unit_minutes?: number | null
+  visit_gate?: VisitGate
   presentation: Record<string, unknown>
 }
 export interface CartLine {
@@ -90,6 +93,9 @@ export interface OrderLine {
   served_qty: number
   cancelled_qty: number
   expected_ready_at?: string | null
+  notes?: string
+  revision?: number
+  modifiers?: { group_name: string; option_name: string }[]
 }
 export interface Order {
   id: string
@@ -98,5 +104,25 @@ export interface Order {
   seen_at?: string | null
   subtotal_paise: number
   expected_ready_at?: string | null
+  source?: 'CUSTOMER' | 'STAFF'
+  held?: boolean
+  placed_from_this_phone?: boolean
   lines: OrderLine[]
+}
+export interface GuestRequest {
+  id: string
+  kind: 'WAITER' | 'BILL'
+  status: 'OPEN' | 'ACKNOWLEDGED'
+  reasons: string[]
+  note: string
+  acknowledged_name: string | null
+}
+// GET /api/v1/table: everything a guest's screen shows about their table.
+export interface TableView {
+  table_label: string
+  visit_gate: VisitGate
+  visit: { id: string; status: 'PENDING' | 'OPEN' | 'CHECKOUT'; started_at: string } | null
+  orders: Order[]
+  requests: GuestRequest[]
+  table_subtotal_paise: number
 }

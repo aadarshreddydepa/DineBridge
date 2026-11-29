@@ -2,7 +2,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
-from api import admin_views, ai_views, media_views, team_views, views
+from api import admin_views, ai_views, floor_views, media_views, team_views, views
 
 
 urlpatterns = [
@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/v1/orders", views.orders),
     path("api/v1/orders/<uuid:order_id>", views.order_detail),
     path("api/v1/service-requests", views.service_requests),
+    path("api/v1/table", views.guest_table),
     path("api/v1/events/stream", views.guest_event_stream),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
@@ -60,6 +61,23 @@ urlpatterns = [
     path("api/v1/staff/tables/<uuid:table_id>/rotate-qr", admin_views.table_rotate_qr),
     path("api/v1/staff/tables/<uuid:table_id>/qr", admin_views.table_current_qr),
     path("api/v1/staff/tables/<uuid:table_id>", admin_views.table_delete),
+    path("api/v1/staff/tables/<uuid:table_id>/open", floor_views.table_open),
+    path("api/v1/staff/visits/<uuid:visit_id>/accept", floor_views.visit_accept),
+    path("api/v1/staff/visits/<uuid:visit_id>/void", floor_views.visit_void),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/duty", floor_views.duty),
+    path("api/v1/staff/tables/<uuid:table_id>/waiter", floor_views.table_waiter),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/tasks", floor_views.tasks),
+    path("api/v1/staff/service-requests/<uuid:request_id>/assign", floor_views.request_assign),
+    path("api/v1/staff/service-requests/<uuid:request_id>/claim", floor_views.request_claim),
+    path("api/v1/staff/service-requests/<uuid:request_id>/release", floor_views.request_release),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/assign", floor_views.delivery_assign),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/claim", floor_views.delivery_claim),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/release", floor_views.delivery_release),
+    path("api/v1/staff/deliveries/<uuid:delivery_id>/served", floor_views.delivery_served),
+    path("api/v1/staff/orders/<uuid:order_id>/progress", floor_views.order_progress),
+    path("api/v1/staff/lines/<uuid:line_id>/undo", floor_views.line_undo),
+    path("api/v1/staff/tables/<uuid:table_id>/orders", floor_views.table_orders),
+    path("api/v1/staff/visits/<uuid:visit_id>/move", floor_views.visit_move),
 ]
 
 if settings.DEBUG:

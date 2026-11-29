@@ -1,0 +1,93 @@
+import { useState } from 'react'
+import { api } from '../api'
+import type { Config } from '../types'
+import StaffModal from '../StaffModal'
+import { escalateAfter, taskPath, taskTitle, type TaskKind } from './TaskCard'
+import { tableState } from './TableSheet'
+import type { Act, AnyTask, FloorTable, Outlet, StaffUser, Tasks } from './types'
+import { ageLabel, ageSeconds, firstName } from './time'
+import { useTaskAlert } from './useTaskAlert'
+
+type Entry = { kind: TaskKind; task: AnyTask; why: string }
+const initials = (name: string) => name.trim().split(/\s+/).map(word => word[0]).join('').slice(0, 2).toUpperCase()
+const stateClass = (state: string) => state.toLowerCase().replace(/[^a-z]+/g, '-')
+
+// The manager's and host's screen: exceptions first, then every table at a glance, then the team.
+export default function FloorView({ outlet, me, tables, tasks, config, now, busy, act, playAlert, onOpenTable }: {
+  outlet: Outlet; me: StaffUser; tables: FloorTable[]; tasks: Tasks | null; config: Config | null; now: number; busy: boolean
+  act: Act; playAlert: () => void; onOpenTable: (table: FloorTable) => void
+}) {
+  const [assigning, setAssigning] = useState<Entry | null>(null)
+  const duty = tasks?.duty || []
+  const all: { kind: TaskKind; task: AnyTask }[] = tasks ? [...tasks.requests.map(task => ({ kind: 'call' as const, task })), ...tasks.deliveries.map(task => ({ kind: 'delivery' as const, task }))] : []
+  // What needs a manager: nobody has it, nobody answered in time, or its waiter has left.
+  const attention: Entry[] = tasks ? all.flatMap(({ kind, task }): Entry[] => {
+    if (!task.assigned_to_id) return [{ kind, task, why: 'Unassigned' }]
+    if (!task.assignee_on_duty) return [{ kind, task, why: `${firstName(task.assigned_to_name)} went off duty` }]
+    if (task.status === 'OPEN' && ageSeconds(task.created_at, now) >= escalateAfter(kind, tasks.timings)) return [{ kind, task, why: `${firstName(task.assigned_to_name)} has not answered` }]
+    return []
+  }).sort((a, b) => a.task.created_at.localeCompare(b.task.created_at)) : []
+  const pending = tasks?.pending_visits || []
+  const oldest = [...all.map(entry => entry.task.created_at), ...pending.map(visit => visit.started_at)].sort()[0]
+  // Once per task: the sound that says "this one is now late".
+  useTaskAlert(tasks ? all.filter(({ kind, task }) => task.status === 'OPEN' && ageSeconds(task.created_at, now) >= escalateAfter(kind, tasks.timings)).map(entry => entry.task.id) : null, playAlert)
+
+  const openTasksOf = (userId: string) => all.filter(entry => entry.task.assigned_to_id === userId).length
+  const assign = (entry: Entry, userId: string | null) => { setAssigning(null); void act(() => api.post(taskPath(entry.kind, entry.task.id, 'assign'), { user_id: userId }), userId ? 'Assigned.' : 'Back in the pool.') }
+  function toggleOrdering() {
+    const next = !config?.ordering_enabled
+    if (window.confirm(next ? 'Let guests order from their phones again?' : 'Pause ordering from guests\' phones? They can still browse and call a waiter; staff can still enter orders.')) {
+      void act(() => api.patch(`/api/v1/staff/outlets/${outlet.id}/ordering`, { ordering_enabled: next }), `Ordering ${next ? 'enabled' : 'paused'}.`)
+    }
+  }
+
+  return <section className="floor" data-testid="floor-view">
+    <header className="floor-head">
+      <div className="floor-counts">
+        <div><strong data-testid="count-occupied">{tables.filter(table => table.visit_id).length}</strong><span>tables in use</span></div>
+        <div><strong data-testid="count-pending">{pending.length}</strong><span>to confirm</span></div>
+        <div><strong data-testid="count-unassigned">{all.filter(entry => !entry.task.assigned_to_id).length}</strong><span>unassigned</span></div>
+        <div><strong>{oldest ? ageLabel(ageSeconds(oldest, now)) : '–'}</strong><span>longest wait</span></div>
+      </div>
+      <label className="duty-switch"><span>Accept new orders</span><button type="button" className={`staff-setting-toggle big ${config?.ordering_enabled ? 'on' : ''}`} role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
+    </header>
+
+    <h3 className="waiter-title">Needs attention</h3>
+    <div className="task-list" data-testid="attention-list">
+      {pending.map(visit => { const table = tables.find(entry => entry.id === visit.table_id); return <div className={`attention-row ${tasks && ageSeconds(visit.started_at, now) >= tasks.timings.PENDING_WARN_SECONDS ? 'warn' : ''}`} key={visit.visit_id}>
+        <strong>{visit.table_label}</strong><span>Waiting for confirmation<small>{ageLabel(ageSeconds(visit.started_at, now))}</small></span>
+        <button type="button" className="task-minor" disabled={!table} onClick={() => table && onOpenTable(table)}>Review</button></div> })}
+      {attention.map(entry => <div className="attention-row late" key={entry.task.id} data-testid="attention-task">
+        <strong>{entry.task.table_label}</strong><span>{taskTitle(entry.kind, entry.task)}<small>{entry.why} · {ageLabel(ageSeconds(entry.task.created_at, now))}</small></span>
+        <button type="button" className="task-minor" data-testid="assign-task" disabled={busy} onClick={() => setAssigning(entry)}>{entry.task.assigned_to_id ? 'Reassign' : 'Assign'}</button></div>)}
+      {!pending.length && !attention.length && <div className="staff-empty compact">Nothing needs you right now.</div>}
+    </div>
+
+    <h3 className="waiter-title">Tables</h3>
+    <div className="floor-grid" data-testid="floor-grid">{tables.map(table => {
+      const state = tableState(table)
+      const waiter = duty.find(entry => entry.user_id === table.waiter_id)
+      const since = table.status === 'PENDING' ? table.started_at : table.waiting_since
+      return <button type="button" className={`floor-tile ${stateClass(state)}`} key={table.id} data-testid="floor-tile" data-state={state} onClick={() => onOpenTable(table)}>
+        <strong>{table.label}</strong><em>{state}</em>
+        <span>{table.seating_capacity} seats{waiter ? ` · ${initials(waiter.full_name)}` : ''}{since ? ` · ${ageLabel(ageSeconds(since, now))}` : ''}</span>
+      </button>
+    })}</div>
+
+    <h3 className="waiter-title">Team on duty</h3>
+    <div className="task-list" data-testid="duty-list">{duty.length ? duty.map(entry => <div className="attention-row" key={entry.user_id}>
+      <strong>{initials(entry.full_name)}</strong>
+      <span>{entry.full_name}{entry.user_id === me.id ? ' (you)' : ''}<small>{entry.table_ids.length ? tables.filter(table => entry.table_ids.includes(table.id)).map(table => table.label).join(', ') : 'No tables'} · {openTasksOf(entry.user_id)} open tasks</small></span>
+      <button type="button" className="task-minor" disabled={busy} onClick={() => { if (window.confirm(`Switch ${firstName(entry.full_name)} off duty? Their tables lose their waiter and their unanswered tasks return to the pool.`)) void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: false, user_id: entry.user_id }), `${firstName(entry.full_name)} is off duty.`) }}>Switch off</button>
+    </div>) : <div className="staff-empty compact">Nobody is on duty. Calls and ready food stay unassigned until someone is.</div>}</div>
+
+    {assigning && <StaffModal title={`${assigning.task.table_label}: ${taskTitle(assigning.kind, assigning.task)}`} onClose={() => setAssigning(null)}>
+      <div className="task-list" data-testid="assign-dialog">
+        {duty.map(entry => { const table = tables.find(candidate => candidate.id === assigning.task.table_id); return <button type="button" className="assign-option" key={entry.user_id} disabled={busy} onClick={() => assign(assigning, entry.user_id)}>
+          <strong>{entry.full_name}</strong><small>{openTasksOf(entry.user_id)} open tasks{table && entry.table_ids.includes(table.id) ? ' · their table' : ''}</small></button> })}
+        {!duty.length && <p className="sf-hint">Nobody is on duty to give this to.</p>}
+        {assigning.task.assigned_to_id && <button type="button" className="staff-secondary sf-wide" disabled={busy} onClick={() => assign(assigning, null)}>Unassign</button>}
+      </div>
+    </StaffModal>}
+  </section>
+}

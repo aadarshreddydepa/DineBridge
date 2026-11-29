@@ -1,4 +1,4 @@
-import type { Config, Menu, Order } from './types'
+import type { Config, Menu, Order, TableView } from './types'
 
 const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -29,7 +29,8 @@ export const api = {
   access: () => request<{ outlet_id: string; table_label: string }>(`/api/v1/access`),
   orders: () => request<{ orders: Order[] }>(`/api/v1/orders`),
   order: (id: string) => request<Order>(`/api/v1/orders/${id}`),
-  async mutate<T>(method: 'POST' | 'PATCH', path: string, body: unknown, idempotencyKey?: string): Promise<T> {
+  table: () => request<TableView>(`/api/v1/table`),
+  async mutate<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, idempotencyKey?: string): Promise<T> {
     const { csrf_token } = await request<{ csrf_token: string }>('/api/v1/csrf')
     return request<T>(path, {
       method,
@@ -43,6 +44,7 @@ export const api = {
   },
   post: <T>(path: string, body: unknown, idempotencyKey?: string) => api.mutate<T>('POST', path, body, idempotencyKey),
   patch: <T>(path: string, body: unknown) => api.mutate<T>('PATCH', path, body),
+  put: <T>(path: string, body: unknown) => api.mutate<T>('PUT', path, body),
   async upload<T>(path: string, body: FormData): Promise<T> {
     const { csrf_token } = await request<{ csrf_token: string }>('/api/v1/csrf')
     return request<T>(path, { method: 'POST', headers: { 'X-CSRFToken': csrf_token }, body })

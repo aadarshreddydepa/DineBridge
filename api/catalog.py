@@ -19,7 +19,7 @@ def outlet_config(outlet_id):
         """SELECT o.id, o.tenant_id, o.brand_id, o.slug, o.name, o.address,
                   o.timezone, o.currency, o.ordering_enabled, o.delay_message,
                   o.menu_version, o.active, t.active AS tenant_active, b.active AS brand_active,
-                  o.kitchen_parallelism, o.avg_unit_minutes,
+                  o.kitchen_parallelism, o.avg_unit_minutes, o.visit_gate,
                   coalesce(obo.display_name, b.display_name) AS display_name,
                   coalesce(obo.primary_color, b.primary_color) AS primary_color,
                   coalesce(obo.accent_color, b.accent_color) AS accent_color,

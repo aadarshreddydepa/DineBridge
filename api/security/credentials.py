@@ -8,6 +8,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from api import dispatch
 from api.db import execute, one
 from api.errors import DomainError
 from api.security.context import TenantContext
@@ -62,3 +63,6 @@ class CredentialService:
                 [make_password(password), user_id])
         SessionStore.revoke_all(user_id)
         execute("SELECT void_credential_tokens(%s)", [user_id])  # links issued before this password
+        # Every session has just ended, so the person is no longer on the floor. In the caller's
+        # transaction: the tables and unanswered tasks are released exactly when the sessions are.
+        dispatch.off_duty_everywhere(user_id)
