@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowRight, Bell, ChefHat, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, RefreshCw, Settings2, ShoppingBag, Store, UtensilsCrossed, Users, X } from 'lucide-react'
+import { ArrowRight, ChefHat, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, RefreshCw, Settings2, Store, UtensilsCrossed, Users, X } from 'lucide-react'
 import { api, ApiError } from './api'
 import type { Config, Order } from './types'
 import MenuStudio, { type CatalogueRow } from './MenuStudio'
@@ -10,6 +10,8 @@ import Account from './Account'
 import KitchenPace from './KitchenPace'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { useKitchenAlert } from './useKitchenAlert'
+import FloorView from './staff/FloorView'
+import GateSetting from './staff/GateSetting'
 import KitchenView from './staff/KitchenView'
 import TableSheet from './staff/TableSheet'
 import WaiterView from './staff/WaiterView'
@@ -18,7 +20,7 @@ import type { Act, FloorTable, Outlet, QueueLine, StaffUser, Tasks } from './sta
 import './staff.css'
 import './staff/floor.css'
 
-type Section = 'overview' | 'kitchen' | 'waiter' | 'tables' | 'menu' | 'settings' | 'account'
+type Section = 'floor' | 'kitchen' | 'waiter' | 'tables' | 'menu' | 'settings' | 'account'
 type Table = FloorTable
 type ServiceRequest = { id: string; visit_id: string; table_label: string; kind: 'WAITER' | 'BILL'; requested_at: string }
 type Reconciliation = { id: string; status: 'OPEN' | 'CHECKOUT' | 'CLOSED'; submitted_subtotal_paise: number; effective_subtotal_paise: number; order_count: number; outstanding_units: number; open_service_requests: number }
@@ -45,7 +47,7 @@ export default function StaffApp() {
   const [checking, setChecking] = useState(true)
   const [outlets, setOutlets] = useState<Outlet[]>([])
   const [outletId, setOutletId] = useState('')
-  const [section, setSection] = useState<Section>('overview')
+  const [section, setSection] = useState<Section>('floor')
   const [tables, setTables] = useState<Table[]>([])
   const [queue, setQueue] = useState<QueueLine[]>([])
   const [requests, setRequests] = useState<ServiceRequest[]>([])
@@ -60,7 +62,6 @@ export default function StaffApp() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [pendingOrdering, setPendingOrdering] = useState(false)
   const [switchOutletOpen, setSwitchOutletOpen] = useState(false)
   const [brandName, setBrandName] = useState('')
@@ -73,9 +74,7 @@ export default function StaffApp() {
   const outlet = outlets.find(entry => entry.id === outletId)
   const canManage = !!outlet?.roles.some(role => role === 'OWNER' || role === 'MANAGER')
   const canBill = !!outlet?.roles.some(role => role === 'OWNER' || role === 'MANAGER' || role === 'CASHIER')
-  const activeTables = tables.filter(table => table.visit_id)
   const sheetTable = tables.find(table => table.id === sheetTableId)
-  const unseenCount = tables.reduce((sum, table) => sum + Number(table.unseen_orders || 0), 0)
 
   useEffect(() => { void bootstrap() }, [])
   useEffect(() => { document.title = 'DineBridge · Staff Portal' }, [])
@@ -138,7 +137,7 @@ export default function StaffApp() {
       unseenBefore.current = { outlet: id, count: unseen }
       setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig); setTasks(taskData)
       if (!quiet) { setBrandName(outletConfig.display_name); setPrimaryColor(outletConfig.primary_color); setAccentColor(outletConfig.accent_color) }
-      setLastUpdated(new Date()); setError('')
+      setError('')
       const selected = outlets.find(entry => entry.id === id)
       if (selected?.roles.some(role => role === 'OWNER' || role === 'MANAGER')) {
         const data = await api.get<{ items: CatalogueRow[] }>(`/api/v1/staff/outlets/${id}/catalogue`)
@@ -213,16 +212,16 @@ export default function StaffApp() {
   if (!user) return <StaffLogin onLogin={() => void bootstrap()} />
 
   const nav: { id: Section; label: string; icon: typeof Store }[] = [
-    { id: 'overview', label: 'Overview', icon: Store }, { id: 'kitchen', label: 'Kitchen', icon: ChefHat }, { id: 'waiter', label: 'Waiter', icon: ConciergeBell },
+    { id: 'floor', label: 'Floor', icon: Store }, { id: 'kitchen', label: 'Kitchen', icon: ChefHat }, { id: 'waiter', label: 'Waiter', icon: ConciergeBell },
     { id: 'tables', label: 'Tables', icon: ClipboardList }, { id: 'menu', label: 'Menu', icon: MenuIcon },
     { id: 'settings', label: 'Settings', icon: Settings2 }, { id: 'account', label: canManage ? 'Team' : 'Account', icon: Users },
   ]
 
   return <div className="staff-app"><aside className="staff-sidebar"><div className="staff-sidebar-brand"><div><UtensilsCrossed size={23} /></div><span>DineBridge<small>RESTAURANT PORTAL</small></span></div><div className="staff-sidebar-label">WORKSPACE</div><nav>{nav.map(entry => <button key={entry.id} className={section === entry.id ? 'active' : ''} onClick={() => setSection(entry.id)}><entry.icon size={18} /><span>{entry.label}</span>{entry.id === 'kitchen' && queue.length > 0 && <b>{queue.length}</b>}</button>)}</nav><div className="staff-sidebar-bottom"><div className="staff-user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div><strong>{user.full_name || 'Team member'}</strong><small>{user.email}</small></div><button onClick={() => void logout()} aria-label="Sign out"><LogOut size={17} /></button></div></aside>
-    <div className="staff-workspace"><header className="staff-topbar"><div><span className="staff-kicker">RESTAURANT OPERATIONS</span><h1>{section === 'overview' ? 'Good service starts here.' : nav.find(entry => entry.id === section)?.label}</h1></div><div className="staff-top-actions"><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div><button className="staff-refresh" onClick={() => void refresh(outletId)} aria-label="Refresh workspace"><RefreshCw size={18} /></button></div></header>
+    <div className="staff-workspace"><header className="staff-topbar"><div><span className="staff-kicker">RESTAURANT OPERATIONS</span><h1>{nav.find(entry => entry.id === section)?.label}</h1></div><div className="staff-top-actions"><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div><button className="staff-refresh" onClick={() => void refresh(outletId)} aria-label="Refresh workspace"><RefreshCw size={18} /></button></div></header>
       {!outlet && <div className="staff-empty">No active outlet is assigned to this staff account.</div>}
       {outlet && <main className="staff-main">{error && <div className="staff-toast error" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}{notice && <div className="staff-toast success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss"><X size={16} /></button></div>}
-        {section === 'overview' && <><div className="staff-overview-head"><p>Keep the dining room moving, one table at a time.</p><span><span className="staff-live-dot" /> Live workspace {lastUpdated && `· Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</span></div><div className="staff-metrics"><div><span className="metric-icon sage"><Store size={20} /></span><small>ACTIVE TABLES</small><strong>{activeTables.length}</strong><span>Guests currently dining</span></div><div><span className="metric-icon peach"><ChefHat size={20} /></span><small>KITCHEN ITEMS</small><strong>{queue.length}</strong><span>Waiting to be prepared or served</span></div><div><span className="metric-icon blue"><Bell size={20} /></span><small>SERVICE REQUESTS</small><strong>{requests.length}</strong><span>Need your attention</span></div><div><span className="metric-icon gold"><ShoppingBag size={20} /></span><small>NEW ORDERS</small><strong>{unseenCount}</strong><span>Not yet acknowledged</span></div></div><div className="staff-two-col"><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">RIGHT NOW</span><h2>Tables needing attention</h2></div><button onClick={() => setSection('tables')}>All tables <ArrowRight size={15} /></button></div>{tables.filter(table => table.unseen_orders || table.open_requests).length ? tables.filter(table => table.unseen_orders || table.open_requests).map(table => <button className="attention-row" key={table.id} onClick={() => { setSection('tables'); void openTable(table) }}><span className="table-circle">{table.label}</span><span><strong>{table.label}</strong><small>{table.unseen_orders ? `${table.unseen_orders} new order${table.unseen_orders === 1 ? '' : 's'}` : ''}{table.unseen_orders && table.open_requests ? ' · ' : ''}{table.open_requests ? `${table.open_requests} request${table.open_requests === 1 ? '' : 's'}` : ''}</small></span><ArrowRight size={16} /></button>) : <div className="staff-empty compact">All caught up. The dining room is in good hands.</div>}</section><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">UP NEXT</span><h2>Kitchen queue</h2></div><button onClick={() => setSection('kitchen')}>Open kitchen <ArrowRight size={15} /></button></div>{queue.length ? queue.slice(0, 5).map(line => <div className="queue-preview" key={line.line_id}><span className="queue-table">{line.table_label}</span><span><strong>{line.item_name}</strong><small>{line.queued_qty ? 'Waiting to start' : line.preparing_qty ? 'Preparing' : 'Ready to serve'}</small></span><b>×{line.queued_qty + line.preparing_qty + line.ready_qty}</b></div>) : <div className="staff-empty compact">No dishes in the queue right now.</div>}</section></div></>}
+        {section === 'floor' && <FloorView outlet={outlet} me={user} tables={tables} tasks={tasks} config={config} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
         {section === 'kitchen' && <KitchenView queue={queue} tasks={tasks} now={now} busy={busy} streamLive={streamLive} alert={kitchenAlert} act={act} />}
         {section === 'waiter' && <WaiterView outlet={outlet} me={user} tables={tables} tasks={tasks} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
         {section === 'tables' && <><DiningTables tables={tables} selectedId={selectedTable?.id || null} canManage={canManage} onSelect={table => void openTable(table)} onCreate={createTable} onDelete={deleteTable} onError={setError} />
@@ -230,7 +229,7 @@ export default function StaffApp() {
           <section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">GUEST CARE</span><h2>Service requests</h2></div><span className="staff-muted">{requests.length} open</span></div>{requests.length ? requests.map(request => <div className="request-row" key={request.id}><span className="queue-table">{request.table_label}</span><span><strong>{request.kind === 'BILL' ? 'Bill requested' : 'Waiter requested'}</strong><small>{new Date(request.requested_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span><button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/service-requests/${request.id}/resolve`, {}), 'Request resolved.', reloadDetail)}>Resolve</button></div>) : <div className="staff-empty compact">No open service requests.</div>}</section></>}
         {section === 'menu' && (canManage ? <MenuStudio key={outletId} outlet={outlet} catalogue={catalogue} onChanged={() => refresh(outletId, true)} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} /> : <div className="staff-empty">Menu management is available to owners and managers.</div>)}
         {section === 'account' && <Account outletId={outletId} userId={user.id} canManage={canManage} isOwner={outlet.roles.includes('OWNER')} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
-        {section === 'settings' && (canManage ? <div className="staff-two-col"><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div><div className="setting-row"><span><strong>Accept new orders</strong><small>Guests can browse the menu even when ordering is paused.</small></span><div className="setting-actions"><button className={`staff-setting-toggle ${pendingOrdering ? 'on' : ''}`} role="switch" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy}><span /></button><button className="staff-primary" disabled={busy || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div><KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} /></section><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div><form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}><label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair"><label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label><label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div><button className="staff-primary" disabled={busy}>Save branding</button></form></section></div> : <div className="staff-empty">Outlet settings are available to owners and managers.</div>)}
+        {section === 'settings' && (canManage ? <div className="staff-two-col"><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div><div className="setting-row"><span><strong>Accept new orders</strong><small>Guests can browse the menu even when ordering is paused.</small></span><div className="setting-actions"><button className={`staff-setting-toggle ${pendingOrdering ? 'on' : ''}`} role="switch" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy}><span /></button><button className="staff-primary" disabled={busy || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div><KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} /><GateSetting gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} /></section><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div><form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}><label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair"><label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label><label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div><button className="staff-primary" disabled={busy}>Save branding</button></form></section></div> : <div className="staff-empty">Outlet settings are available to owners and managers.</div>)}
       </main>}</div>
     <nav className="staff-mobile-nav">{nav.map(entry => <button key={entry.id} className={section === entry.id ? 'active' : ''} onClick={() => setSection(entry.id)}><entry.icon size={19} /><span>{entry.label}</span></button>)}</nav>
     {sheetTable && <TableSheet table={sheetTable} tables={tables} tasks={tasks} me={user} canManage={canManage} now={now} busy={busy} act={act} onClose={() => setSheetTableId('')} onViewQr={table => { setSheetTableId(''); void viewQr(table) }} onRotateQr={table => { setSheetTableId(''); void rotateQr(table) }} />}

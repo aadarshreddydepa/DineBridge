@@ -118,3 +118,39 @@
 
 /* The close button of every staff dialog is a thumb-sized target: the sheets above are closed with it on a phone. */
 .staff-modal-head>button{width:44px;height:44px;flex:none}
+
+/* Floor view */
+.floor{font-size:16px}
+.floor-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-bottom:8px}
+.floor-counts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;flex:1;min-width:280px}
+.floor-counts div{background:#fffefa;border:1px solid #e6ebe2;border-radius:14px;padding:10px 12px}
+.floor-counts strong{display:block;font-size:26px;line-height:1.1}
+.floor-counts span{font-size:16px;color:#5d6f61}
+.attention-row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;min-height:64px;padding:8px 12px;border:2px solid #e1e8df;border-radius:14px;background:#fffefa}
+/* staff.css takes the bottom border off the last row of the old overview list; these rows are cards. */
+.attention-row:last-child{border-bottom:2px solid #e1e8df}
+.attention-row.warn{border-color:#e0a23a;background:#fffaf0}
+.attention-row.late{border-color:#c8442f;background:#fff4f1}
+.attention-row>strong{font-size:24px;min-width:48px}
+.attention-row span{font-weight:700;min-width:0}
+.attention-row small{display:block;font-size:16px;font-weight:500;color:#5d6f61}
+.floor-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.floor-tile{min-height:104px;border:2px solid #e1e8df;border-radius:14px;background:#fffefa;padding:10px 12px;text-align:left;display:grid;gap:2px;align-content:start;color:inherit}
+.floor-tile strong{font-size:26px;line-height:1.1}
+.floor-tile em{font-style:normal;font-size:16px;font-weight:800}
+.floor-tile span{font-size:16px;color:#5d6f61}
+.floor-tile.free{background:#f5f6f2;color:#7d8a7f}
+.floor-tile.seated,.floor-tile.dining{border-color:#9dbba2}
+.floor-tile.waiting-for-confirmation{border-color:#e0a23a;background:#fffaf0}
+.floor-tile.calling{border-color:#c8442f;background:#fff4f1}
+.floor-tile.food-ready{border-color:#d97a55;background:#fff6ef}
+.floor-tile.bill-requested,.floor-tile.checkout{border-color:#4a6fa5;background:#f1f5fb}
+.assign-option{min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;border:1px solid #d5dfd4;border-radius:12px;background:#fff;font-size:16px;text-align:left;color:inherit}
+.assign-option small{font-size:16px;color:#5d6f61}
+.gate-choices{display:grid;gap:8px;margin:10px 0 14px}
+.gate-choices label{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start;padding:10px 12px;border:1px solid #dce3d8;border-radius:10px;min-height:48px;margin:0}
+.gate-choices label.chosen{border-color:#2d553a;background:#f3f8f2}
+/* A radio button, not one of the form's text fields. */
+.gate-choices input{width:22px;height:22px;margin:1px 0 0;padding:0}
+.gate-choices small{display:block;font-size:12px;color:#6d7b70}
+@media(min-width:768px){.floor-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}.floor-counts{grid-template-columns:repeat(4,1fr)}}
