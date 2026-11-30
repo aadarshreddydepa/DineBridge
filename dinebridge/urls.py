@@ -18,6 +18,9 @@ urlpatterns = [
     path("api/v1/orders/<uuid:order_id>", views.order_detail),
     path("api/v1/service-requests", views.service_requests),
     path("api/v1/table", views.guest_table),
+    path("api/v1/bill", billing_views.guest_bill),
+    path("api/v1/bill/pdf", billing_views.guest_bill_pdf),
+    path("api/v1/shared-bills/<str:token>", billing_views.shared_bill),
     path("api/v1/events/stream", views.guest_event_stream),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
@@ -95,6 +98,7 @@ urlpatterns = [
     path("api/v1/staff/bills/<uuid:bill_id>/void", billing_views.bill_void),
     path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
     path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),
+    path("api/v1/staff/bills/<uuid:bill_id>/share-links", billing_views.bill_share_links),
 ]
 
 if settings.DEBUG:

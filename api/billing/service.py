@@ -624,3 +624,40 @@ def close_empty(visit_id, actor_id):
         events = _resolve_requests(visit_id, actor_id, only_bill=False)
         events += close_visit(target, table, visit, actor_id, action="visit.closed_empty")
         emit(target["tenant_id"], target["outlet_id"], events, visit_id)
+
+
+# --- what a guest sees -------------------------------------------------------------------------
+
+def guest_visit(access):
+    """The visit a guest's bill belongs to: the visit of their table for the generation they
+    scanned, in progress or closed (services.guest_visit knows only visits in progress). Another
+    table's visit can never match, nor an earlier or later visit of this table."""
+    return one("""SELECT id, tenant_id, outlet_id, status FROM dining_visit
+                  WHERE table_id = %s AND visit_number = %s AND status IN ('OPEN','CHECKOUT','CLOSED')""",
+               [access["table_id"], access["expected_visit_number"]])
+
+
+def guest_bill(access):
+    """The table's estimate before a bill is issued, the bill afterwards (the `GuestBill` type).
+    The bill belongs to the table: every phone at it sees every line. Never a void bill, a reason,
+    a tip or anything about staff."""
+    settings = one("SELECT billing_mode FROM outlet_billing_settings WHERE outlet_id = %s", [access["outlet_id"]])
+    table = one("SELECT label FROM dining_table WHERE id = %s", [access["table_id"]])
+    visit = guest_visit(access)
+    body = {"mode": settings["billing_mode"], "table_label": table["label"] if table else "",
+            "visit_status": visit["status"] if visit else None, "estimate": None, "bill": None}
+    if not visit:
+        return body
+    current = guard.bill_in_force(visit["id"])
+    if current:
+        body["bill"] = bill_json(load_bill(current["id"]))
+    elif settings["billing_mode"] == "DINEBRIDGE" and visit["status"] != "CLOSED":
+        draft = draft_of(visit)
+        body["estimate"] = figures_json(draft) if draft.figures else None
+    return body
+
+
+def guest_bill_in_force(access):
+    """The bill a guest may download: {id, status, invoice_number}, or None."""
+    visit = guest_visit(access)
+    return guard.bill_in_force(visit["id"]) if visit else None

@@ -1,7 +1,7 @@
 """Staff, guest and public routes of billing."""
 from rest_framework.response import Response
 
-from api.billing import config, document, service
+from api.billing import config, document, links, service
 from api.billing.payments import PaymentService
 from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, CreditNoteInput,
                                      IssueInput, LegalProfileInput, PaymentInput, ReasonInput, ReverseInput,
@@ -9,7 +9,7 @@ from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, Bill
 from api.db import one
 from api.errors import DomainError
 from api.security import limits
-from api.security.policy import MANAGERS, AccessPolicy, staff_route
+from api.security.policy import MANAGERS, AccessPolicy, guest_route, public_route, staff_route
 
 OWNERS = frozenset({"OWNER"})
 TILL = frozenset({"OWNER", "MANAGER", "CASHIER"})  # the people who handle money
@@ -171,3 +171,38 @@ def bill_pdf(request, principal, target, bill_id):
     template = _template(request, target.outlet_id)
     number = one("SELECT invoice_number FROM bill WHERE id = %s", [bill_id])["invoice_number"]
     return document.pdf_response(document.render(bill_id, template), number)
+
+
+@staff_route(["POST", "DELETE"], entity="bill", roles=TILL, limit=limits.BILL_WRITE)
+def bill_share_links(request, principal, target, bill_id):
+    """POST: a new link (its URL is shown once). DELETE: revoke every link of the bill."""
+    if request.method == "DELETE":
+        return Response({"revoked": links.revoke_all(bill_id, principal.id)})
+    return Response(links.create(bill_id, principal.id, request), status=201)
+
+
+# allow_revoked_for: a guest can still open the paid bill after the visit has closed and signed
+# their phone out, until the access cookie itself expires.
+@guest_route(["GET"], allow_revoked_for=("GET",))
+def guest_bill(request, principal):
+    return Response(service.guest_bill(principal.access))
+
+
+@guest_route(["GET"], allow_revoked_for=("GET",), pdf=True)
+def guest_bill_pdf(request, principal):
+    limits.BILL_PDF_GUEST.hit(principal.id)
+    bill = service.guest_bill_in_force(principal.access)
+    if not bill:
+        raise DomainError("BILL_NOT_FOUND", "There is no bill for this table yet.", 404)
+    template = _template(request, principal.access["outlet_id"])
+    return document.pdf_response(document.render(bill["id"], template), bill["invoice_number"])
+
+
+@public_route(["GET"], limit=limits.BILL_SHARE, pdf=True)
+def shared_bill(request, token):
+    """One bill, for whoever holds the link. Unknown, expired and revoked tokens look the same."""
+    bill_id = links.resolve(token)
+    bill = one("SELECT outlet_id, invoice_number FROM bill WHERE id = %s", [bill_id]) if bill_id else None
+    if not bill:
+        raise DomainError("NOT_FOUND", "Not found.", 404)
+    return document.pdf_response(document.render(bill_id, _template(request, bill["outlet_id"])), bill["invoice_number"])
