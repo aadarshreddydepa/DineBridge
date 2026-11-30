@@ -4,6 +4,7 @@ from django.urls import path
 
 from api import admin_views, ai_views, floor_views, media_views, team_views, views
 from api.games import staff_views as games_staff
+from api.games import views as games
 
 
 urlpatterns = [
@@ -19,6 +20,17 @@ urlpatterns = [
     path("api/v1/service-requests", views.service_requests),
     path("api/v1/table", views.guest_table),
     path("api/v1/events/stream", views.guest_event_stream),
+    path("api/v1/games", games.games),
+    path("api/v1/games/me", games.me),
+    path("api/v1/games/stream", games.games_stream),
+    path("api/v1/games/matches", games.matches),
+    path("api/v1/games/matches/<str:match_id>", games.match_detail),
+    path("api/v1/games/matches/<str:match_id>/join", games.match_join),
+    path("api/v1/games/matches/<str:match_id>/leave", games.match_leave),
+    path("api/v1/games/matches/<str:match_id>/start", games.match_start),
+    path("api/v1/games/matches/<str:match_id>/tick", games.match_tick),
+    path("api/v1/games/matches/<str:match_id>/moves", games.match_moves),
+    path("api/v1/games/matches/<str:match_id>/reactions", games.match_reactions),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
     path("api/v1/staff/me", views.staff_me),
