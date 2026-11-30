@@ -130,6 +130,16 @@ class _EventStreamMedia(BaseRenderer):
         raise NotImplementedError("an event stream is not rendered from response data")
 
 
+class _PdfMedia(BaseRenderer):
+    """Names the media type of a PDF route for content negotiation. Like _EventStreamMedia it never
+    renders: the view returns an HttpResponse, and errors are rendered as JSON."""
+    media_type = "application/pdf"
+    format = "pdf"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        raise NotImplementedError("a PDF is not rendered from response data")
+
+
 class _StreamNegotiation(DefaultContentNegotiation):
     """For a stream route. A browser's EventSource sends `Accept: text/event-stream`, which the
     default JSON-only negotiation answers with 406. Here that header (or one accepting JSON) is
@@ -141,22 +151,24 @@ class _StreamNegotiation(DefaultContentNegotiation):
         return renderers[0], renderers[0].media_type
 
 
-def _declare(kind, methods, handler, stream=False):
+def _declare(kind, methods, handler, stream=False, pdf=False):
     view = api_view(methods)(handler)
     view.route_kind = kind
-    if stream:
+    media = ([_EventStreamMedia] if stream else []) + ([_PdfMedia] if pdf else [])
+    if media:
         # On this view's own class: no other route's negotiation changes.
-        view.cls.renderer_classes = [JSONRenderer, _EventStreamMedia]
+        view.cls.renderer_classes = [JSONRenderer, *media]
         view.cls.content_negotiation_class = _StreamNegotiation
     return view
 
 
-def staff_route(methods, *, entity=None, roles=ALL_STAFF, scope="outlet", limit=None, stream=False):
+def staff_route(methods, *, entity=None, roles=ALL_STAFF, scope="outlet", limit=None, stream=False, pdf=False):
     """View signature: view(request, principal, target, **url_kwargs). target is None without entity.
 
     entity names a kind known to resolve_entity; its ID is read from the URL kwarg f"{entity}_id".
     limit applies to non-GET requests, keyed on the staff user.
     stream=True for a view that returns an event stream (see _StreamNegotiation).
+    pdf=True for a view that returns a PDF (see _PdfMedia).
     """
 
     def decorate(view):
@@ -174,14 +186,15 @@ def staff_route(methods, *, entity=None, roles=ALL_STAFF, scope="outlet", limit=
                 target = AccessPolicy.authorize(principal, entity, kwargs[f"{entity}_id"], roles, scope)
             return view(request, principal, target, *args, **kwargs)
 
-        return _declare("staff", methods, handler, stream)
+        return _declare("staff", methods, handler, stream, pdf)
 
     return decorate
 
 
-def guest_route(methods, *, limit=None, allow_revoked_for=(), stream=False):
+def guest_route(methods, *, limit=None, allow_revoked_for=(), stream=False, pdf=False):
     """View signature: view(request, principal, **url_kwargs). limit applies to non-GET requests.
-    stream=True for a view that returns an event stream (see _StreamNegotiation)."""
+    stream=True for a view that returns an event stream (see _StreamNegotiation).
+    pdf=True for a view that returns a PDF (see _PdfMedia)."""
 
     def decorate(view):
         @wraps(view)
@@ -195,13 +208,14 @@ def guest_route(methods, *, limit=None, allow_revoked_for=(), stream=False):
                 limit.hit(principal.id)
             return view(request, principal, *args, **kwargs)
 
-        return _declare("guest", methods, handler, stream)
+        return _declare("guest", methods, handler, stream, pdf)
 
     return decorate
 
 
-def public_route(methods, *, tenant_from=None, limit=limits.PUBLIC_DEFAULT):
-    """View signature unchanged. tenant_from="outlet" sets the tenant context from the outlet_id kwarg."""
+def public_route(methods, *, tenant_from=None, limit=limits.PUBLIC_DEFAULT, pdf=False):
+    """View signature unchanged. tenant_from="outlet" sets the tenant context from the outlet_id kwarg.
+    pdf=True for a view that returns a PDF (see _PdfMedia)."""
 
     def decorate(view):
         @wraps(view)
@@ -218,6 +232,6 @@ def public_route(methods, *, tenant_from=None, limit=limits.PUBLIC_DEFAULT):
                 TenantContext.set(tenant_id=found["tenant_id"])
             return view(request, *args, **kwargs)
 
-        return _declare("public", methods, handler)
+        return _declare("public", methods, handler, pdf=pdf)
 
     return decorate

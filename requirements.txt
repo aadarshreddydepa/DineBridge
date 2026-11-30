@@ -10,12 +10,22 @@ botocore==1.44.13
     # via
     #   boto3
     #   s3transfer
+brotli==1.2.1 ; platform_python_implementation == 'CPython'
+    # via fonttools
+brotlicffi==1.2.1.0 ; platform_python_implementation != 'CPython'
+    # via fonttools
 certifi==2026.11.20
     # via sentry-sdk
+cffi==2.1.1
+    # via
+    #   brotlicffi
+    #   weasyprint
 click==8.5.0
     # via uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
+cssselect2==0.10.1
+    # via weasyprint
 dj-database-url==3.1.2
     # via dinebridge-api
 django==5.2.18
@@ -28,6 +38,8 @@ django-cors-headers==4.9.0
     # via dinebridge-api
 djangorestframework==3.16.1
     # via dinebridge-api
+fonttools==4.69.1
+    # via weasyprint
 gunicorn==24.1.1
     # via
     #   dinebridge-api
@@ -49,6 +61,7 @@ pillow==12.3.0
     # via
     #   dinebridge-api
     #   pillow-heif
+    #   weasyprint
 pillow-heif==1.8.0
     # via dinebridge-api
 pluggy==1.6.0
@@ -57,8 +70,15 @@ psycopg==3.3.6
     # via dinebridge-api
 psycopg-binary==3.3.6 ; implementation_name != 'pypy'
     # via psycopg
+pycparser==3.12 ; implementation_name != 'PyPy'
+    # via cffi
+pydyf==0.13.0
+    # via weasyprint
 pygments==2.21.0
     # via pytest
+pypdf==7.2.0
+pyphen==0.18.1
+    # via weasyprint
 pytest==9.1.1
     # via pytest-django
 pytest-django==4.14.0
@@ -78,6 +98,12 @@ sortedcontainers==2.4.0
     # via hypothesis
 sqlparse==0.6.0
     # via django
+tinycss2==1.5.1
+    # via
+    #   cssselect2
+    #   weasyprint
+tinyhtml5==2.1.0
+    # via weasyprint
 tzdata==2026.5 ; sys_platform == 'win32'
     # via
     #   django
@@ -92,3 +118,12 @@ uvicorn==0.54.0
     #   uvicorn-worker
 uvicorn-worker==0.4.0
     # via dinebridge-api
+weasyprint==70.0
+    # via dinebridge-api
+webencodings==0.6.1
+    # via
+    #   cssselect2
+    #   tinycss2
+    #   tinyhtml5
+zopfli==0.4.3
+    # via fonttools

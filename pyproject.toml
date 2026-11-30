@@ -18,11 +18,13 @@ dependencies = [
   "redis>=5.0.1",
   "boto3>=1.35,<2",
   "sentry-sdk>=2,<3",
+  "weasyprint==70.0",
 ]
 
 [dependency-groups]
 dev = [
     "hypothesis>=6.130,<7",
+    "pypdf==7.2.0",
     "pytest>=8,<10",
     "pytest-django>=4.10,<5",
 ]
