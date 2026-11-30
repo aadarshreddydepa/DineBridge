@@ -9,8 +9,11 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.core.cache import cache
 
+from api import services
 from api.db import one
-from api.games import clock
+from api.errors import DomainError
+from api.games import clock, service
+from api.games.store import StoreUnavailable
 
 CACHE_SECONDS = 30
 OFF = {"enabled": False, "versus_enabled": False, "games": [], "quiet_hours": [], "paused_until": None,
@@ -90,3 +93,41 @@ def public(outlet_id):
     """What the public outlet config says about games: whether they can be played right now."""
     playable, _, found = state(outlet_id)
     return {"enabled": playable, "versus": playable and found["versus_enabled"]}
+
+
+MESSAGES = {
+    "NO_VISIT": "Games open once your table has ordered.",
+    "DISABLED": "Games are not available here right now.",
+    "PAUSED": "Games are taking a short break. Please try again later.",
+    "QUIET_HOURS": "Games are resting at this hour. Please try again later.",
+    "TABLE_BLOCKED": "Games are not available at this table.",
+}
+
+
+def games_off(reason):
+    return DomainError("GAMES_OFF", MESSAGES[reason], 409, {"reason": reason})
+
+
+def gate(access):
+    """Who the caller is for games, or the refusal. Returns (room, settings).
+
+    The room is the caller's own table's current visit: services.guest_visit matches the access's
+    table and the visit generation it scanned, so another table's phone, or one from an earlier
+    visit, can never be given this room. Only a confirmed visit plays: a PENDING one may be someone
+    holding a photograph of the QR code.
+    """
+    if not settings.GAMES_ENABLED:
+        raise DomainError("NOT_FOUND", "Not found.", 404)
+    visit = services.guest_visit(access)
+    if not visit or visit["status"] not in ("OPEN", "CHECKOUT"):
+        raise games_off("NO_VISIT")
+    room = service.Room(str(access["tenant_id"]), str(access["outlet_id"]), str(visit["id"]), str(access["id"]))
+    playable, reason, found = state(access["outlet_id"])
+    if not playable:
+        # Switched off: the table's game ends with the first request (or stream check) that notices.
+        try:
+            service.close_room(room, "SWITCHED_OFF")
+        except StoreUnavailable:
+            pass
+        raise games_off(reason)
+    return room, found

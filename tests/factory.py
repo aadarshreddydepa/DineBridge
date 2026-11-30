@@ -191,3 +191,11 @@ def enable_games(restaurant, enabled=True, **fields):
     assert execute(f"UPDATE outlet_games_settings SET {assignments} WHERE outlet_id = %s",
                    [*fields.values(), restaurant.outlet_id]) == 1
     config.forget(restaurant.outlet_id)
+
+
+def access_of(client, restaurant):
+    """The browser_access row behind a guest client's cookie, as guest_route hands it to a view."""
+    set_ctx(restaurant.tenant_id)
+    token_hash = hashlib.sha256(client.cookies["db_access"].value.encode()).digest()
+    return one("""SELECT id, tenant_id, outlet_id, table_id, visit_id, expected_visit_number, expires_at, revoked_at
+                  FROM browser_access WHERE token_hash = %s""", [token_hash])
