@@ -1,0 +1,33 @@
+/* Bill, 80 mm roll: 72 mm printable width, larger type, no tax-summary table (rates are on the
+   tax lines). document.py replaces the page height with the measured length of the bill. */
+@page { size: 80mm 297mm; margin: 4mm; }
+html { font-size: 10.5pt; color: #000; }
+body { margin: 0; line-height: 1.3; }
+p { margin: 0; }
+h1 { font-size: 14pt; margin: 0 0 1mm; }
+h2.title { font-size: 12pt; text-align: center; margin: 3mm 0 1.5mm; }
+h3 { font-size: 10.5pt; margin: 3mm 0 1mm; }
+.composition { text-align: center; font-weight: 700; margin-bottom: 2mm; }
+.seller { text-align: center; }
+.logo { max-height: 14mm; max-width: 40mm; margin-bottom: 1.5mm; }
+.legal-name { font-weight: 700; }
+.note { margin-top: 1mm; }
+.cancelled { text-align: center; font-weight: 700; font-size: 13pt; }
+.watermark { position: absolute; top: 45mm; left: 0; right: 0; text-align: center; font-size: 26pt; font-weight: 700;
+             color: rgba(0, 0, 0, 0.16); transform: rotate(-24deg); }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 700; }
+.meta th { font-weight: 400; padding-right: 2mm; white-space: nowrap; }
+.lines { margin-top: 2mm; border-top: 0.5pt dashed #000; border-bottom: 0.5pt dashed #000; }
+.lines th, .lines td { padding: 0.8mm 0.4mm; vertical-align: top; }
+.serial { width: 5mm; }
+.number { text-align: right; white-space: nowrap; padding-left: 1.5mm; }
+.variant, .detail { font-size: 9pt; }
+.totals { margin-top: 2mm; }
+.totals th, .tenders th { font-weight: 400; padding: 0.4mm; }
+.totals td, .tenders td { text-align: right; padding: 0.4mm; white-space: nowrap; }
+.grand th, .grand td { font-weight: 700; font-size: 13pt; border-top: 0.5pt dashed #000; padding-top: 1mm; }
+.words { margin-top: 1mm; font-size: 9pt; }
+.notes { margin-top: 2mm; font-size: 9pt; }
+.paid { font-weight: 700; margin-top: 1mm; }
+footer { margin-top: 4mm; text-align: center; font-size: 9pt; }

@@ -1,6 +1,10 @@
+import type { GuestBill } from './billing/types'
 import type { Config, Menu, Order, TableView } from './types'
 
 const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
+// The address of an API path, for links the browser opens itself (a bill's PDF in a new tab).
+export const apiUrl = (path: string) => `${base}${path}`
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) { super(message) }
@@ -30,6 +34,7 @@ export const api = {
   orders: () => request<{ orders: Order[] }>(`/api/v1/orders`),
   order: (id: string) => request<Order>(`/api/v1/orders/${id}`),
   table: () => request<TableView>(`/api/v1/table`),
+  bill: () => request<GuestBill>(`/api/v1/bill`),
   async mutate<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, idempotencyKey?: string): Promise<T> {
     const { csrf_token } = await request<{ csrf_token: string }>('/api/v1/csrf')
     return request<T>(path, {

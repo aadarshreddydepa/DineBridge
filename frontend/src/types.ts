@@ -1,3 +1,5 @@
+import type { PublicBilling } from './billing/types'
+
 export type DietaryType = 'UNSPECIFIED' | 'VEGETARIAN' | 'VEGAN' | 'NON_VEGETARIAN'
 // How a table's visit may start: see docs/api.md, "Starting a visit".
 export type VisitGate = 'NONE' | 'ACCEPT_FIRST_ORDER' | 'STAFF_OPENS'
@@ -63,6 +65,7 @@ export interface Config {
   kitchen_parallelism?: number | null
   avg_unit_minutes?: number | null
   visit_gate?: VisitGate
+  billing?: PublicBilling
   presentation: Record<string, unknown>
 }
 export interface CartLine {

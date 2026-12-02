@@ -4,6 +4,7 @@ The five buckets of an order_line (queued, preparing, ready, served, cancelled) 
 its quantity. Every move is one UPDATE of the line, one append-only line_progress_event row and
 one audit row. Callers hold the table and line locks, check who may do what, and append the events.
 """
+from api.billing import guard
 from api.db import execute, one
 from api.errors import DomainError
 from api.services import audit
@@ -21,6 +22,10 @@ def buckets(line):
 def apply_move(line, actor_id, from_state, to_state, quantity, reason=None, reverses_id=None):
     """Move quantity units of a locked order_line row (SELECT * ... FOR UPDATE) from one bucket to
     another. reverses_id: the line_progress_event this move undoes. Returns the line's new revision."""
+    # No unit moves while the line's visit has a bill in force: the bill was computed from these
+    # buckets. Every caller ends up here (progress, cancel, undo, the ticket button, "Served" on a
+    # delivery, rejecting a table), so this is the one place the rule lives.
+    guard.require_order_unbilled(line["order_id"])
     from_col, to_col = COLUMN[from_state], COLUMN[to_state]
     if line[from_col] < quantity:
         raise DomainError("INVALID_PROGRESS", "Not enough units in the source state.", 409)

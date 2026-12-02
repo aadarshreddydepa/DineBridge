@@ -3,6 +3,7 @@ from django.conf.urls.static import static
 from django.urls import path
 
 from api import admin_views, ai_views, floor_views, media_views, team_views, views
+from api.billing import views as billing_views
 
 
 urlpatterns = [
@@ -17,6 +18,9 @@ urlpatterns = [
     path("api/v1/orders/<uuid:order_id>", views.order_detail),
     path("api/v1/service-requests", views.service_requests),
     path("api/v1/table", views.guest_table),
+    path("api/v1/bill", billing_views.guest_bill),
+    path("api/v1/bill/pdf", billing_views.guest_bill_pdf),
+    path("api/v1/shared-bills/<str:token>", billing_views.shared_bill),
     path("api/v1/events/stream", views.guest_event_stream),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
@@ -78,6 +82,23 @@ urlpatterns = [
     path("api/v1/staff/lines/<uuid:line_id>/undo", floor_views.line_undo),
     path("api/v1/staff/tables/<uuid:table_id>/orders", floor_views.table_orders),
     path("api/v1/staff/visits/<uuid:visit_id>/move", floor_views.visit_move),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/legal-profile", billing_views.legal_profile),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/billing-settings", billing_views.billing_settings),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/tax-categories", billing_views.tax_category_create),
+    path("api/v1/staff/tax-categories/<uuid:tax_category_id>", billing_views.tax_category_update),
+    path("api/v1/staff/visits/<uuid:visit_id>/bill", billing_views.visit_bill),
+    path("api/v1/staff/visits/<uuid:visit_id>/adjustments", billing_views.adjustments),
+    path("api/v1/staff/adjustments/<uuid:adjustment_id>", billing_views.adjustment_remove),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/bills", billing_views.outlet_bills),
+    path("api/v1/staff/bills/<uuid:bill_id>", billing_views.bill_detail),
+    path("api/v1/staff/bills/<uuid:bill_id>/pdf", billing_views.bill_pdf),
+    path("api/v1/staff/bills/<uuid:bill_id>/payments", billing_views.bill_payments),
+    path("api/v1/staff/payments/<uuid:payment_id>/reverse", billing_views.payment_reverse),
+    path("api/v1/staff/bills/<uuid:bill_id>/tips", billing_views.bill_tips),
+    path("api/v1/staff/bills/<uuid:bill_id>/void", billing_views.bill_void),
+    path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
+    path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),
+    path("api/v1/staff/bills/<uuid:bill_id>/share-links", billing_views.bill_share_links),
 ]
 
 if settings.DEBUG:

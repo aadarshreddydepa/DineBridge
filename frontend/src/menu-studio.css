@@ -13,3 +13,4 @@
 .menu-image-lightbox span{max-width:90vw;text-align:center;font-size:13px;overflow-wrap:anywhere}
 .menu-image-lightbox-close{position:absolute;right:20px;top:17px;display:grid;place-items:center;width:38px;height:38px;border:1px solid #ffffff55;border-radius:50%;background:#ffffff20;color:#fff;cursor:pointer}
 @media(max-width:700px){.menu-dialog-grid,.menu-dialog-grid.three{grid-template-columns:1fr}.menu-ai-row{align-items:flex-start;flex-direction:column}.menu-card-actions{flex-direction:column}.menu-studio .staff-panel-head{align-items:flex-start}.menu-studio .staff-head-actions{flex-wrap:wrap;justify-content:flex-end}.menu-item-list{grid-template-columns:1fr}}
+.menu-dialog-form .menu-tax-field small{font-size:12px;font-weight:400;line-height:1.4;color:#66736a}

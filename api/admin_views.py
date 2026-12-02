@@ -197,7 +197,7 @@ def category_delete(request, principal, target, category_id):
 
 @staff_route(["PATCH", "DELETE"], entity="item", roles=MANAGERS, scope="tenant")
 def item_manage(request, principal, target, item_id):
-    item = one("SELECT id, tenant_id, brand_id FROM menu_item WHERE id = %s AND active", [item_id])
+    item = one("SELECT id, tenant_id, brand_id, tax_category_id FROM menu_item WHERE id = %s AND active", [item_id])
     if not item:
         raise DomainError("ITEM_NOT_FOUND", "Menu item not found.", 404)
     if request.method == "DELETE":
@@ -210,18 +210,28 @@ def item_manage(request, principal, target, item_id):
     serializer = ItemInput(data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    fields = _changes(data, ("category_id", "name", "description", "dietary_type", "allergens"))
+    fields = _changes(data, ("category_id", "name", "description", "dietary_type", "allergens", "tax_category_id"))
     if "category_id" in data and not one(
         "SELECT id FROM menu_category WHERE id = %s AND brand_id = %s AND active",
         [data["category_id"], item["brand_id"]],
     ):
         raise DomainError("INVALID_CATEGORY", "Category does not belong to this restaurant.", 422)
+    # An explicit tax category applies at every outlet of the brand; null means each outlet's default.
+    if data.get("tax_category_id") and not one(
+        "SELECT id FROM tax_category WHERE id = %s AND tenant_id = %s AND active",
+        [data["tax_category_id"], item["tenant_id"]],
+    ):
+        raise DomainError("INVALID_TAX_CATEGORY", "Choose an active tax category of this restaurant.", 422)
     with transaction.atomic():
         one("SELECT id FROM menu_item WHERE id = %s FOR UPDATE", [item_id])
         assignments = ", ".join(f"{field} = %s" for field in fields)
         values = [Jsonb(data[field]) if field == "allergens" else data[field] for field in fields]
         updated = one(f"UPDATE menu_item SET {assignments}, updated_at = now() WHERE id = %s "
-                      "RETURNING id, category_id, name, description, dietary_type", [*values, item_id])
+                      "RETURNING id, category_id, name, description, dietary_type, tax_category_id", [*values, item_id])
+        if "tax_category_id" in data and data["tax_category_id"] != item["tax_category_id"]:
+            audit(item["tenant_id"], None, principal.id, "item.tax_category_changed", "menu_item", item_id,
+                  before={"tax_category_id": str(item["tax_category_id"]) if item["tax_category_id"] else None},
+                  after={"tax_category_id": str(data["tax_category_id"]) if data["tax_category_id"] else None})
         _brand_event({"id": item["brand_id"], "tenant_id": item["tenant_id"]}, principal.id,
                      "catalogue.item_updated", "menu_item", item_id)
     return Response(updated)

@@ -43,6 +43,18 @@ run_once() {
     log "uploaded to ${BACKUP_S3_URI%/}/$(basename "$file")"
   fi
 
+  # The books: every bill adds up and every number series is whole (migration 024). Skipped on a
+  # database that has not been upgraded yet. The dump above is kept and uploaded either way; a
+  # report that is not empty fails the run, so LAST_SUCCESS goes stale and monitoring notices.
+  if [[ "$(psql --no-password -XAtc "SELECT to_regprocedure('billing_integrity_report()') IS NOT NULL")" == "t" ]]; then
+    local problems
+    problems="$(psql --no-password -XAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM billing_integrity_report()")"
+    if [[ "$problems" != "0" ]]; then
+      log "FAILED: billing_integrity_report() returned $problems row(s); run check_billing_integrity through ops"
+      return 1
+    fi
+    log "billing integrity report: empty"
+  fi
   date -u +%Y-%m-%dT%H:%M:%SZ > "$BACKUP_DIR/LAST_SUCCESS"
   log "done"
 }

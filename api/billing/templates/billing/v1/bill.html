@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{{ title }} {{ number }}</title></head>
+<body class="{% if thermal %}thermal{% else %}a4{% endif %}">
+{% if cancelled %}<div class="watermark">CANCELLED</div>{% endif %}
+{% if composition_statement %}<p class="composition">{{ composition_statement }}</p>{% endif %}
+<header class="seller">
+  {% if logo_uri %}<img class="logo" src="{{ logo_uri }}" alt="">{% endif %}
+  <h1>{{ trade_name }}</h1>
+  {% if legal_name %}<p class="legal-name">{{ legal_name }}</p>{% endif %}
+  {% for part in address %}<p>{{ part }}</p>{% endfor %}
+  {% if contact %}<p>{{ contact }}</p>{% endif %}
+  {% if registration %}<p>{{ registration }}</p>{% endif %}
+  <p>FSSAI Lic. No. {{ fssai }}</p>
+  {% for certificate in certificates %}<p>{{ certificate }}</p>{% endfor %}
+  {% if bill_header %}<p class="note">{{ bill_header }}</p>{% endif %}
+</header>
+<h2 class="title">{{ title }}</h2>
+{% if cancelled %}<p class="cancelled">CANCELLED</p>{% endif %}
+<table class="meta">
+  <tr><th>No.</th><td>{{ number }}</td></tr>
+  <tr><th>Date</th><td>{{ issued }}</td></tr>
+  <tr><th>Table</th><td>{{ table_label }}</td></tr>
+  {% if replaces %}<tr><th>Replaces</th><td>{{ replaces }}</td></tr>{% endif %}
+  {% if tax_invoice %}<tr><th>Place of supply</th><td>{{ place_of_supply }}</td></tr>{% endif %}
+</table>
+{% if buyer %}
+<section class="buyer">
+  <h3>Billed to</h3>
+  {% if buyer.name %}<p>{{ buyer.name }}</p>{% endif %}
+  {% if buyer.address %}<p>{{ buyer.address }}</p>{% endif %}
+  {% if buyer.gstin %}<p>GSTIN: {{ buyer.gstin }}</p>{% endif %}
+</section>
+{% endif %}
+<table class="lines">
+  <thead><tr><th class="serial">#</th><th class="description">Item</th>{% if not thermal %}<th class="sac">SAC</th>{% endif %}<th class="number">Qty</th><th class="number">Rate</th><th class="number">Amount</th></tr></thead>
+  <tbody>
+  {% for line in lines %}
+    <tr>
+      <td class="serial">{{ line.serial }}</td>
+      <td class="description">{{ line.item_name }}{% if line.variant_name %} <span class="variant">{{ line.variant_name }}</span>{% endif %}
+        {% if thermal %}<div class="detail">SAC {{ line.hsn_sac }}</div>{% endif %}
+        {% if line.modifiers_text %}<div class="detail">{{ line.modifiers_text }}</div>{% endif %}
+        {% if line.complimentary_qty %}<div class="detail">Complimentary × {{ line.complimentary_qty }}: -{{ line.complimentary }}</div>{% endif %}
+        {% if line.discount %}<div class="detail">Item discount: -{{ line.discount }}</div>{% endif %}
+      </td>
+      {% if not thermal %}<td class="sac">{{ line.hsn_sac }}</td>{% endif %}
+      <td class="number">{{ line.quantity }}</td>
+      <td class="number">{{ line.unit_price }}</td>
+      <td class="number">{{ line.amount }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<table class="totals">
+  <tr><th>Subtotal</th><td>{{ subtotal }}</td></tr>
+  {% if line_discount %}<tr><th>Complimentary and item discounts</th><td>-{{ line_discount }}</td></tr>{% endif %}
+  {% if bill_discount %}<tr><th>{{ discount_label }}</th><td>-{{ bill_discount }}</td></tr>{% endif %}
+  {% if service_charge %}<tr><th>Service charge (voluntary)</th><td>{{ service_charge }}</td></tr>{% endif %}
+  {% if tax_invoice %}
+  <tr><th>Taxable value</th><td>{{ taxable }}</td></tr>
+  {% for group in groups %}
+  <tr><th>CGST @ {{ group.half_rate }}%</th><td>{{ group.cgst }}</td></tr>
+  <tr><th>{{ state_tax_name }} @ {{ group.half_rate }}%</th><td>{{ group.state_tax }}</td></tr>
+  {% endfor %}
+  {% endif %}
+  {% if round_off %}<tr><th>Round-off</th><td>{{ round_off }}</td></tr>{% endif %}
+  <tr class="grand"><th>Total</th><td>₹ {{ total }}</td></tr>
+</table>
+<p class="words">{{ total_words }}</p>
+{% if tax_invoice and not thermal %}
+<table class="tax-summary">
+  <thead><tr><th>SAC</th><th class="number">Rate</th><th class="number">Taxable value</th><th class="number">CGST</th><th class="number">{{ state_tax_name }}</th><th class="number">Total tax</th></tr></thead>
+  <tbody>
+  {% for group in groups %}
+    <tr><td>{{ group.hsn_sac }}</td><td class="number">{{ group.rate }}%</td><td class="number">{{ group.taxable }}</td><td class="number">{{ group.cgst }}</td><td class="number">{{ group.state_tax }}</td><td class="number">{{ group.total_tax }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<section class="notes">
+  {% if inclusive %}<p>Prices are inclusive of GST</p>{% endif %}
+  {% if tax_invoice %}<p>Tax is not payable on reverse charge</p>{% endif %}
+</section>
+{% if tenders or due or paid_at or credit_note %}
+<section class="payment">
+  <h3>Payment</h3>
+  <table class="tenders">
+  {% for tender in tenders %}
+    <tr><th>{{ tender.label }}{% if tender.reference %} <span class="detail">{{ tender.reference }}</span>{% endif %}</th><td>{{ tender.amount }}</td></tr>
+  {% endfor %}
+  {% if due %}<tr class="grand"><th>Amount due</th><td>₹ {{ due }}</td></tr>{% endif %}
+  </table>
+  {% if paid_at %}<p class="paid">PAID {{ paid_at }}</p>{% endif %}
+  {% if credit_note %}<p>{{ credit_note.title }} {{ credit_note.number }} dated {{ credit_note.issued }}</p>{% endif %}
+</section>
+{% endif %}
+<footer>
+  {% if bill_footer %}<p class="note">{{ bill_footer }}</p>{% endif %}
+  <p>This is a computer-generated document and does not require a signature.</p>
+  {% if cashier %}<p>Billed by {{ cashier }}</p>{% endif %}
+</footer>
+<a id="bill-end"></a>
+</body>
+</html>

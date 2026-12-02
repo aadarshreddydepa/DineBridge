@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from api import admin_views, catalog, dispatch, eta, outbox, services, staff, streams
 from api import health as readiness_checks
+from api.billing import config as billing_config
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -212,7 +213,7 @@ def staff_tables(request, principal, target, outlet_id):
 def staff_catalogue(request, principal, target, outlet_id):
     rows = all_rows(
         """SELECT c.id AS category_id, c.name AS category_name, c.display_order AS category_order,
-                  mi.id AS item_id, mi.name AS item_name, mi.description, mi.dietary_type,
+                  mi.id AS item_id, mi.name AS item_name, mi.description, mi.dietary_type, mi.tax_category_id,
                   iv.id AS variant_id, iv.name AS variant_name,
                   oo.id AS offering_id, oo.price_paise, oo.version,
                   oo.available, oo.active AS offering_active,
@@ -236,7 +237,9 @@ def staff_catalogue(request, principal, target, outlet_id):
     for row in rows:
         key = row.pop("primary_image_key")
         row["primary_image_url"] = catalog._asset_url(key) if key else None
-    return Response({"outlet_id": outlet_id, "items": rows})
+    return Response({"outlet_id": outlet_id, "items": rows,
+                     "tax_categories": billing_config.tax_categories(target.tenant_id),
+                     "default_tax_category_id": billing_config.settings_row(outlet_id)["default_tax_category_id"]})
 
 
 @staff_route(["GET"], entity="outlet")

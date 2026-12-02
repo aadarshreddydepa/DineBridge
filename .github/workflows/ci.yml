@@ -38,12 +38,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: System libraries for bill PDFs (the same packages as the Dockerfile)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fontconfig
       - run: uv sync
       - run: uv run pytest -q
+      - name: Billing integrity of the database the tests wrote
+        # The concurrency suites commit real bills to dinebridge_test. manage.py connects as the owner.
+        run: POSTGRES_DB=dinebridge_test uv run python manage.py check_billing_integrity
       - name: SQL integrity checks
         run: |
           uv run python db/migrate.py
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f db/tests/001_integrity.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f db/tests/002_billing_integrity.sql
       - name: Deployment files
         run: |
           bash -n deploy/backup/backup.sh
@@ -51,6 +59,21 @@ jobs:
           bash -n deploy/init-aws-env.sh
           docker compose --env-file .env.example config --quiet
           docker compose --env-file deploy/aws.env.example -f compose.aws.yaml config --quiet
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the application image
+        run: docker build -t dinebridge-app:ci .
+      - name: Render a bill inside the image
+        run: |
+          mkdir -p bill-samples && chmod 777 bill-samples
+          docker run --rm -v "$PWD/bill-samples:/samples" dinebridge-app:ci python -m api.billing.render_check /samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bill-samples
+          path: bill-samples/
 
   frontend:
     runs-on: ubuntu-latest

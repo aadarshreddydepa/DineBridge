@@ -4,6 +4,7 @@ from django.conf import settings
 
 from api.db import all_rows, one
 from api.errors import DomainError
+from api.billing import config as billing_config
 from api.storage import get_storage
 
 
@@ -45,6 +46,7 @@ def outlet_config(outlet_id):
         row[f"{field}_url"] = _asset_url(row.pop(f"{field}_key"))
     row.pop("tenant_active")
     row.pop("brand_active")
+    row["billing"] = billing_config.public_billing(outlet_id)
     return row
 
 

@@ -7,7 +7,8 @@ from django.urls import get_resolver
 
 from api import staff
 from api.db import one
-from tests.factory import login, post, scan_and_order, set_ctx
+from tests import billing
+from tests.factory import login, make_table, post, scan_and_order, set_ctx
 
 
 def _beta_ids(beta):
@@ -19,16 +20,27 @@ def _beta_ids(beta):
                    VALUES (%s, %s, %s, 'Extras') RETURNING id""",
                 [beta.tenant_id, beta.brand_id, beta.variant_id])
     membership = one("SELECT id FROM staff_membership WHERE user_id = %s", [beta.owner_id])
+    adjustment = billing.insert("visit_adjustment", {
+        "tenant_id": beta.tenant_id, "outlet_id": beta.outlet_id, "visit_id": order["visit_id"],
+        "kind": "SERVICE_CHARGE", "method": "PERCENT", "value_bp": 1000, "created_by_id": beta.owner_id})
     # Food at the pass, so that tenant B has a delivery task to aim at.
     staff.progress_line(order["lines"][0]["id"], beta.owner_id, "PREPARING", 2, 1, "")
     staff.progress_line(order["lines"][0]["id"], beta.owner_id, "READY", 2, 2, "")
     delivery = one("SELECT id FROM delivery_task")
+    # A second table whose visit has an issued bill.
+    billing.enable_billing(beta)
+    _, qr_raw = make_table(beta, "T2")
+    _, bill_id = billing.billed_visit(beta, qr_raw=qr_raw, key="isolation-bill")
+    billing.pay(beta, bill_id, 10000)   # a part payment: the bill stays open
+    payment = one("SELECT id FROM payment")
     return {
         "outlet_id": beta.outlet_id, "brand_id": beta.brand_id, "category_id": beta.category_id,
         "item_id": beta.item_id, "variant_id": beta.variant_id, "group_id": group["id"],
         "table_id": beta.table_id, "visit_id": order["visit_id"], "order_id": order["id"],
         "line_id": order["lines"][0]["id"], "request_id": request_id,
         "membership_id": membership["id"], "delivery_id": delivery["id"], "offering_id": beta.offering_id, "image_id": uuid.uuid4(),
+        "tax_category_id": billing.category(beta), "adjustment_id": adjustment["id"],
+        "bill_id": bill_id, "payment_id": payment["id"],
     }
 
 
@@ -66,5 +78,5 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             assert response.status_code == 403, label
             assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked == 58
+    assert checked == 79
     assert _fingerprint(beta) == before
