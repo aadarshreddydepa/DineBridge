@@ -1,0 +1,38 @@
+/* .vb in front of the shared button classes: staff.css is imported after this file. */
+.vb{display:grid;gap:14px;padding-top:18px}
+.vb .vb-action,.staff-dialog-form .vb-action,.vb-pay .vb-action{min-height:46px;width:auto;margin-top:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.vb .vb-action.danger{color:#a2352f;border-color:#eccbc8}
+.staff-dialog-form .staff-primary.vb-action.danger{background:#a2352f}
+.staff-dialog-form .staff-primary.vb-action:disabled,.vb .staff-primary.vb-action:disabled{opacity:.55}
+.vb-actions{display:flex;flex-wrap:wrap;gap:10px}
+.vb-actions .staff-primary{margin-left:auto}
+.vb-hint{margin:0;font-size:12px;line-height:1.5;color:#66736a}
+.vb .vb-error,.staff-dialog-form .vb-error{margin:0}
+.vb-adjustments,.vb-blockers{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.vb-adjustments li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #e3e6dc;border-radius:12px}
+.vb-adjustments strong,.vb-adjustments small,.vb-previous small{display:block}
+.vb-adjustments strong{font-size:13px}
+.vb-adjustments small,.vb-previous small{font-size:11px;color:#7b867d}
+.vb-blockers li{padding:10px 12px;border-radius:12px;background:#fdf3e1;border:1px solid #f0d9a8;font-size:13px;color:#5d4a1c}
+.vb-buyer{display:grid;gap:10px;padding:14px;border:1px solid #e3e6dc;border-radius:12px}
+.vb-previous{display:grid;gap:8px;padding-top:12px;border-top:1px solid #edf0e9}
+.vb-previous p{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0;font-size:13px}
+.vb-previous .vb-link{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;color:#35513d;font-weight:700}
+.vb-pay{display:grid;gap:12px}
+/* The shared dialog form styles inputs only: a select in a billing dialog is as tall as one. */
+.vb-pay select,.vb-dialog select{min-height:45px;border:1px solid #dce3da;border-radius:10px;padding:0 10px;font-size:14px;color:#263b32;background:#fff;min-width:0;width:100%}
+.vb-pay input,.vb-dialog input,.vb-buyer input{min-width:0;width:100%}
+.vb-pay label small,.vb-dialog label small{font-weight:400;color:#66736a}
+.vb-due{display:flex;justify-content:space-between;align-items:baseline;padding:12px 14px;border-radius:12px;background:#f3f6ef}
+.vb-due strong{font-size:24px;font-variant-numeric:tabular-nums}
+.vb-tender{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:end}
+.vb-tip{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;align-items:start}
+.vb-change{display:block;margin-top:6px;font-size:14px;font-weight:700;color:#236b3c}
+.vb-share{display:grid;gap:12px;justify-items:center}
+.vb-share label{width:100%}
+.vb-date{display:flex;align-items:center;gap:8px;font-size:12px;color:#66736a}
+.vb-date input{height:44px;border:1px solid #dce2d8;border-radius:9px;padding:0 10px}
+.vb-bill-row{min-height:56px;cursor:pointer}
+.vb-bill-row b{margin-left:auto;font-size:13px;font-variant-numeric:tabular-nums}
+.vb-bill-row .bill-status{margin-left:0;flex:none}
+@media(max-width:600px){.vb-tender,.vb-tip{grid-template-columns:1fr 1fr}.vb-actions>*{flex:1 1 100%}.vb-actions .staff-primary{margin-left:0;order:-1}.vb-bill-row{flex-wrap:wrap}.vb-bill-row b{flex:1 1 100%;text-align:right}.staff-dialog-form .staff-modal-actions{flex-wrap:wrap}.staff-dialog-form .staff-modal-actions .vb-action{flex:1 1 auto}}
