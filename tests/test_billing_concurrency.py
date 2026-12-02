@@ -14,6 +14,7 @@ import uuid
 import warnings
 
 import pytest
+from django.core.management import call_command
 
 from api import services, staff, visits
 from api.billing import integrity, service
@@ -397,3 +398,7 @@ def test_after_all_of_this_the_books_of_every_restaurant_above_are_sound(committ
     assert len(MADE) >= 10, "run the whole file: this test checks what the tests above committed"
     for r in MADE:
         assert sound(r), r.tenant_id
+    # The command, as the API role: it sees the bills of the tenant in the context, and must not raise.
+    # Over the whole database it runs as the owner, through ops and in CI (check_billing_integrity).
+    set_ctx(*ctx(MADE[0]))
+    call_command("check_billing_integrity")
