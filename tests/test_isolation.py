@@ -18,10 +18,10 @@ LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 TENANT_TABLES = (
     "audit_event", "bill", "bill_adjustment", "bill_line", "bill_share_link", "bill_tax_group", "brand",
     "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
-    "domain_event", "domain_mapping", "floor_duty", "invoice_series", "item_variant", "line_modifier",
+    "domain_event", "domain_mapping", "floor_duty", "game_match", "invoice_series", "item_variant", "line_modifier",
     "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
     "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
-    "outlet_event_mutex", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
+    "outlet_event_mutex", "outlet_games_settings", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
     "service_request", "staff_membership", "tax_category", "tip", "tip_share", "visit_adjustment",
 )
 
@@ -127,6 +127,11 @@ def _seed_every_tenant_table(r):
     for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
         staff.progress_line(line_id, r.owner_id, state, 2, revision, None)
     staff.resolve_request(request.json()["id"], r.owner_id)
+    # outlet_games_settings has its row from the outlet trigger; a finished match is recorded here.
+    execute("""INSERT INTO game_match(tenant_id, outlet_id, game, mode, table_id, visit_id, players,
+                                      started_at, ended_at, end_reason, outcome)
+               VALUES (%s, %s, 'PAIRS', 'TABLE', %s, %s, 2, now(), now(), 'FINISHED', 'NONE')""",
+            [r.tenant_id, r.outlet_id, r.table_id, order["visit_id"]])
     staff.start_checkout(order["visit_id"], r.owner_id)
     staff.complete_billing(order["visit_id"], r.owner_id, {
         "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})

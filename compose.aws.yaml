@@ -8,6 +8,7 @@ x-django: &django
   REDIS_URL: redis://redis:6379/0
   # Caddy is the only proxy in front of the API on this deployment.
   TRUSTED_PROXY_COUNT: "1"
+  GAMES_ENABLED: ${GAMES_ENABLED:-0}
   LOG_FORMAT: json
   LOG_LEVEL: ${LOG_LEVEL:-}
   SENTRY_DSN: ${SENTRY_DSN:-}

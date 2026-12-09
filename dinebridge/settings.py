@@ -154,6 +154,10 @@ else:
     raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=0")
 
 # /readyz: age of the oldest undelivered outbox entry. "degraded" still answers 200.
+# Table games (phase 7). The outermost kill switch: off unless the deployment sets it. With it
+# off every games route answers 404 and no outlet can offer games, whatever its own switch says.
+GAMES_ENABLED = os.environ.get("GAMES_ENABLED", "0") == "1"
+
 OUTBOX_LAG_WARN_SECONDS = float(os.environ.get("OUTBOX_LAG_WARN_SECONDS") or 10)
 OUTBOX_LAG_FAIL_SECONDS = float(os.environ.get("OUTBOX_LAG_FAIL_SECONDS") or 60)
 

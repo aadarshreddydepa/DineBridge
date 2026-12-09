@@ -84,6 +84,13 @@ BILL_WRITE = Limit("bill_write", 120, 60)           # issue, void, payments, tip
 BILL_PDF_STAFF = Limit("bill_pdf_staff", 120, 60)   # counted inside the view: a PDF route is a GET
 BILL_PDF_GUEST = Limit("bill_pdf_guest", 10, 60)    # keyed on the guest access
 BILL_SHARE = Limit("bill_share", 30, 60)            # the public shared-bill route; keyed on the client address
+GAMES_CONFIG = Limit("games_config", 30, 3600)  # changes to an outlet's games settings; keyed on the staff user
+# Table games, all keyed on the guest access. Game requests also count against GUEST_DEFAULT.
+GAME_MOVE = Limit("game_move", 90, 60)          # moves, ticks, join, leave, start
+GAME_CREATE = Limit("game_create", 6, 600)      # new matches
+GAME_REACT = Limit("game_react", 20, 60)
+GAME_REACT_GAP = Limit("game_react_gap", 1, 2)  # and at most one reaction in two seconds
+GAME_NICK = Limit("game_nick", 5, 600)
 GUEST_DEFAULT = Limit("guest", 120, 60)
 STAFF_DEFAULT = Limit("staff", 600, 60)
 PUBLIC_DEFAULT = Limit("public", 1200, 60)
@@ -134,3 +141,9 @@ GUEST_STREAMS = StreamCap("guest_streams", 3)  # keyed on the guest access
 # dining room must not be pushed back to polling. One abusive device is still held to 150 streams,
 # which at one database read per stream every 15 seconds or so is about ten short connections a second.
 GUEST_ADDRESS_STREAMS = StreamCap("guest_address_streams", 150)
+
+# Game streams have their own slots, so a room full of players can never use up the stream slots
+# that order tracking needs (and a full ordering cap never stops a game).
+GAME_STREAMS = StreamCap("game_streams", 2)                    # keyed on the guest access
+GAME_ADDRESS_STREAMS = StreamCap("game_address_streams", 150)  # keyed on the client address
+GAME_OUTLET_STREAMS = StreamCap("game_outlet_streams", 120)    # keyed on the outlet

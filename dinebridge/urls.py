@@ -4,6 +4,8 @@ from django.urls import path
 
 from api import admin_views, ai_views, floor_views, media_views, team_views, views
 from api.billing import views as billing_views
+from api.games import staff_views as games_staff
+from api.games import views as games
 
 
 urlpatterns = [
@@ -22,6 +24,17 @@ urlpatterns = [
     path("api/v1/bill/pdf", billing_views.guest_bill_pdf),
     path("api/v1/shared-bills/<str:token>", billing_views.shared_bill),
     path("api/v1/events/stream", views.guest_event_stream),
+    path("api/v1/games", games.games),
+    path("api/v1/games/me", games.me),
+    path("api/v1/games/stream", games.games_stream),
+    path("api/v1/games/matches", games.matches),
+    path("api/v1/games/matches/<str:match_id>", games.match_detail),
+    path("api/v1/games/matches/<str:match_id>/join", games.match_join),
+    path("api/v1/games/matches/<str:match_id>/leave", games.match_leave),
+    path("api/v1/games/matches/<str:match_id>/start", games.match_start),
+    path("api/v1/games/matches/<str:match_id>/tick", games.match_tick),
+    path("api/v1/games/matches/<str:match_id>/moves", games.match_moves),
+    path("api/v1/games/matches/<str:match_id>/reactions", games.match_reactions),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
     path("api/v1/staff/me", views.staff_me),
@@ -99,6 +112,8 @@ urlpatterns = [
     path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
     path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),
     path("api/v1/staff/bills/<uuid:bill_id>/share-links", billing_views.bill_share_links),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/games", games_staff.games),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/games/settings", games_staff.games_settings),
 ]
 
 if settings.DEBUG:

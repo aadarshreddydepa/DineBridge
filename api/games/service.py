@@ -1,0 +1,321 @@
+"""Rooms, players and matches: the store I/O around the pure rules of api/games/match.py.
+
+A table's room belongs to one visit. Its key holds the tenant, outlet and visit ID, all taken from
+the authenticated access (api/games/config.py::gate), never from a request. A request names only a
+match ID, and every function here checks that the caller's room is one of the match's.
+
+Every write is a compare-and-set. A move is never retried: the loser of a race gets STALE_SEQ and
+the current view. Nothing here touches PostgreSQL.
+"""
+import secrets
+from dataclasses import dataclass
+
+from api.errors import DomainError
+from api.games import clock, players
+from api.games import match as rules
+from api.games.store import get_store
+
+ROOM_SECONDS = 12 * 60 * 60     # the longest a browser access lives
+MATCH_SECONDS = 30 * 60
+ROOM_MAX_PLAYERS = 12
+OUTLET_MAX_MATCHES = 40
+REACTIONS = ("clap", "laugh", "wow", "party", "thumbs")
+ATTEMPTS = 8
+
+
+@dataclass(frozen=True)
+class Room:
+    """Who the caller is for games. Built only by config.gate, from the access and its visit."""
+    tenant_id: str
+    outlet_id: str
+    visit_id: str
+    access_id: str = ""
+
+    @property
+    def key(self):
+        return f"g:room:{self.tenant_id}:{self.outlet_id}:{self.visit_id}"
+
+    @property
+    def channel(self):
+        return f"gt:{self.tenant_id}:{self.outlet_id}:{self.visit_id}"
+
+    @property
+    def live_key(self):
+        return f"g:live:{self.tenant_id}:{self.outlet_id}"
+
+    @property
+    def ref(self):
+        return {"tenant_id": self.tenant_id, "outlet_id": self.outlet_id, "visit_id": self.visit_id}
+
+
+def _match_key(match_id):
+    return f"g:match:{match_id}"
+
+
+def _busy(message="Games are busy. Try again in a few minutes."):
+    return DomainError("GAMES_BUSY", message, 409)
+
+
+# ---- the room and its players ----
+
+def _enter(room, store):
+    """The room's document, with the caller in it as a player (created with a generated nickname
+    the first time)."""
+    for _ in range(ATTEMPTS):
+        doc = store.get(room.key)
+        if doc is not None and room.access_id in doc["players"]:
+            return doc
+        new = {"v": 1, "players": {}, "match_id": None} if doc is None else \
+              {**doc, "v": doc["v"] + 1, "players": dict(doc["players"])}
+        if len(new["players"]) >= ROOM_MAX_PLAYERS:
+            raise _busy("This table already has as many players as games allow.")
+        taken = {players.key(each["name"]) for each in new["players"].values()}
+        new["players"][room.access_id] = {"id": players.new_player_id(), "name": players.generate(taken)}
+        if store.cas(room.key, None if doc is None else doc["v"], new, ROOM_SECONDS, (room.channel, {"t": "table"})):
+            return new
+    raise _busy()
+
+
+def _nicknames(doc):
+    return {each["id"]: each["name"] for each in doc["players"].values()}
+
+
+def _me(doc, room):
+    return doc["players"][room.access_id]
+
+
+def _rename(room, choose):
+    """Give the caller the nickname choose(taken keys) returns."""
+    store = get_store()
+    for _ in range(ATTEMPTS):
+        doc = _enter(room, store)
+        taken = {players.key(each["name"]) for access, each in doc["players"].items() if access != room.access_id}
+        me = {**_me(doc, room), "name": choose(taken)}
+        new = {**doc, "v": doc["v"] + 1, "players": {**doc["players"], room.access_id: me}}
+        if store.cas(room.key, doc["v"], new, ROOM_SECONDS, (room.channel, {"t": "table"})):
+            return {"player_id": me["id"], "nickname": me["name"]}
+    raise _busy()
+
+
+def set_nickname(room, raw):
+    """The caller's own choice, if the rules and the filter allow it. A name someone at the table
+    already has gets a generated one instead."""
+    try:
+        name = players.clean(raw)
+    except players.Rejected as exc:
+        raise DomainError("NICKNAME_REJECTED", "Please pick a different name.", 422) from exc
+    return _rename(room, lambda taken: players.generate(taken) if players.key(name) in taken else name)
+
+
+def suggest_nickname(room):
+    return _rename(room, players.generate)
+
+
+# ---- matches ----
+
+def _signal(old, new):
+    if new["status"] == "ENDED" and old["status"] != "ENDED":
+        return {"t": "end", "m": new["match_id"], "why": new["end_reason"]}
+    return {"t": "match", "m": new["match_id"], "seq": new["v"]}
+
+
+def _save(store, room, old, new):
+    """Store `new` in place of `old` (one version on). Returns what was stored, or None when
+    another request got there first."""
+    new = {**new, "v": old["v"] + 1}
+    if not store.cas(_match_key(new["match_id"]), old["v"], new, MATCH_SECONDS, (room.channel, _signal(old, new))):
+        return None
+    if new["status"] == "ENDED":
+        _live(store, room, remove=new["match_id"])
+        # The table's summary changed too: it may start another game.
+        store.publish(room.channel, {"t": "table"})
+    return new
+
+
+def _fetch(store, room, match_id):
+    match = store.get(_match_key(match_id))
+    if match is None:
+        raise DomainError("MATCH_ENDED", "That game has ended.", 409)
+    if match["tenant_id"] != room.tenant_id or match["outlet_id"] != room.outlet_id or room.visit_id not in match["rooms"]:
+        raise DomainError("NOT_IN_MATCH", "That game is not at your table.", 403)
+    return match
+
+
+def _current(store, room, match_id, now):
+    """The match with everything time has caused applied, and stored if that changed it."""
+    for _ in range(ATTEMPTS):
+        match = _fetch(store, room, match_id)
+        settled = rules.settle(match, now)
+        if settled is match:
+            return match
+        saved = _save(store, room, match, settled)
+        if saved is not None:
+            return saved
+    raise _busy()
+
+
+def _refuse(refused, view=None):
+    details = {"why": refused.why} if refused.why else {}
+    if view is not None:
+        details["view"] = view
+    return DomainError(refused.code, refused.message, refused.status, details or None)
+
+
+def _live(store, room, add=None, remove=None):
+    """The outlet's list of live matches: the per-outlet cap, and later the staff panel."""
+    now = clock.now()
+    for _ in range(ATTEMPTS):
+        doc = store.get(room.live_key)
+        matches = {each: at for each, at in (doc["matches"] if doc else {}).items()
+                   if now - at < rules.MAX_SECONDS + 300 and each != remove}
+        if add is not None:
+            if len(matches) >= OUTLET_MAX_MATCHES:
+                raise _busy()
+            matches[add] = now
+        elif doc is None or len(matches) == len(doc["matches"]):
+            return
+        new = {"v": (doc["v"] if doc else 0) + 1, "matches": matches}
+        if store.cas(room.live_key, doc["v"] if doc else None, new, MATCH_SECONDS * 2):
+            return
+    if add is not None:
+        raise _busy()
+
+
+def summary(room, offered):
+    """GET /games: who is at the table, what can be played, and the table's match if it has one."""
+    store, now = get_store(), clock.now()
+    doc = _enter(room, store)
+    me = _me(doc, room)
+    view = None
+    if doc["match_id"]:
+        try:
+            view = rules.view(_current(store, room, doc["match_id"], now), me["id"], _nicknames(doc), now)
+        except DomainError as gone:
+            if gone.code != "MATCH_ENDED":
+                raise
+    return {"enabled": True, "server_now": now, "me": {"player_id": me["id"], "nickname": me["name"]},
+            "table": {"players": [{"player_id": each["id"], "nickname": each["name"]} for each in doc["players"].values()]},
+            "catalogue": [{"game": game, **limits} for game, limits in rules.CATALOGUE.items() if game in offered],
+            "match": view, "versus": {"enabled": False, "challenge": None}}
+
+
+def create(room, game, offered):
+    """A new match in LOBBY with the caller in it. One live match a table, forty an outlet."""
+    store, now = get_store(), clock.now()
+    if not isinstance(game, str) or game not in rules.CATALOGUE or game not in offered:
+        raise DomainError("ILLEGAL_MOVE", "That game is not offered here.", 422)
+    for _ in range(ATTEMPTS):
+        doc = _enter(room, store)
+        me = _me(doc, room)
+        if doc["match_id"]:
+            try:
+                if _current(store, room, doc["match_id"], now)["status"] != "ENDED":
+                    raise DomainError("TABLE_IN_MATCH", "Your table already has a game going.", 409)
+            except DomainError as gone:
+                if gone.code != "MATCH_ENDED":
+                    raise
+        match = {**rules.new(secrets.token_urlsafe(16), game, room.ref, me["id"], now), "v": 1}
+        _live(store, room, add=match["match_id"])
+        store.cas(_match_key(match["match_id"]), None, match, MATCH_SECONDS)
+        if store.cas(room.key, doc["v"], {**doc, "v": doc["v"] + 1, "match_id": match["match_id"]}, ROOM_SECONDS,
+                     (room.channel, {"t": "table"})):
+            return rules.view(match, me["id"], _nicknames(doc), now)
+        # Someone at the table changed the room meanwhile (perhaps started a game): look again.
+        store.delete(_match_key(match["match_id"]))
+        _live(store, room, remove=match["match_id"])
+    raise _busy()
+
+
+def _change(room, match_id, change):
+    """Apply change(match, player_id, now) to the settled match and store it. Join, leave, start
+    and tick are retried against a fresh copy when another request got in first."""
+    store, now = get_store(), clock.now()
+    doc = _enter(room, store)
+    me, names = _me(doc, room)["id"], _nicknames(doc)
+    for _ in range(ATTEMPTS):
+        match = _current(store, room, match_id, now)
+        try:
+            new = change(match, me, now)
+        except rules.Refused as refused:
+            raise _refuse(refused, rules.view(match, me, names, now)) from refused
+        saved = match if new is match else _save(store, room, match, new)
+        if saved is not None:
+            return rules.view(saved, me, names, now)
+    raise _busy()
+
+
+def read(room, match_id):
+    """The caller's view. Asking is being here: a player marked away is back."""
+    return _change(room, match_id, rules.back)
+
+
+tick = read   # POST …/tick: the client's countdown reached zero; the server's clock decides what happened
+
+
+def join(room, match_id):
+    return _change(room, match_id, rules.join)
+
+
+def leave(room, match_id):
+    return _change(room, match_id, rules.leave)
+
+
+def start(room, match_id):
+    # The seed comes from the system's random source and stays in the stored state.
+    return _change(room, match_id, lambda match, me, now: rules.start(match, me, now, secrets.token_hex(16)))
+
+
+def move(room, match_id, seq, move):
+    """One move, made against version `seq`. Applied only if that is still the stored version."""
+    store, now = get_store(), clock.now()
+    doc = _enter(room, store)
+    me, names = _me(doc, room)["id"], _nicknames(doc)
+    match = _fetch(store, room, match_id)
+
+    def stale():
+        current = _current(store, room, match_id, now)
+        return DomainError("STALE_SEQ", "The game has moved on.", 409, {"view": rules.view(current, me, names, now)})
+
+    if match["status"] == "ENDED":
+        raise DomainError("MATCH_ENDED", "That game has ended.", 409)
+    if seq != match["v"]:
+        raise stale()
+    settled = rules.settle(match, now)
+    try:
+        new = rules.move(settled, me, move, now)
+    except rules.Refused as refused:
+        # What time caused is stored even though the move was refused.
+        current = settled if settled is match else (_save(store, room, match, settled) or _current(store, room, match_id, now))
+        raise _refuse(refused, rules.view(current, me, names, now)) from refused
+    saved = _save(store, room, match, new)
+    if saved is None:
+        raise stale()
+    return rules.view(saved, me, names, now)
+
+
+def react(room, match_id, emoji):
+    """One of five fixed pictures, sent as a code word. Shown and forgotten: nothing is stored."""
+    if not isinstance(emoji, str) or emoji not in REACTIONS:
+        raise DomainError("INVALID_REQUEST", "Unknown reaction.", 400)
+    store = get_store()
+    doc = _enter(room, store)
+    me = _me(doc, room)["id"]
+    match = _fetch(store, room, match_id)
+    if me not in match["players"]:
+        raise DomainError("NOT_IN_MATCH", "You are not in this game.", 403)
+    store.publish(room.channel, {"t": "react", "m": match_id, "p": me, "e": emoji})
+
+
+def close_room(room, reason):
+    """End the room's live match, if it has one: the visit closed, or games were switched off."""
+    store, now = get_store(), clock.now()
+    doc = store.get(room.key)
+    if doc is None or not doc["match_id"]:
+        return False
+    for _ in range(ATTEMPTS):
+        match = store.get(_match_key(doc["match_id"]))
+        if match is None or match["status"] == "ENDED":
+            return False
+        if _save(store, room, match, rules.end(match, reason, now)) is not None:
+            return True
+    return False
