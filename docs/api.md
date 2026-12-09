@@ -215,3 +215,10 @@ When `STAFF_LINK_DELIVERY=email`, the team setup and reset endpoints return
 `delivery` and `email_hint` in place of the one-time URL. The delivery value
 is `SENT` after acceptance by the mail server or `FAILED` if it could not be
 sent. Managers can request a fresh link after a failed delivery.
+
+The Razorpay provider adapter lives in `api/gateway/razorpay.py`. Its contract
+tests use a mock transport for order recovery, capture, refunds and signed
+webhooks. The adapter is available for the payment attempt workflow once that
+workflow is connected to billing. See the provider references for
+[webhook validation](https://razorpay.com/docs/webhooks/validate-test) and
+[idempotent refunds](https://razorpay.com/docs/api/refunds/create-normal).

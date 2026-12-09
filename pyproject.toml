@@ -19,6 +19,7 @@ dependencies = [
   "boto3>=1.35,<2",
   "sentry-sdk>=2,<3",
   "weasyprint==70.0",
+  "httpx>=0.28.1,<0.30",
 ]
 
 [dependency-groups]
