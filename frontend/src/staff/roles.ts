@@ -3,19 +3,19 @@ import type { View } from './types'
 // Which screens a person is offered, from the roles they hold at the outlet. This is presentation
 // only: every API route checks roles itself.
 export const VIEW_LABEL: Record<View, string> = {
-  floor: 'Floor', kitchen: 'Kitchen', waiter: 'Waiter', tables: 'Tables', menu: 'Menu', settings: 'Settings', account: 'Account',
+  floor: 'Floor', kitchen: 'Kitchen', waiter: 'Waiter', tables: 'Tables', menu: 'Menu', reports: 'Reports', settings: 'Settings', account: 'Account',
 }
-const NAV_ORDER: View[] = ['floor', 'kitchen', 'waiter', 'tables', 'menu', 'settings', 'account']
+const NAV_ORDER: View[] = ['floor', 'kitchen', 'waiter', 'tables', 'menu', 'reports', 'settings', 'account']
 // Where a person lands: the first of these they are offered.
 const LANDING_ORDER: View[] = ['floor', 'waiter', 'kitchen', 'tables', 'account']
 
-export function viewsFor(roles: string[]): View[] {
+export function viewsFor(roles: string[], reportsEnabled = false): View[] {
   const offered = new Set<View>(['account'])  // own password, sessions and sign-out: everyone
   if (roles.includes('OWNER') || roles.includes('MANAGER')) NAV_ORDER.forEach(view => offered.add(view))
   if (roles.includes('KITCHEN')) offered.add('kitchen')
   if (roles.includes('WAITER')) offered.add('waiter')
   if (roles.includes('CASHIER')) offered.add('tables')
-  return NAV_ORDER.filter(view => offered.has(view))
+  return NAV_ORDER.filter(view => offered.has(view) && (view !== 'reports' || reportsEnabled))
 }
 
 export const landingView = (views: View[]): View => LANDING_ORDER.find(view => views.includes(view)) || 'account'

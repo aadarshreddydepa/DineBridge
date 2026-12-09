@@ -127,3 +127,34 @@ def test_the_view_has_what_the_protocol_promises_and_nothing_of_the_server():
     lobby = rules.view(rules.new("m1", "PAIRS", ROOM, "a", 1000), "a", NAMES, 1001)
     assert (lobby["status"], lobby["deadline_at"], lobby["limits"]) == ("LOBBY", 1180, {"min": 1, "max": 6})
     assert "cards" not in lobby
+
+
+def test_pause_freezes_turn_and_reveal_for_the_duration_of_the_pause():
+    match = playing()
+    first = 0
+    second = next(cell for cell in range(1, 16) if match["state"]["board"][cell] != match["state"]["board"][first])
+    match = rules.move(match, "a", {"flip": first}, 1001)
+    match = rules.move(match, "a", {"flip": second}, 1002)
+    paused = rules.pause(match, "b", 1003)
+    view = rules.view(paused, "b", NAMES, 1010)
+    assert view["status"] == "PAUSED" and view["paused_until"] == 1183
+    assert view["deadline_at"] is None and view["pauses_left"] == 2
+    assert rules.settle(paused, 1100) is paused
+    assert refusal(lambda: rules.move(paused, "a", {"flip": 2}, 1100)) == ("ILLEGAL_MOVE", 422, "NOT_PLAYING")
+
+    resumed = rules.resume(paused, "a", 1103)
+    assert resumed["state"]["reveal_until"] == resumed["state"]["deadline_at"] == 1103.5
+    assert rules.settle(resumed, 1104)["state"]["turn"] == "b"
+
+
+def test_pause_auto_resume_limit_and_abandonment():
+    match = playing()
+    assert refusal(lambda: rules.pause(match, "spectator", 1001))[0] == "NOT_IN_MATCH"
+    assert refusal(lambda: rules.pause({**match, "mode": "VERSUS"}, "a", 1001))[2] == "CANNOT_PAUSE"
+    first = rules.pause(match, "a", 1005)
+    resumed = rules.settle(first, 1185)
+    assert resumed["status"] == "PLAYING" and resumed["state"]["deadline_at"] == 1200
+    second = rules.pause(resumed, "b", 1186)
+    third = rules.pause(rules.resume(second, "a", 1187), "a", 1188)
+    assert rules.settle(third, 1368)["end_reason"] == "ABANDONED"
+    assert refusal(lambda: rules.pause(rules.resume(third, "a", 1189), "a", 1190))[2] == "PAUSE_LIMIT"

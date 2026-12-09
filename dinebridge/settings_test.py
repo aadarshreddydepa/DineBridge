@@ -25,6 +25,7 @@ else:
 
 # On for the suite, whatever .env says; tests of the deployment switch turn it off themselves.
 GAMES_ENABLED = True
+STAFF_LINK_DELIVERY = "manual"
 
 # Never WORKER_DATABASE_URL here: tests must only ever reach the _test database.
 WORKER_DATABASE = {

@@ -62,14 +62,14 @@ async def game_stream(store, channel, check, *, lifetime=None, heartbeat=None, o
     deadline = loop.time() + lifetime
     subscription = None
     try:
-        yield f"retry: {RETRY_MS}\n\n"
-        yield HEARTBEAT_FRAME
         try:
             subscription = await store.subscribe(channel)
         except Exception as exc:
             logger.info("game stream: signals unavailable (%s: %s)", type(exc).__name__, exc)
             yield f"retry: {RETRY_AFTER_FAILURE_MS}\n\n"
             return
+        yield f"retry: {RETRY_MS}\n\n"
+        yield HEARTBEAT_FRAME
         next_beat = loop.time() + heartbeat
         while loop.time() < deadline:
             if loop.time() >= next_beat:

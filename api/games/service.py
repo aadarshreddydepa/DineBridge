@@ -199,7 +199,7 @@ def summary(room, offered):
             "match": view, "versus": {"enabled": False, "challenge": None}}
 
 
-def create(room, game, offered):
+def create(room, game, offered, again=None):
     """A new match in LOBBY with the caller in it. One live match a table, forty an outlet."""
     store, now = get_store(), clock.now()
     if not isinstance(game, str) or game not in rules.CATALOGUE or game not in offered:
@@ -207,6 +207,11 @@ def create(room, game, offered):
     for _ in range(ATTEMPTS):
         doc = _enter(room, store)
         me = _me(doc, room)
+        previous = None
+        if again is not None:
+            previous = _current(store, room, again, now)
+            if previous["status"] != "ENDED" or previous["game"] != game:
+                raise DomainError("ILLEGAL_MOVE", "That game cannot be replayed.", 422)
         if doc["match_id"]:
             try:
                 if _current(store, room, doc["match_id"], now)["status"] != "ENDED":
@@ -215,6 +220,8 @@ def create(room, game, offered):
                 if gone.code != "MATCH_ENDED":
                     raise
         match = {**rules.new(secrets.token_urlsafe(16), game, room.ref, me["id"], now), "v": 1}
+        if previous and previous["players"]:
+            match["players"] = list(previous["players"])
         _live(store, room, add=match["match_id"])
         store.cas(_match_key(match["match_id"]), None, match, MATCH_SECONDS)
         if store.cas(room.key, doc["v"], {**doc, "v": doc["v"] + 1, "match_id": match["match_id"]}, ROOM_SECONDS,
@@ -263,6 +270,15 @@ def leave(room, match_id):
 def start(room, match_id):
     # The seed comes from the system's random source and stays in the stored state.
     return _change(room, match_id, lambda match, me, now: rules.start(match, me, now, secrets.token_hex(16)))
+
+
+def change_pause(room, match_id, seq, action):
+    def change(match, player, now):
+        if seq != match["v"]:
+            raise rules.Refused("STALE_SEQ", "The game has moved on.")
+        return action(match, player, now)
+
+    return _change(room, match_id, change)
 
 
 def move(room, match_id, seq, move):

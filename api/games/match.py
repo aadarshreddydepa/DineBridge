@@ -4,12 +4,14 @@ Pure, like the engines: every function takes the match and the time and returns 
 object when nothing changed. Nothing here stores anything or raises a version: api/games/service.py
 does both, once per stored change.
 """
-from api.games.engines import pairs
+from api.games.engines import four, pairs
 
-ENGINES = {"PAIRS": pairs}
-CATALOGUE = {"PAIRS": {"min": pairs.MIN_PLAYERS, "max": pairs.MAX_PLAYERS}}
+ENGINES = {"PAIRS": pairs, "FOUR_IN_A_ROW": four}
+CATALOGUE = {game: {"min": engine.MIN_PLAYERS, "max": engine.MAX_PLAYERS} for game, engine in ENGINES.items()}
 LOBBY_SECONDS = 180      # a match nobody starts
 IDLE_SECONDS = 300       # a match nobody touches
+PAUSE_SECONDS = 180
+MAX_PAUSES = 3
 MAX_SECONDS = 1200       # any match
 # What every engine's view has in common; the rest of an engine's view is the game's own fields.
 _COMMON = ("deadline_at", "scores", "away", "order", "over", "outcome")
@@ -68,7 +70,8 @@ def leave(match, player, now):
     changed = {**match, "players": remaining, "changed_at": now}
     if match["status"] == "LOBBY":
         return changed if remaining else end(changed, "ABANDONED", now)
-    return _after(changed, ENGINES[match["game"]].drop(match["state"], player, now), now)
+    engine_time = match["paused_at"] if match["status"] == "PAUSED" else now
+    return _after(changed, ENGINES[match["game"]].drop(match["state"], player, engine_time), now)
 
 
 def start(match, player, now, seed):
@@ -105,6 +108,34 @@ def back(match, player, now):
     return match if state is match["state"] else {**match, "state": state}
 
 
+def pause(match, player, now):
+    _open(match)
+    if player not in match["players"]:
+        raise Refused("NOT_IN_MATCH", "Join the game first.", 403)
+    if match["status"] != "PLAYING" or match["mode"] != "TABLE":
+        raise Refused("ILLEGAL_MOVE", "This game cannot be paused now.", 422, "CANNOT_PAUSE")
+    count = match.get("pauses", 0)
+    if count >= MAX_PAUSES:
+        raise Refused("ILLEGAL_MOVE", "No pauses remain for this game.", 422, "PAUSE_LIMIT")
+    return {**match, "status": "PAUSED", "pauses": count + 1, "paused_at": now,
+            "paused_until": now + PAUSE_SECONDS, "changed_at": now}
+
+
+def _resume(match, now):
+    shifted = ENGINES[match["game"]].shift(match["state"], now - match["paused_at"])
+    return {**match, "status": "PLAYING", "state": shifted, "paused_at": None,
+            "paused_until": None, "changed_at": now}
+
+
+def resume(match, player, now):
+    _open(match)
+    if player not in match["players"]:
+        raise Refused("NOT_IN_MATCH", "Join the game first.", 403)
+    if match["status"] != "PAUSED":
+        raise Refused("ILLEGAL_MOVE", "This game is not paused.", 422, "NOT_PAUSED")
+    return _resume(match, now)
+
+
 def settle(match, now):
     """Apply whatever time has caused: expiry of the match, then the engine's own timers."""
     if match["status"] == "ENDED":
@@ -112,6 +143,12 @@ def settle(match, now):
     if (now - match["created_at"] >= MAX_SECONDS or now - match["changed_at"] >= IDLE_SECONDS
             or (match["status"] == "LOBBY" and now - match["created_at"] >= LOBBY_SECONDS)):
         return end(match, "EXPIRED", now)
+    if match["status"] == "PAUSED":
+        if now < match["paused_until"]:
+            return match
+        if match["pauses"] >= MAX_PAUSES:
+            return end(match, "ABANDONED", match["paused_until"])
+        match = _resume(match, match["paused_until"])
     if match["status"] != "PLAYING":
         return match
     state = ENGINES[match["game"]].advance(match["state"], now)
@@ -132,6 +169,8 @@ def view(match, player, nicknames, now):
                      "away": each in away} for each in match["players"]],
         "you": {"player_id": player, "joined": player in match["players"]},
         "limits": CATALOGUE[match["game"]],
+        "paused_until": match.get("paused_until") if match["status"] == "PAUSED" else None,
+        "pauses_left": MAX_PAUSES - match.get("pauses", 0),
     }
     if match["status"] == "ENDED":
         outcome = game.get("outcome") or {}

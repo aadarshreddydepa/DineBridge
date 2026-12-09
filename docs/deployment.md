@@ -395,3 +395,22 @@ docker compose ps
 - **Merging two tables into one bill is not possible**; move one party, or settle two visits together at the counter.
 - **The timings are the same for every restaurant** and can be changed only in the code.
 - **Every request opens its own database connection** (see "Database connections"); there is no pooler in either Compose file.
+
+### Email delivery for staff password links
+
+Set `STAFF_LINK_DELIVERY=email` on the API with `EMAIL_HOST`, `EMAIL_PORT`,
+`EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` and a verified
+`DEFAULT_FROM_EMAIL` address. DineBridge sends setup and reset links to the
+account address. If the mail server rejects the message, the manager can
+request a fresh link from Team. The default, `STAFF_LINK_DELIVERY=manual`,
+keeps the copyable one-time link available for local and demo environments.
+
+### Optional outlet features
+
+Set `GAMES_ENABLED=1` to make the Games panel available to owners and managers. Each outlet
+starts with games off. An authorized staff member can enable Pairs or Four in a Row, set quiet hours or pause
+play from Settings. Ordering and billing use their own event stream.
+
+Set `REPORTS_ENABLED=1` to show the Sales and Payments reports to owners and managers of
+an outlet. The reports read the billing ledger on demand and offer a CSV export. The standalone
+Playwright suite exercises both features when their environment flags are set.

@@ -32,6 +32,17 @@ USE_TZ = True
 TIME_ZONE = "UTC"
 APPEND_SLASH = False
 
+STAFF_LINK_DELIVERY = os.environ.get("STAFF_LINK_DELIVERY", "manual")
+if STAFF_LINK_DELIVERY not in {"manual", "email"}:
+    raise ImproperlyConfigured("STAFF_LINK_DELIVERY must be manual or email")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_TIMEOUT = 5
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DineBridge <staff@localhost>")
+
 # The web process connects as the restricted role. manage.py sets DINEBRIDGE_DB_OWNER=1 so
 # management commands (bootstrap_tenant, seed_local_demo, staff_reset_link) connect as the owner.
 OWNER_MODE = os.environ.get("DINEBRIDGE_DB_OWNER") == "1"
@@ -154,6 +165,8 @@ else:
     raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=0")
 
 # /readyz: age of the oldest undelivered outbox entry. "degraded" still answers 200.
+REPORTS_ENABLED = os.environ.get("REPORTS_ENABLED") == "1"
+
 # Table games (phase 7). The outermost kill switch: off unless the deployment sets it. With it
 # off every games route answers 404 and no outlet can offer games, whatever its own switch says.
 GAMES_ENABLED = os.environ.get("GAMES_ENABLED", "0") == "1"

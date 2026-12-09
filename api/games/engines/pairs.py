@@ -163,6 +163,12 @@ def back(state, player, now):
     return new
 
 
+def shift(state, seconds):
+    """Preserve the time remaining on both the turn and any visible reveal."""
+    return {**state, **{field: state[field] + seconds for field in ("deadline_at", "reveal_until")
+                       if state[field] is not None}}
+
+
 def view_for(state, player):
     """What a player may see: a card's face only if it is matched or one of the open cards. The
     same for every player of the table; the board and the seed never leave the server."""

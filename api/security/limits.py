@@ -70,6 +70,8 @@ LOGIN_EMAIL = Limit("login_email", 10, 900, fail_closed=True)  # keyed on email 
 LOGIN_EMAIL_GLOBAL = Limit("login_email_global", 100, 900, fail_closed=True)  # email alone: distributed guessing
 PASSWORD_SETUP = Limit("password_setup", 10, 60, fail_closed=True)
 PASSWORD_CHANGE = Limit("password_change", 10, 900, fail_closed=True)  # keyed on the staff user
+STAFF_LINK_SENDER = Limit("staff_link_sender", 30, 3600, fail_closed=True)
+STAFF_LINK_RECIPIENT = Limit("staff_link_recipient", 5, 3600, fail_closed=True)
 QR_SCAN = Limit("qr_scan", 120, 60)
 ORDER = Limit("order", 10, 60)
 SERVICE_REQUEST = Limit("service_request", 6, 60)

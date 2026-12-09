@@ -55,6 +55,10 @@ test('part of a line can be moved with the stepper', async ({ browser }) => {
 })
 
 test('a new order sounds once, and the display works on a phone with thumb-sized controls', async ({ browser }) => {
+  // A fresh display keeps the sound test independent of the one-second alert grouping window.
+  kitchen = await staffPage(browser, tenant, 'kitchen')
+  await expect(ticket('T2')).toBeVisible()
+  await expect(kitchen.getByTestId('stream-status')).toHaveText('Live')
   await kitchen.locator('.kds-head h2').click()  // a tap unlocks sound
   const before = await beeps(kitchen)
   const guest = await guestPage(browser, tenant, 'T3')

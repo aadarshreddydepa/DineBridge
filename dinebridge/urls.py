@@ -2,7 +2,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
-from api import admin_views, ai_views, floor_views, media_views, team_views, views
+from api import admin_views, ai_views, floor_views, media_views, reports, team_views, views
 from api.billing import views as billing_views
 from api.games import staff_views as games_staff
 from api.games import views as games
@@ -32,6 +32,8 @@ urlpatterns = [
     path("api/v1/games/matches/<str:match_id>/join", games.match_join),
     path("api/v1/games/matches/<str:match_id>/leave", games.match_leave),
     path("api/v1/games/matches/<str:match_id>/start", games.match_start),
+    path("api/v1/games/matches/<str:match_id>/pause", games.match_pause),
+    path("api/v1/games/matches/<str:match_id>/resume", games.match_resume),
     path("api/v1/games/matches/<str:match_id>/tick", games.match_tick),
     path("api/v1/games/matches/<str:match_id>/moves", games.match_moves),
     path("api/v1/games/matches/<str:match_id>/reactions", games.match_reactions),
@@ -112,6 +114,8 @@ urlpatterns = [
     path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
     path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),
     path("api/v1/staff/bills/<uuid:bill_id>/share-links", billing_views.bill_share_links),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/reports/<str:report>", reports.outlet_report),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/reports/<str:report>/export", reports.outlet_export),
     path("api/v1/staff/outlets/<uuid:outlet_id>/games", games_staff.games),
     path("api/v1/staff/outlets/<uuid:outlet_id>/games/settings", games_staff.games_settings),
 ]

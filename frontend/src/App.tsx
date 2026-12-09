@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowRight, Clock3, Coffee, Heart, Leaf, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { ArrowRight, Clock3, Coffee, Gamepad2, Heart, Leaf, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api, ApiError } from './api'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { demoConfig, demoMenu } from './demo'
@@ -7,6 +7,7 @@ import type { CartLine, Config, Menu, MenuItem, TableView, Variant } from './typ
 import type { GuestBill } from './billing/types'
 import CallWaiter from './CallWaiter'
 import TableOrders from './TableOrders'
+import GamesEntry from './GamesEntry'
 import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } from './MenuBrowser'
 
 const params = new URLSearchParams(window.location.search)
@@ -45,7 +46,7 @@ export default function App() {
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [cart, setCart] = useState<CartLine[]>(readCart)
-  const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu')
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'games'>('menu')
   // The one snapshot of this table: its visit, every order of it, and its calls.
   const [tableView, setTableView] = useState<TableView | null>(null)
   // The table's estimate or bill, where DineBridge issues the outlet's bills (GET /api/v1/bill).
@@ -188,6 +189,8 @@ export default function App() {
     window.clearTimeout(work.timer)
     work.timer = window.setTimeout(() => {
       if (work.menu) api.menu(outletId).then(setMenu).catch(() => {})
+      // The config too: a manager switching games on or off reaches guests as menu.changed.
+      if (work.menu) api.config(outletId).then(setConfig).catch(() => {})
       if (work.orders) void refreshTable()
       work.menu = work.orders = false
     }, 250)
@@ -258,6 +261,9 @@ export default function App() {
     if (await callTeam('WAITER')) { setCartOpen(false); setServiceMessage('We have asked the team to open your table. Your basket is kept; order as soon as they have.') }
   }
 
+  const canPlay = !!config?.games?.enabled && hasAccess && !demo
+  // Games were switched off while the tab was open: back to the menu, nothing else changes.
+  const tab = activeTab === 'games' && !canPlay ? 'menu' : activeTab
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0)
   const waiterCall = tableView?.requests.find(request => request.kind === 'WAITER') || null
   const mustAskFirst = tableView?.visit_gate === 'STAFF_OPENS' && tableView.visit?.status !== 'OPEN' && tableView.visit?.status !== 'CHECKOUT'
@@ -276,11 +282,11 @@ export default function App() {
 
   return <div className="app" style={theme}>
     {introOpen && <Intro name={config.display_name} onClose={closeIntro} />}
-    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions">{tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}{hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
+    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions">{tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}{hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}{canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
       {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
-      {activeTab === 'menu' ? <>
+      {tab === 'games' ? <GamesEntry tableView={tableView} onOpenTable={() => setActiveTab('orders')} /> : tab === 'menu' ? <>
         <div className="welcome-line"><span>GOOD {new Date().getHours() < 12 ? 'MORNING' : new Date().getHours() < 17 ? 'AFTERNOON' : 'EVENING'} <span className="sun-dot">✳</span></span><span>Handmade with heart, served for you.</span></div>
         <section className="hero" style={{ backgroundImage: `linear-gradient(90deg, rgba(25,42,32,.84) 0%, rgba(25,42,32,.52) 45%, rgba(25,42,32,.08) 100%), url("${config.hero_url || '/images/hero.jpg'}")` }}><div className="hero-copy"><span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span><h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1><p>{heroCaption}</p><button onClick={() => document.getElementById('menu-section')?.scrollIntoView({ behavior: 'smooth' })}>Explore the menu <ArrowRight size={16} /></button></div><div className="hero-stamp"><Sparkles size={17} /> FRESH<br />DAILY</div></section>
         <div className="feature-strip"><div><span className="feature-icon"><Leaf size={18} /></span><span><strong>Fresh by nature</strong><small>Made with care, every day</small></span></div><div><span className="feature-icon"><Clock3 size={18} /></span><span><strong>Order at your pace</strong><small>Settle in and take your time</small></span></div><div><span className="feature-icon"><Heart size={18} /></span><span><strong>A little something for all</strong><small>Choices for every appetite</small></span></div></div>
@@ -291,8 +297,8 @@ export default function App() {
       </> : <TableOrders view={tableView} bill={guestBill} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} />}
     </main>
     <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
-    {cartCount > 0 && activeTab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
-    <nav className="mobile-nav" aria-label="Main navigation"><button className={activeTab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={activeTab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button><button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
+    {cartCount > 0 && tab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
+    <nav className={canPlay ? 'mobile-nav with-games' : 'mobile-nav'} aria-label="Main navigation"><button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>{canPlay && <button type="button" data-testid="play-tab" className={tab === 'games' ? 'active' : ''} onClick={() => setActiveTab('games')}><Gamepad2 size={19} /><span>Play</span></button>}<button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
     {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} onClose={() => setSelectedItem(null)} onAdd={addItem} />}
     {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
   </div>

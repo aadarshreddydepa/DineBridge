@@ -6,10 +6,11 @@ import pytest
 from asgiref.sync import async_to_sync, sync_to_async
 
 from api import staff
+from api.db import execute
 from api.games import service, stream
 from api.games.engines.pairs import FACES
 from api.security import limits
-from tests.factory import enable_games, make_table, post, put, set_ctx
+from tests.factory import access_of, enable_games, make_table, post, put, set_ctx
 from tests.games_helpers import GAMES, act, hidden_values, join_table, next_cell, seat, start_pairs, stored
 from tests.test_stream_routes import ACCEPTS, close, get, is_json_error, read_stream, sse
 
@@ -37,7 +38,7 @@ def watch(response, meanwhile):
     async def scenario():
         frames = response.streaming_content.__aiter__()
         chunks = [await frames.__anext__(), await frames.__anext__()]       # retry, and the first heartbeat
-        following = asyncio.ensure_future(frames.__anext__())               # the stream subscribes now
+        following = asyncio.ensure_future(frames.__anext__())               # already subscribed
         await asyncio.sleep(0.05)
         await sync_to_async(meanwhile, thread_sensitive=True)()
         try:
@@ -225,3 +226,20 @@ def test_closing_a_room_reaches_every_stream_of_that_room_only(alpha, game_clock
     body = watch(sse(first, STREAM), lambda: service.close_room(room, "SWITCHED_OFF"))
     assert signals(body) == [{"t": "end", "m": match_id, "why": "SWITCHED_OFF"}, {"t": "table"}]
     assert post(second, f"{GAMES}/matches", {"game": "PAIRS"}).status_code == 201     # the table is free again
+
+
+def test_losing_one_phone_does_not_end_an_open_tables_match(alpha, game_clock, quick):
+    enable_games(alpha)
+    first, _ = seat(alpha)
+    second = join_table(alpha)
+    match_id = start_pairs(first, second)["match_id"]
+    access_id = access_of(second, alpha)["id"]
+
+    def expire_second_phone():
+        set_ctx(alpha.tenant_id, alpha.owner_id)
+        execute("UPDATE browser_access SET revoked_at = now() WHERE id = %s", [access_id])
+        set_ctx()
+
+    body = watch(sse(second, STREAM), expire_second_phone)
+    assert signals(body)[-1] == {"t": "end", "why": "VISIT_CLOSED"}
+    assert first.get(f"{GAMES}/matches/{match_id}").json()["status"] == "PLAYING"

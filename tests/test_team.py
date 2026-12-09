@@ -285,3 +285,47 @@ def test_team_changes_are_audited(alpha):
     assert _audit_rows(alpha, "team.member_added") == [
         {"outlet_id": None, "actor_id": alpha.owner_id, "entity_type": "staff_membership",
          "entity_id": uuid.UUID(added.json()["membership_id"]), "after_state": {"role": "OWNER"}}]
+
+
+def test_email_delivery_never_returns_setup_or_reset_token(alpha, settings):
+    from django.core import mail
+
+    settings.STAFF_LINK_DELIVERY = "email"
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    owner = Client()
+    login(owner, alpha.owner_email)
+    email = "new@alpha.invalid"
+    added = post(owner, _team_url(alpha), {"email": email, "full_name": "New Waiter", "role": "WAITER"})
+    assert added.status_code == 201, added.content
+    assert added.json() == {"membership_id": added.json()["membership_id"], "delivery": "SENT",
+                            "email_hint": "n•••@alpha.invalid"}
+    assert mail.outbox[0].to == [email]
+    token = mail.outbox[0].body.split("token=")[1].split()[0]
+    setup = post(Client(), "/api/v1/staff/password/setup", {"token": token, "password": "A New Password 5%"})
+    assert setup.status_code == 200, setup.content
+
+    endpoint = f"/api/v1/staff/memberships/{added.json()['membership_id']}/reset-link"
+    reset = post(owner, endpoint, {})
+    assert reset.json() == {"delivery": "SENT", "email_hint": "n•••@alpha.invalid"}
+    assert mail.outbox[1].subject == "Reset your DineBridge password"
+    assert "1 hour" in mail.outbox[1].body
+
+
+def test_failed_staff_email_can_be_retried_with_recipient_limit(alpha, settings, monkeypatch, frozen_limit_clock):
+    from smtplib import SMTPException
+
+    settings.STAFF_LINK_DELIVERY = "email"
+
+    def fail(*args, **kwargs):
+        raise SMTPException("Do not expose provider errors")
+
+    monkeypatch.setattr("api.security.link_delivery.send_mail", fail)
+    owner = Client()
+    login(owner, alpha.owner_email)
+    _, membership = make_staff(alpha, "WAITER", "waiter@alpha.invalid")
+    endpoint = f"/api/v1/staff/memberships/{membership}/reset-link"
+    for _ in range(5):
+        result = post(owner, endpoint, {})
+        assert result.status_code == 200
+        assert result.json() == {"delivery": "FAILED", "email_hint": "w•••@alpha.invalid"}
+    assert post(owner, endpoint, {}).status_code == 429

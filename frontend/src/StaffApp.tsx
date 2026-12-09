@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowRight, ChefHat, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, MoreHorizontal, RefreshCw, Settings2, Store, UtensilsCrossed, Users, X } from 'lucide-react'
+import { ArrowRight, BarChart3, ChefHat, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, MoreHorizontal, RefreshCw, Settings2, Store, UtensilsCrossed, Users, X } from 'lucide-react'
 import { api, ApiError } from './api'
 import type { Config, Order } from './types'
 import type { TaxCategory } from './billing/types'
@@ -26,6 +26,9 @@ import { useServerClock } from './staff/time'
 import type { Act, FloorTable, Outlet, QueueLine, StaffUser, Tasks, View } from './staff/types'
 import './staff.css'
 import './staff/floor.css'
+
+const GamesSettings = lazy(() => import('./staff/GamesSettings'))
+const Reports = lazy(() => import('./staff/reports/Reports'))
 
 type Table = FloorTable
 type ServiceRequest = { id: string; visit_id: string; table_label: string; kind: 'WAITER' | 'BILL'; requested_at: string }
@@ -63,8 +66,8 @@ export default function StaffApp() {
   const [taxCategories, setTaxCategories] = useState<TaxCategory[]>([])
   const [defaultTaxCategoryId, setDefaultTaxCategoryId] = useState<string | null>(null)
   const [config, setConfig] = useState<Config | null>(null)
-  const [detail, setDetail] = useState<VisitDetail | null>(null)
-  const [selectedTable, setSelectedTable] = useState<Table | null>(null)
+  const [loadedDetail, setDetail] = useState<VisitDetail | null>(null)
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
   // The table whose sheet is open on the waiter and floor screens. Kept as an ID so the sheet always shows the latest snapshot.
   const [sheetTableId, setSheetTableId] = useState('')
   const [orderTableId, setOrderTableId] = useState('')
@@ -89,11 +92,20 @@ export default function StaffApp() {
   // The views this person is offered here, and the one on screen: never one they are not offered,
   // whatever the address bar says.
   const roleKey = outlet?.roles.join(',') || ''
-  const views = viewsFor(outlet?.roles || [])
+  const views = viewsFor(outlet?.roles || [], user?.reports_enabled)
   const shown = views.includes(section) ? section : landingView(views)
   const hearsKitchen = views.includes('kitchen')
   // Who bills this outlet: DineBridge (the bill panel) or the restaurant's own system (the external-bill form).
   const billsHere = config?.billing?.mode === 'DINEBRIDGE'
+  const selectedTable = tables.find(table => table.id === selectedTableId)
+  const selectedVisitId = selectedTable?.visit_id
+  const detail = loadedDetail?.visit_id === selectedVisitId ? loadedDetail : null
+  const detailRequest = useRef(0)
+  const selectedVisitNow = useRef(selectedVisitId)
+  selectedVisitNow.current = selectedVisitId
+  useEffect(() => {
+    if (selectedVisitId) void reloadDetail().catch(failure => setError((failure as Error).message))
+  }, [selectedVisitId])
   const sheetTable = tables.find(table => table.id === sheetTableId)
   const orderTable = tables.find(table => table.id === orderTableId)
 
@@ -104,7 +116,7 @@ export default function StaffApp() {
     // person may see and make the address bar say so.
     if (!outlet) return
     const settle = () => {
-      const view = resolveView(viewsFor(outlet.roles), viewFromPath(window.location.pathname), outlet.id)
+      const view = resolveView(viewsFor(outlet.roles, user?.reports_enabled), viewFromPath(window.location.pathname), outlet.id)
       setSectionState(view); setMoreOpen(false)
       if (window.location.pathname !== pathOfView(view)) window.history.replaceState(null, '', pathOfView(view))
     }
@@ -118,7 +130,7 @@ export default function StaffApp() {
   // go too: the next person or outlet never sees the previous one's data, not even for a moment.
   useEffect(() => {
     setSheetTableId(''); setOrderTableId(''); setTasks(null)
-    setTables([]); setQueue([]); setRequests([]); setCatalogue([]); setTaxCategories([]); setDefaultTaxCategoryId(null); setSelectedTable(null); setDetail(null)
+    setTables([]); setQueue([]); setRequests([]); setCatalogue([]); setTaxCategories([]); setDefaultTaxCategoryId(null); setSelectedTableId(null); setDetail(null)
   }, [outletId, user?.id])
   useEffect(() => { setPendingOrdering(!!config?.ordering_enabled) }, [config?.ordering_enabled, outletId])
   useEffect(() => { if (!notice && !error) return; const timer = window.setTimeout(() => { setNotice(''); setError('') }, 4500); return () => window.clearTimeout(timer) }, [notice, error])
@@ -246,15 +258,19 @@ export default function StaffApp() {
     if (outletId) rememberView(outletId, view)
     if (window.location.pathname !== pathOfView(view)) window.history.pushState(null, '', pathOfView(view))
   }
-  async function openTable(table: Table) {
-    setSelectedTable(table); setDetail(null); setBillRef(''); setBillAmount(''); setBillMethod('')
-    if (table.visit_id) {
-      try { setDetail(await api.get<VisitDetail>(`/api/v1/staff/visits/${table.visit_id}/orders`)) }
-      catch (failure) { setError((failure as Error).message) }
-    }
+  function openTable(table: Table) {
+    if (table.id === selectedTableId) return
+    setSelectedTableId(table.id); setDetail(null); setBillRef(''); setBillAmount(''); setBillMethod('')
   }
   async function reloadDetail() {
-    if (selectedTable?.visit_id) setDetail(await api.get<VisitDetail>(`/api/v1/staff/visits/${selectedTable.visit_id}/orders`))
+    if (!selectedVisitId || selectedVisitId !== selectedVisitNow.current) return
+    const request = ++detailRequest.current
+    try {
+      const next = await api.get<VisitDetail>(`/api/v1/staff/visits/${selectedVisitId}/orders`)
+      if (request === detailRequest.current && selectedVisitId === selectedVisitNow.current) setDetail(next)
+    } catch (failure) {
+      if (request === detailRequest.current && selectedVisitId === selectedVisitNow.current) throw failure
+    }
   }
   async function createTable(label: string, seating_capacity: number) {
     const result = await api.post<{ qr_url: string; label: string }>(`/api/v1/staff/outlets/${outletId}/tables`, { label, seating_capacity })
@@ -263,7 +279,7 @@ export default function StaffApp() {
   async function deleteTable(table: Table) {
     try {
       await api.delete(`/api/v1/staff/tables/${table.id}`)
-      if (selectedTable?.id === table.id) { setSelectedTable(null); setDetail(null) }
+      if (selectedTable?.id === table.id) { setSelectedTableId(null); setDetail(null) }
       await refresh(outletId, true); setNotice('Table removed. Its QR no longer works.')
     } catch (failure) { setError((failure as Error).message) }
   }
@@ -288,7 +304,7 @@ export default function StaffApp() {
   if (!user) return <StaffLogin onLogin={() => void bootstrap()} />
   if (!outlets.length) return <NoAccess user={user} onSignOut={() => void logout()} />
 
-  const icons: Record<View, typeof Store> = { floor: Store, kitchen: ChefHat, waiter: ConciergeBell, tables: ClipboardList, menu: MenuIcon, settings: Settings2, account: Users }
+  const icons: Record<View, typeof Store> = { floor: Store, kitchen: ChefHat, waiter: ConciergeBell, tables: ClipboardList, menu: MenuIcon, reports: BarChart3, settings: Settings2, account: Users }
   const nav = views.map(view => ({ id: view, label: view === 'account' && canManage ? 'Team' : VIEW_LABEL[view], icon: icons[view] }))
   const { bar, more } = splitForBar(nav)
 
@@ -300,18 +316,19 @@ export default function StaffApp() {
         {shown === 'kitchen' && <KitchenView key={outletId} queue={queue} tasks={tasks} now={now} busy={busy} streamLive={streamLive} alert={kitchenAlert} act={act} />}
         {shown === 'waiter' && <WaiterView outlet={outlet} me={user} tables={tables} tasks={tasks} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
         {shown === 'tables' && <><DiningTables tables={tables} selectedId={selectedTable?.id || null} canManage={canManage} onSelect={table => void openTable(table)} onCreate={createTable} onDelete={deleteTable} onError={setError} />
-          {selectedTable && <section className="staff-panel visit-panel"><div className="staff-panel-head"><div><span className="staff-kicker">TABLE DETAILS</span><h2>{selectedTable.label}</h2></div><div className="staff-head-actions">{canManage && <><button disabled={busy} onClick={() => void viewQr(selectedTable)}>View / print QR</button><button disabled={busy} onClick={() => void rotateQr(selectedTable)}>Regenerate QR</button></>}<button onClick={() => { setSelectedTable(null); setDetail(null) }} aria-label="Close table"><X size={18} /></button></div></div>{detail ? <><div className="visit-summary"><div><small>STATUS</small><strong>{detail.reconciliation.status}</strong></div><div><small>ORDERS</small><strong>{detail.reconciliation.order_count}</strong></div><div><small>EFFECTIVE SUBTOTAL</small><strong>{money(detail.reconciliation.effective_subtotal_paise)}</strong></div><div><small>ITEMS OPEN</small><strong>{detail.reconciliation.outstanding_units}</strong></div></div>{detail.orders.map(order => <div className="visit-order" key={order.id}><div><strong>Order {order.display_ref}</strong><small>{new Date(order.placed_at || '').toLocaleString()}</small></div>{order.lines.map(line => <p key={line.id}>{line.quantity} × {line.item_name} · {line.variant_name}</p>)}{!order.seen_at && <button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/orders/${order.id}/seen`, {}), 'Order acknowledged.', reloadDetail)}>Acknowledge order</button>}</div>)}{billsHere ? <VisitBill key={detail.visit_id} visitId={detail.visit_id} me={user} canBill={canBill} canManage={canManage} tick={tick} busy={busy} act={act} onChanged={() => void reloadDetail().catch(() => {})} onClosed={() => { setDetail(null); setSelectedTable(null) }} /> : canBill && <div className="billing-actions">{detail.reconciliation.status === 'OPEN' && <button className="staff-primary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/checkout`, {}), 'Checkout started.', reloadDetail)}><CreditCard size={17} /> Start checkout</button>}{detail.reconciliation.status === 'CHECKOUT' && <><button className="staff-secondary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/cancel-checkout`, {}), 'Ordering resumed.', reloadDetail)}>Return to ordering</button><form className="billing-form" onSubmit={event => { event.preventDefault(); void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/complete-billing`, { external_bill_ref: billRef, external_total_paise: Math.round(Number(billAmount) * 100), payment_method_label: billMethod }), 'Billing completed. Table is ready for the next visit.', async () => { setDetail(null); setSelectedTable(null) }) }}><h3>Complete external POS bill</h3><p>Serve or cancel every item and resolve requests first. The POS remains the payment source of truth.</p><input value={billRef} onChange={event => setBillRef(event.target.value)} placeholder="POS bill reference" required /><input type="number" min="0" step="0.01" value={billAmount} onChange={event => setBillAmount(event.target.value)} placeholder="Total paid (₹)" required /><input value={billMethod} onChange={event => setBillMethod(event.target.value)} placeholder="Payment method" required /><button className="staff-primary" disabled={busy}>Confirm completed bill</button></form></>}</div>}</> : <div className="staff-empty compact">This table has no active visit.</div>}</section>}
+          {selectedTable && <section className="staff-panel visit-panel"><div className="staff-panel-head"><div><span className="staff-kicker">TABLE DETAILS</span><h2>{selectedTable.label}</h2></div><div className="staff-head-actions">{canManage && <><button disabled={busy} onClick={() => void viewQr(selectedTable)}>View / print QR</button><button disabled={busy} onClick={() => void rotateQr(selectedTable)}>Regenerate QR</button></>}<button onClick={() => { setSelectedTableId(null); setDetail(null) }} aria-label="Close table"><X size={18} /></button></div></div>{detail ? <><div className="visit-summary"><div><small>STATUS</small><strong>{detail.reconciliation.status}</strong></div><div><small>ORDERS</small><strong>{detail.reconciliation.order_count}</strong></div><div><small>EFFECTIVE SUBTOTAL</small><strong>{money(detail.reconciliation.effective_subtotal_paise)}</strong></div><div><small>ITEMS OPEN</small><strong>{detail.reconciliation.outstanding_units}</strong></div></div>{detail.orders.map(order => <div className="visit-order" key={order.id}><div><strong>Order {order.display_ref}</strong><small>{new Date(order.placed_at || '').toLocaleString()}</small></div>{order.lines.map(line => <p key={line.id}>{line.quantity} × {line.item_name} · {line.variant_name}</p>)}{!order.seen_at && <button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/orders/${order.id}/seen`, {}), 'Order acknowledged.', reloadDetail)}>Acknowledge order</button>}</div>)}{billsHere ? <VisitBill key={detail.visit_id} visitId={detail.visit_id} me={user} canBill={canBill} canManage={canManage} tick={tick} busy={busy} act={act} onChanged={() => void reloadDetail().catch(() => {})} onClosed={() => { setDetail(null); setSelectedTableId(null) }} /> : canBill && <div className="billing-actions">{detail.reconciliation.status === 'OPEN' && <button className="staff-primary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/checkout`, {}), 'Checkout started.', reloadDetail)}><CreditCard size={17} /> Start checkout</button>}{detail.reconciliation.status === 'CHECKOUT' && <><button className="staff-secondary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/cancel-checkout`, {}), 'Ordering resumed.', reloadDetail)}>Return to ordering</button><form className="billing-form" onSubmit={event => { event.preventDefault(); void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/complete-billing`, { external_bill_ref: billRef, external_total_paise: Math.round(Number(billAmount) * 100), payment_method_label: billMethod }), 'Billing completed. Table is ready for the next visit.', async () => { setDetail(null); setSelectedTableId(null) }) }}><h3>Complete external POS bill</h3><p>Serve or cancel every item and resolve requests first. The POS remains the payment source of truth.</p><input value={billRef} onChange={event => setBillRef(event.target.value)} placeholder="POS bill reference" required /><input type="number" min="0" step="0.01" value={billAmount} onChange={event => setBillAmount(event.target.value)} placeholder="Total paid (₹)" required /><input value={billMethod} onChange={event => setBillMethod(event.target.value)} placeholder="Payment method" required /><button className="staff-primary" disabled={busy}>Confirm completed bill</button></form></>}</div>}</> : <div className="staff-empty compact">{selectedVisitId ? 'Loading the visit…' : 'This table has no active visit.'}</div>}</section>}
           {billsHere && canBill && <BillsList outletId={outletId} me={user} canBill={canBill} canManage={canManage} tick={tick} busy={busy} act={act} />}
           <section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">GUEST CARE</span><h2>Service requests</h2></div><span className="staff-muted">{requests.length} open</span></div>{requests.length ? requests.map(request => <div className="request-row" key={request.id}><span className="queue-table">{request.table_label}</span><span><strong>{request.kind === 'BILL' ? 'Bill requested' : 'Waiter requested'}</strong><small>{new Date(request.requested_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span><button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/service-requests/${request.id}/resolve`, {}), 'Request resolved.', reloadDetail)}>Resolve</button></div>) : <div className="staff-empty compact">No open service requests.</div>}</section></>}
         {shown === 'menu' && (canManage ? <MenuStudio key={outletId} outlet={outlet} catalogue={catalogue} taxCategories={taxCategories} defaultTaxCategoryId={defaultTaxCategoryId} onChanged={() => refresh(outletId, true)} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} /> : <div className="staff-empty">Menu management is available to owners and managers.</div>)}
         {shown === 'account' && <Account outletId={outletId} userId={user.id} canManage={canManage} isOwner={outlet.roles.includes('OWNER')} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
-        {shown === 'settings' && (canManage ? <div className="staff-two-col"><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div><div className="setting-row"><span><strong>Accept new orders</strong><small>Guests can browse the menu even when ordering is paused.</small></span><div className="setting-actions"><button className={`staff-setting-toggle ${pendingOrdering ? 'on' : ''}`} role="switch" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy}><span /></button><button className="staff-primary" disabled={busy || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div><KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} /><GateSetting gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} /></section><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div><form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}><label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair"><label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label><label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div><button className="staff-primary" disabled={busy}>Save branding</button></form></section><BillingSetup outlet={outlet} outlets={outlets} onChanged={() => void refresh(outletId, true)} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} /></div> : <div className="staff-empty">Outlet settings are available to owners and managers.</div>)}
+        {shown === 'reports' && <Suspense fallback={<p role="status">Loading reports…</p>}><Reports key={outletId} outletId={outletId} /></Suspense>}
+        {shown === 'settings' && (canManage ? <div className="staff-two-col"><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div><div className="setting-row"><span><strong>Accept new orders</strong><small>Guests can browse the menu even when ordering is paused.</small></span><div className="setting-actions"><button className={`staff-setting-toggle ${pendingOrdering ? 'on' : ''}`} role="switch" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy}><span /></button><button className="staff-primary" disabled={busy || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div><KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} /><GateSetting gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} /></section><section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div><form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}><label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair"><label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label><label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div><button className="staff-primary" disabled={busy}>Save branding</button></form></section>{user.games_enabled && <Suspense fallback={null}><GamesSettings key={outlet.id} outletId={outlet.id} /></Suspense>}<BillingSetup outlet={outlet} outlets={outlets} onChanged={() => void refresh(outletId, true)} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} /></div> : <div className="staff-empty">Outlet settings are available to owners and managers.</div>)}
       </main>}</div>
     <nav className="staff-mobile-nav" data-testid="bottom-bar">{bar.map(entry => <button type="button" key={entry.id} data-testid={`bar-${entry.id}`} className={shown === entry.id ? 'active' : ''} onClick={() => setSection(entry.id)}><entry.icon size={19} /><span>{entry.label}</span></button>)}{more.length > 0 && <button type="button" data-testid="bar-more" className={more.some(entry => entry.id === shown) ? 'active' : ''} aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><MoreHorizontal size={19} /><span>More</span></button>}</nav>
     {moreOpen && <div className="staff-more" data-testid="more-menu">{more.map(entry => <button type="button" key={entry.id} className={shown === entry.id ? 'active' : ''} onClick={() => setSection(entry.id)}><entry.icon size={20} />{entry.label}</button>)}</div>}
     {sheetTable && <TableSheet table={sheetTable} tables={tables} tasks={tasks} me={user} canManage={canManage} now={now} busy={busy} act={act} onClose={() => setSheetTableId('')} onAddOrder={table => { setSheetTableId(''); setOrderTableId(table.id) }} onViewQr={table => { setSheetTableId(''); void viewQr(table) }} onRotateQr={table => { setSheetTableId(''); void rotateQr(table) }} />}
     {orderTable && <StaffOrder outletId={outletId} table={orderTable} config={config} onClose={() => setOrderTableId('')} onPlaced={order => { setOrderTableId(''); setNotice(`Order ${order.display_ref} is with the kitchen.`); void refresh(outletId, true) }} />}
-    {switchOutletOpen && <StaffModal title="Choose outlet" onClose={() => setSwitchOutletOpen(false)}><div className="staff-outlet-options">{outlets.map(entry => <button key={entry.id} onClick={() => { setOutletId(entry.id); setSelectedTable(null); setDetail(null); setSwitchOutletOpen(false) }}><strong>{entry.brand_name}</strong><small>{entry.name}</small></button>)}</div></StaffModal>}
+    {switchOutletOpen && <StaffModal title="Choose outlet" onClose={() => setSwitchOutletOpen(false)}><div className="staff-outlet-options">{outlets.map(entry => <button key={entry.id} onClick={() => { setOutletId(entry.id); setSelectedTableId(null); setDetail(null); setSwitchOutletOpen(false) }}><strong>{entry.brand_name}</strong><small>{entry.name}</small></button>)}</div></StaffModal>}
     {qr && <div className="staff-qr-backdrop"><div className="staff-qr-modal"><button className="staff-qr-close" onClick={() => setQr(null)} aria-label="Close QR"><X size={19} /></button><div className="staff-qr-print"><div className="staff-qr-logo"><UtensilsCrossed size={18} /> DineBridge</div><h2>{outlet?.brand_name}</h2><p>Scan to order · {qr.label}</p><QRCodeSVG value={qr.url} size={230} level="H" includeMargin /><strong>{qr.label}</strong><small>Keep this code at the table. Regenerate it if it is lost or copied.</small></div><button className="staff-primary" onClick={() => window.print()}>Print table QR</button><p className="staff-qr-hint">You can view and print the current QR again from this table.</p></div></div>}
   </div>
 }

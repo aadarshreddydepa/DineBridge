@@ -19,8 +19,8 @@ from tests.games_helpers import (GAMES, act, assert_nothing_hidden, join_table, 
 
 BILL = {"external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "cash"}
 MATCH_ROUTES = [("get", ""), ("post", "/join"), ("post", "/leave"), ("post", "/start"), ("post", "/tick"),
-                ("post", "/moves"), ("post", "/reactions")]
-BODIES = {"/moves": {"seq": 1, "move": {"flip": 0}}, "/reactions": {"emoji": "clap"}}
+                ("post", "/pause"), ("post", "/resume"), ("post", "/moves"), ("post", "/reactions")]
+BODIES = {"/pause": {"seq": 1}, "/resume": {"seq": 1}, "/moves": {"seq": 1, "move": {"flip": 0}}, "/reactions": {"emoji": "clap"}}
 
 
 def refused(response):
@@ -43,7 +43,9 @@ def test_two_phones_at_one_table_play_a_whole_game(alpha, game_clock):
     second = join_table(alpha)
     lobby = first.get(GAMES).json()
     assert lobby["enabled"] is True and lobby["match"] is None and lobby["versus"] == {"enabled": False, "challenge": None}
-    assert lobby["catalogue"] == [{"game": "PAIRS", "min": 1, "max": 6}]       # only what exists and is offered
+    assert lobby["catalogue"] == [
+        {"game": "PAIRS", "min": 1, "max": 6}, {"game": "FOUR_IN_A_ROW", "min": 2, "max": 6},
+    ]
     assert put(first, f"{GAMES}/me", {"nickname": "Ravi"}).json() == {"player_id": lobby["me"]["player_id"], "nickname": "Ravi"}
     them = second.get(GAMES).json()
     assert [player["nickname"] for player in them["table"]["players"]] == ["Ravi", them["me"]["nickname"]]
@@ -76,7 +78,10 @@ def test_two_phones_at_one_table_play_a_whole_game(alpha, game_clock):
     assert second.get(GAMES).json()["match"]["result"] == view["result"]
     assert refused(act(first, match_id, "moves", {"seq": view["seq"], "move": {"flip": 0}})) == (409, "MATCH_ENDED", None)
     # The table may play again.
-    assert post(second, f"{GAMES}/matches", {"game": "PAIRS"}).status_code == 201
+    again = post(second, f"{GAMES}/matches", {"game": "PAIRS", "again": match_id})
+    assert again.status_code == 201, again.content
+    assert [player["player_id"] for player in again.json()["players"]] == list(view["result"]["scores"])
+    assert again.json()["status"] == "LOBBY" and again.json()["match_id"] != match_id
 
 
 def test_games_are_off_until_the_outlet_switches_them_on_and_each_switch_refuses(alpha, game_clock, settings):
@@ -341,3 +346,41 @@ def test_abuse_bounds_through_the_routes(alpha, game_clock, monkeypatch):
     match_id = post(host, f"{GAMES}/matches", {"game": "PAIRS"}).json()["match_id"]
     joins = [act(join_table(restaurant), match_id, "join").status_code for _ in range(6)]
     assert joins == [200] * 5 + [409]
+
+
+def test_only_a_joined_player_with_the_current_view_can_pause(alpha, game_clock):
+    enable_games(alpha)
+    first, _ = seat(alpha)
+    second = join_table(alpha)
+    watcher = join_table(alpha)
+    started = start_pairs(first, second)
+    match_id, seq = started["match_id"], started["seq"]
+    assert act(watcher, match_id, "pause", {"seq": seq}).status_code == 403
+    assert act(first, match_id, "pause", {"seq": seq - 1}).json()["code"] == "STALE_SEQ"
+    paused = act(first, match_id, "pause", {"seq": seq})
+    assert paused.status_code == 200 and paused.json()["status"] == "PAUSED"
+    assert act(second, match_id, "resume", {"seq": seq}).json()["code"] == "STALE_SEQ"
+    resumed = act(second, match_id, "resume", {"seq": paused.json()["seq"]})
+    assert resumed.status_code == 200 and resumed.json()["status"] == "PLAYING"
+
+
+def test_four_in_a_row_is_playable_from_the_table_catalogue(alpha, game_clock):
+    enable_games(alpha, games=["FOUR_IN_A_ROW"])
+    first, _ = seat(alpha)
+    second = join_table(alpha)
+    catalogue = first.get(GAMES).json()["catalogue"]
+    assert catalogue == [{"game": "FOUR_IN_A_ROW", "min": 2, "max": 6}]
+    created = post(first, f"{GAMES}/matches", {"game": "FOUR_IN_A_ROW"})
+    assert created.status_code == 201, created.content
+    match_id = created.json()["match_id"]
+    assert act(first, match_id, "start").status_code == 422
+    other = act(second, match_id, "join").json()
+    view = act(first, match_id, "start").json()
+    phones = {view["you"]["player_id"]: first, other["you"]["player_id"]: second}
+    for column in (0, 1, 0, 1, 0, 1, 0):
+        move = act(phones[view["turn"]], match_id, "moves", {"seq": view["seq"], "move": {"drop": column}})
+        assert move.status_code == 200, move.content
+        view = move.json()
+    assert view["status"] == "ENDED" and view["result"]["reason"] == "FINISHED"
+    assert [row[0] for row in view["grid"]] == [None, None, "A", "A", "A", "A"]
+    assert second.get(f"{GAMES}/matches/{match_id}").json()["result"] == view["result"]

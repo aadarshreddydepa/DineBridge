@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from api.db import one
 from api.errors import DomainError
-from api.games import config, service, stream
+from api.games import config, match as rules, service, stream
 from api.games.store import StoreUnavailable, get_store
 from api.security import limits
 from api.security.context import TenantContext
@@ -73,8 +73,10 @@ def me(request, principal, room, offered):
 
 @game_route(["POST"], limit=limits.GAME_CREATE)
 def matches(request, principal, room, offered):
-    (game,) = _body(request, "game")
-    return Response(service.create(room, game, offered), status=201)
+    game, again = _body(request, "game", "again")
+    if again is not None and (not isinstance(again, str) or len(again) > 32):
+        raise DomainError("INVALID_REQUEST", "Choose a previous game to play again.", 400)
+    return Response(service.create(room, game, offered, again), status=201)
 
 
 @game_route(["GET"])
@@ -94,6 +96,20 @@ match_join = _action(service.join)
 match_leave = _action(service.leave)
 match_start = _action(service.start)
 match_tick = _action(service.tick)
+
+
+def _pause_action(action):
+    @game_route(["POST"], limit=limits.GAME_MOVE)
+    def view(request, principal, room, offered, match_id):
+        (seq,) = _body(request, "seq")
+        if type(seq) is not int or seq < 0:
+            raise DomainError("INVALID_REQUEST", "Use the current game version.", 400)
+        return Response(service.change_pause(room, match_id, seq, action))
+    return view
+
+
+match_pause = _pause_action(rules.pause)
+match_resume = _pause_action(rules.resume)
 
 
 @game_route(["POST"], limit=limits.GAME_MOVE)
@@ -130,6 +146,13 @@ def _still_playing(tenant_id, access_id, room):
             except DomainError as off:
                 if off.code == "GAMES_OFF" and off.details["reason"] in SWITCHES or off.status == 404:
                     reason = "SWITCHED_OFF"
+        # A single expired phone loses its stream. The other seats keep playing while the
+        # visit itself remains open.
+        if reason == "VISIT_CLOSED":
+            active = one("""SELECT id FROM dining_visit WHERE id = %s AND outlet_id = %s
+                             AND status IN ('OPEN', 'CHECKOUT')""", [room.visit_id, room.outlet_id])
+            if active:
+                return reason
         if reason:
             with suppress(StoreUnavailable):
                 service.close_room(room, reason)

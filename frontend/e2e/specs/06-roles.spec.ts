@@ -36,7 +36,9 @@ test('a waiter lands on the waiter view and a cashier on the billing tables', as
 test('a manager lands on the floor, switches between every view, and the choice survives a reload', async ({ browser }) => {
   const manager = await staffPage(browser, tenant, 'manager')
   await expect(manager).toHaveURL(/\/staff\/floor$/)
-  expect(await navLabels(manager)).toEqual(['Floor', 'Kitchen', 'Waiter', 'Tables', 'Menu', 'Settings', 'Team'])
+  const features = await (await manager.request.get('/api/v1/staff/me')).json()
+  const more = ['Menu', ...(features.reports_enabled ? ['Reports'] : []), 'Settings', 'Team']
+  expect(await navLabels(manager)).toEqual(['Floor', 'Kitchen', 'Waiter', 'Tables', ...more])
   await openView(manager, 'Kitchen')
   await expect(manager).toHaveURL(/\/staff\/kitchen$/)
   await manager.goBack()
@@ -48,7 +50,7 @@ test('a manager lands on the floor, switches between every view, and the choice 
   await manager.setViewportSize(PHONE)             // five buttons at most: four views and More
   await expect(manager.getByTestId('bottom-bar').locator('button')).toHaveText(['Floor', 'Kitchen', 'Waiter', 'Tables', 'More'])
   await manager.getByTestId('bar-more').click()
-  await expect(manager.getByTestId('more-menu').locator('button')).toHaveText(['Menu', 'Settings', 'Team'])
+  await expect(manager.getByTestId('more-menu').locator('button')).toHaveText(more)
   await manager.getByTestId('more-menu').getByText('Team').click()
   await expect(manager).toHaveURL(/\/staff\/account$/)
   const bar = await manager.getByTestId('bar-more').boundingBox()

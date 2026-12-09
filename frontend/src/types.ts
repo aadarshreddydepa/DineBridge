@@ -50,6 +50,8 @@ export interface Menu {
   categories: Category[]
 }
 export interface Config {
+  // Whether games can be played right now at this outlet (phase 7). Absent on an older API.
+  games?: { enabled: boolean; versus: boolean }
   id: string
   display_name: string
   name: string

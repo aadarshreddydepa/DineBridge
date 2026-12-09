@@ -1,7 +1,7 @@
 // Shapes of the staff API that more than one staff screen uses.
-export type StaffUser = { id: string; email: string; full_name: string }
+export type StaffUser = { id: string; email: string; full_name: string; games_enabled?: boolean; reports_enabled?: boolean }
 export type Outlet = { id: string; brand_id: string; tenant_id: string; name: string; brand_name: string; ordering_enabled: boolean; can_edit_brand: boolean; roles: string[] }
-export type View = 'floor' | 'kitchen' | 'waiter' | 'tables' | 'menu' | 'settings' | 'account'
+export type View = 'floor' | 'kitchen' | 'waiter' | 'tables' | 'menu' | 'reports' | 'settings' | 'account'
 
 // GET /staff/outlets/{id}/tables
 export type FloorTable = {

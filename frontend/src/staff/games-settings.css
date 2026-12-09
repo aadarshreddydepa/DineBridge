@@ -1,0 +1,6 @@
+.games-settings-form fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; }
+.games-settings-form .games-quiet-window { border: 1px solid #dddcd5; border-radius: 10px; padding: 12px; }
+.games-settings-form .games-settings-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.games-settings-form input[type="checkbox"] { width: 18px; height: 18px; padding: 0; }
+.games-settings-actions, .games-settings-days { display: flex; flex-wrap: wrap; gap: 8px; }
+.games-settings-form button, .games-settings-form input[type="time"] { min-height: 44px; }

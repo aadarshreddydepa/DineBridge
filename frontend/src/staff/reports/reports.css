@@ -1,0 +1,14 @@
+.reports-panel { min-width: 0; }
+.reports-controls, .reports-tabs, .reports-controls form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.reports-controls { justify-content: space-between; }
+.reports-controls button, .reports-controls input, .reports-controls select, .reports-export { min-height: 44px; }
+.reports-tabs [aria-pressed="true"] { background: #263b32; color: #fff; }
+.reports-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; margin: 16px 0; }
+.reports-totals div { display: grid; gap: 6px; padding: 14px; border: 1px solid #dddcd5; border-radius: 10px; }
+.reports-totals strong { font-size: 1.35rem; }
+.reports-export { display: inline-flex; align-items: center; margin-bottom: 12px; text-decoration: none; }
+.reports-table { max-width: 100%; overflow-x: auto; }
+.reports-table table { border-collapse: separate; border-spacing: 0; width: 100%; white-space: nowrap; }
+.reports-table :is(th, td) { padding: 10px; border-bottom: 1px solid #dddcd5; text-align: right; }
+.reports-table th:first-child { position: sticky; left: 0; background: #fff; text-align: left; }
+.reports-table tfoot { font-weight: 700; }
