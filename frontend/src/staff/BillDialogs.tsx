@@ -111,16 +111,21 @@ export function CreditNoteDialog({ bill, busy, error, onClose, onSubmit }: {
   const [reason, setReason] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('CASH')
   const [reference, setReference] = useState('')
+  const onlineTotal = bill.payments.filter(payment => payment.amount_paise > 0 && !payment.reversed && payment.method.endsWith('_ONLINE'))
+    .reduce((sum, payment) => sum + payment.amount_paise, 0)
+  const counterTotal = bill.total_paise - onlineTotal
   function submit() {
-    const body = { reason: reason.trim(), refunds: bill.total_paise > 0 ? [{ method, amount_paise: bill.total_paise, reference: reference.trim() }] : [] }
+    const body = { reason: reason.trim(), via: onlineTotal > 0 ? 'GATEWAY' : 'COUNTER',
+      refunds: counterTotal > 0 ? [{ method, amount_paise: counterTotal, reference: reference.trim() }] : [] }
     onSubmit(body, keyFor([bill.id, body]))
   }
   return <Dialog title={`Credit note for ${bill.invoice_number}`} testId="credit-note-dialog" submitLabel={`Refund ${rupees(bill.total_paise)}`} danger busy={busy}
-    disabled={reason.trim().length < 3 || (method === 'OTHER' && !reference.trim())} error={error} onClose={onClose} onSubmit={submit}>
-    <p className="vb-hint">A credit note reverses the whole bill and gets its own number. It cannot be taken back. The table stays closed. Refund the guest {rupees(bill.total_paise)} first.</p>
+    disabled={reason.trim().length < 3 || (counterTotal > 0 && method === 'OTHER' && !reference.trim())} error={error} onClose={onClose} onSubmit={submit}>
+    {onlineTotal > 0 ? <p className="vb-hint">Razorpay will return {rupees(onlineTotal)} to the original payment methods. The credit note is issued after the return clears.{counterTotal > 0 && ` Return ${rupees(counterTotal)} at the counter first.`}</p>
+      : <p className="vb-hint">A credit note reverses the whole bill and gets its own number. It cannot be taken back. The table stays closed. Refund the guest {rupees(bill.total_paise)} first.</p>}
     <label><span>Reason</span><input value={reason} onChange={event => setReason(event.target.value)} minLength={3} maxLength={300} required autoFocus data-testid="credit-note-reason" /></label>
-    <div className="staff-form-pair"><label><span>Refunded by</span><select value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="refund-method">{METHODS.map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</select></label>
-      <label><span>{method === 'OTHER' ? 'Which method' : 'Reference (optional)'}</span><input value={reference} onChange={event => setReference(event.target.value)} maxLength={100} /></label></div>
+    {counterTotal > 0 && <div className="staff-form-pair"><label><span>Refunded by</span><select value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="refund-method">{METHODS.map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</select></label>
+      <label><span>{method === 'OTHER' ? 'Which method' : 'Reference (optional)'}</span><input value={reference} onChange={event => setReference(event.target.value)} maxLength={100} /></label></div>}
   </Dialog>
 }
 

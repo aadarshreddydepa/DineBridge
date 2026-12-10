@@ -116,15 +116,11 @@ test('a guest whose table the team releases is told the table was cleared, not t
   const table = tableOf(tenant, 'T5')
   expect((await call(owner, 'POST', `/api/v1/staff/tables/${table.id}/open`)).status()).toBe(201)   // seated by the team
   const guest = await guestPage(browser, tenant, 'T5')
-  // The phone has seen its table, confirmed and with nothing on it. (A response the reload cuts
-  // off cannot be read; the one the reloaded page gets can.)
-  let seen = ''
-  guest.on('response', response => {
-    if (response.url().endsWith('/api/v1/table') && response.status() === 200) response.json().then(view => { seen = view.visit?.status || 'none' }, () => {})
-  })
+  // Wait for React to apply the open-visit snapshot before releasing it. A network response can
+  // arrive while the phone is still processing an earlier snapshot or reconnecting its stream.
   await guest.reload()
-  await expect.poll(() => seen).toBe('OPEN')
-  await guest.locator('.dish-card').first().waitFor()
+  await ourTable(guest)
+  await expect(guest.getByTestId('table-orders')).toHaveAttribute('data-visit-status', 'OPEN')
   allowOn(guest, /^401 GET \/api\/v1\/(table|events\/stream)$/)   // the release ends its access: that is how it finds out
   expect((await call(owner, 'POST', `/api/v1/staff/visits/${await visitOf('T5')}/void`, {})).status()).toBe(200)
   await expect(guest.getByTestId('access-ended')).toHaveText('This table was cleared. Scan the table code again to start a new order.', { timeout: 20_000 })

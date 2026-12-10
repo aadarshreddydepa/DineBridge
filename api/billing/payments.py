@@ -122,9 +122,9 @@ def _insert_tip(bill, actor_id, key, amount_paise, method, shares, payment_id=No
     return tip_id
 
 
-def _record_tip(bill, actor_id, key, amount_paise, method, staff_user_id=None, payment_id=None):
+def _record_tip(bill, actor_id, key, amount_paise, method, staff_user_id=None, payment_id=None, *, online=False):
     """Insert a tip with its shares. Returns the events."""
-    if not one("SELECT tip_enabled FROM outlet_billing_settings WHERE outlet_id = %s", [bill["outlet_id"]])["tip_enabled"]:
+    if not online and not one("SELECT tip_enabled FROM outlet_billing_settings WHERE outlet_id = %s", [bill["outlet_id"]])["tip_enabled"]:
         raise DomainError("TIPS_DISABLED", "This outlet does not record tips.", 409)
     shares = _tip_shares(bill, staff_user_id, amount_paise)
     tip_id = _insert_tip(bill, actor_id, key, amount_paise, method, shares, payment_id=payment_id)
@@ -172,7 +172,7 @@ class PaymentService:
     The same key with a different request is refused (409 IDEMPOTENCY_CONFLICT)."""
 
     @staticmethod
-    def record(bill_id, tenders, tip, actor_id, idempotency_key):
+    def record(bill_id, tenders, tip, actor_id, idempotency_key, *, attempt_id=None):
         """Record what the guest handed over: one tender or several (a split), each
         {"method", "amount_paise", "reference"}, and optionally a tip {"amount_paise", "tender_no",
         "staff_user_id"} that arrived with one of them. The sum may never exceed what is due; only
@@ -196,7 +196,7 @@ class PaymentService:
             if offered > due:
                 raise DomainError("OVERPAYMENT", "That is more than what is due on this bill.", 409, {"due_paise": due})
             payment_ids = [_insert_payment(bill, actor_id, idempotency_key, number, tender["method"],
-                                           tender["amount_paise"], tender.get("reference", ""))
+                                           tender["amount_paise"], tender.get("reference", ""), attempt_id=attempt_id)
                            for number, tender in enumerate(tenders, start=1)]
             audit(target["tenant_id"], target["outlet_id"], actor_id, "payment.recorded", "bill", bill_id,
                   after={"tenders": [{"method": tender["method"], "amount_paise": tender["amount_paise"]}
@@ -204,7 +204,8 @@ class PaymentService:
             events = [_money_event("payment.recorded", bill, payment_ids=[str(entry) for entry in payment_ids])]
             if tip:
                 events += _record_tip(bill, actor_id, idempotency_key, tip["amount_paise"],
-                                      tenders[carrier - 1]["method"], tip.get("staff_user_id"), payment_ids[carrier - 1])
+                                      tenders[carrier - 1]["method"], tip.get("staff_user_id"), payment_ids[carrier - 1],
+                                      online=attempt_id is not None)
             if offered == due:
                 events += service.settle(target, table, visit, bill, actor_id)
             execute("SELECT bill_assert_consistent(%s)", [bill_id])
@@ -226,6 +227,8 @@ class PaymentService:
         with transaction.atomic():
             target, table, visit, bill = _locked_bill(found["bill_id"])
             payment = one("SELECT * FROM payment WHERE id = %s", [payment_id])
+            if payment["attempt_id"]:
+                raise DomainError("ONLINE_TENDER", "Refund this payment through the online refund flow.", 409)
             # What this request writes under its key: the reversal, and on a paid bill the replacement.
             writes = [_tender(1, payment["method"], -payment["amount_paise"], payment["reference"], payment["id"], reason)]
             if bill["status"] == "PAID" and replacement:
@@ -287,7 +290,7 @@ class PaymentService:
         return bill_id, True
 
     @staticmethod
-    def credit_note(bill_id, actor_id, reason, refunds, idempotency_key):
+    def credit_note(bill_id, actor_id, reason, refunds, idempotency_key, *, gateway_request_id=None):
         """Reverse a PAID bill in full: a credit note in its own number series and, in the same
         transaction, the refund tenders as negative payments that add up to the bill's total.
         The bill stays PAID and the visit stays closed."""
@@ -299,6 +302,14 @@ class PaymentService:
                          [_tender(number, refund["method"], -refund["amount_paise"], refund.get("reference", ""), None, reason)
                           for number, refund in enumerate(refunds, start=1)]):
                 return bill_id, False
+            if gateway_request_id:
+                request = one("""SELECT id FROM refund_request WHERE id = %s AND bill_id = %s
+                                 AND requested_by_id = %s AND status IN ('OPEN','NEEDS_ATTENTION') FOR UPDATE""",
+                              [gateway_request_id, bill_id, actor_id])
+                if not request:
+                    raise DomainError("REFUND_NOT_FOUND", "Refund request not found.", 404)
+            elif one("SELECT 1 AS found FROM payment WHERE bill_id = %s AND attempt_id IS NOT NULL LIMIT 1", [bill_id]):
+                raise DomainError("ONLINE_TENDER", "Return the online tender through its original payment method.", 409)
             if one("SELECT id FROM credit_note WHERE bill_id = %s", [bill_id]):
                 raise DomainError("ALREADY_CREDITED", "This bill already has a credit note.", 409)
             if bill["status"] != "PAID":
@@ -325,7 +336,11 @@ class PaymentService:
                  bill["sgst_paise"], bill["utgst_paise"], bill["round_off_paise"], bill["total_paise"]])["id"]
             for tender_no, refund in enumerate(refunds, start=1):
                 _insert_payment(bill, actor_id, idempotency_key, tender_no, refund["method"], -refund["amount_paise"],
-                                refund.get("reference", ""), credit_note_id=note_id, reason=reason)
+                                refund.get("reference", ""), credit_note_id=note_id, reason=reason,
+                                attempt_id=refund.get("attempt_id"), gateway_refund_id=refund.get("gateway_refund_id"))
+            if gateway_request_id:
+                execute("""UPDATE refund_request SET status = 'COMPLETED', completed_at = now(), credit_note_id = %s
+                           WHERE id = %s""", [note_id, gateway_request_id])
             execute("SELECT bill_assert_consistent(%s)", [bill_id])
             audit(target["tenant_id"], target["outlet_id"], actor_id, "credit_note.issued", "credit_note", note_id,
                   reason=reason, after={"bill_id": str(bill_id), "credit_note_number": number,

@@ -1,7 +1,7 @@
 """Staff, guest and public routes of billing."""
 from rest_framework.response import Response
 
-from api.billing import config, document, links, receipts, service
+from api.billing import config, document, links, receipts, service, whatsapp
 from api.billing.payments import PaymentService
 from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, CreditNoteInput,
                                      IssueInput, LegalProfileInput, PaymentInput, ReasonInput, ReverseInput,
@@ -67,7 +67,7 @@ def visit_bill(request, principal, target, visit_id):
         _, created = service.issue(visit_id, principal.id, data["expected_total_paise"], {
             "name": data["buyer_name"].strip(), "gstin": data["buyer_gstin"], "address": data["buyer_address"].strip()})
         status = 201 if created else 200
-    return Response(service.visit_bill(visit_id), status=status)
+    return Response(_staff_whatsapp(service.visit_bill(visit_id), target), status=status)
 
 
 @staff_route(["POST"], entity="visit", roles=TILL)
@@ -93,7 +93,13 @@ def outlet_bills(request, principal, target, outlet_id):
 
 @staff_route(["GET"], entity="bill")
 def bill_detail(request, principal, target, bill_id):
-    return Response(service.bill_detail(bill_id))
+    return Response(_staff_whatsapp(service.bill_detail(bill_id), target))
+
+
+def _staff_whatsapp(data, target):
+    if target.roles & TILL and whatsapp.available(data.get("bill")):
+        data["receipt_whatsapp"] = {"consent_version": whatsapp.CONSENT_VERSION}
+    return data
 
 
 def _key(request):
@@ -142,6 +148,12 @@ def bill_credit_note(request, principal, target, bill_id):
     serializer = CreditNoteInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    if data["via"] == "GATEWAY":
+        from api.gateway.refunds import begin_credit
+        pending = begin_credit(bill_id, principal.id, data["reason"], data["refunds"], _key(request))
+        if pending["status"] == "COMPLETED":
+            return _answer(bill_id, False)
+        return Response({"refund_request_id": pending["id"], "status": pending["status"]}, status=202)
     return _answer(*PaymentService.credit_note(bill_id, principal.id, data["reason"], data["refunds"], _key(request)))
 
 
@@ -186,8 +198,14 @@ def bill_share_links(request, principal, target, bill_id):
 @guest_route(["GET"], allow_revoked_for=("GET",))
 def guest_bill(request, principal):
     data = service.guest_bill(principal.access)
+    if data["bill"] and data["bill"]["status"] == "ISSUED":
+        from api.gateway.accounts import checkout_settings
+        if checkout_settings(principal.access["outlet_id"]):
+            data["online_payment"] = True
     if receipts.available(data["bill"]):
         data["receipt_email"] = {"consent_version": receipts.CONSENT_VERSION}
+    if whatsapp.available(data["bill"]):
+        data["receipt_whatsapp"] = {"consent_version": whatsapp.CONSENT_VERSION}
     return Response(data)
 
 

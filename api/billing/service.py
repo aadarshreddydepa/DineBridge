@@ -283,6 +283,9 @@ def visit_bill(visit_id):
         "bill": bill,
         "adjustments": draft.adjustments,
         "payments": bill["payments"] if bill else [],
+        "online_pending_paise": one("""SELECT coalesce(sum(amount_paise), 0)::bigint AS amount FROM payment_attempt
+                         WHERE bill_id = %s AND status IN ('CREATED','PENDING') AND expires_at > now()""",
+                          [current["id"]])["amount"] if bill and bill["status"] == "ISSUED" else 0,
         "tips": tips_json(current["id"]) if current else [],
         "previous_bills": all_rows(
             """SELECT id, invoice_number, total_paise, issued_at, voided_at, void_reason FROM bill
@@ -400,9 +403,10 @@ def _insert(table, row):
 def _resolve_requests(visit_id, actor_id, only_bill):
     """Resolve the visit's unresolved calls (only the "bill, please" ones at issue). Returns events."""
     rows = all_rows(
-        f"""UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s
+        f"""UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s,
+                                        resolved_by_payment = %s
             WHERE visit_id = %s AND status <> 'RESOLVED' {"AND kind = 'BILL'" if only_bill else ""} RETURNING id""",
-        [actor_id, visit_id])
+        [actor_id, actor_id is None, visit_id])
     return [("service_request.resolved", {"request_id": str(row["id"])}) for row in rows]
 
 
@@ -595,6 +599,9 @@ def void_bill(bill_id, actor_id, reason):
             raise DomainError("REASON_REQUIRED", "Say why this bill is being voided.", 422)
         if paid_paise(bill_id) != 0:
             raise DomainError("PAYMENTS_RECORDED", "Reverse the payments on this bill before voiding it.", 409)
+        if one("""SELECT 1 AS active FROM payment_attempt WHERE bill_id = %s AND expires_at > now()
+                   AND status IN ('CREATED','PENDING') LIMIT 1""", [bill_id]):
+            raise DomainError("PAYMENT_IN_PROGRESS", "Wait for or cancel the online payment before voiding this bill.", 409)
         from api.billing import payments  # payments imports this module
         events = payments.reverse_tips(bill, actor_id, f"void-{bill_id}")
         execute("UPDATE bill SET status = 'VOID', voided_at = now(), voided_by_id = %s, void_reason = %s WHERE id = %s",

@@ -3,7 +3,7 @@ export type RegistrationType = 'REGULAR' | 'COMPOSITION' | 'UNREGISTERED'
 export type BillingMode = 'EXTERNAL' | 'DINEBRIDGE'
 export type BillTemplate = 'A4' | 'THERMAL_80'
 export type AdjustmentKind = 'BILL_DISCOUNT' | 'LINE_DISCOUNT' | 'COMPLIMENTARY' | 'SERVICE_CHARGE'
-export type PaymentMethod = 'CASH' | 'CARD_OFFLINE' | 'UPI_OFFLINE' | 'OTHER'
+export type PaymentMethod = 'CASH' | 'CARD_OFFLINE' | 'UPI_OFFLINE' | 'OTHER' | 'CARD_ONLINE' | 'UPI_ONLINE' | 'OTHER_ONLINE'
 export type Certificate = { label: string; number: string; valid_until?: string }
 
 export type TaxCategory = { id: string; code: string; name: string; rate_bp: number; hsn_sac: string; active: boolean }
@@ -87,7 +87,8 @@ export type Blocker = 'BILLING_MODE_EXTERNAL' | 'LEGAL_PROFILE_MISSING' | 'TAX_S
 export type VisitBill = {
   visit_id: string; visit_status: 'PENDING' | 'OPEN' | 'CHECKOUT' | 'CLOSED' | 'VOID'; table_label: string; mode: BillingMode
   preview: Figures | null; bill: Bill | null
-  adjustments: VisitAdjustment[]; payments: Payment[]; tips: Tip[]
+  receipt_whatsapp?: { consent_version: string }
+  adjustments: VisitAdjustment[]; payments: Payment[]; tips: Tip[]; online_pending_paise?: number
   previous_bills: { id: string; invoice_number: string; total_paise: number; issued_at: string; voided_at: string; void_reason: string | null }[]
   blockers: Blocker[]; buyer_details_required: boolean
   settings: { service_charge_enabled: boolean; service_charge_bp: number; tip_enabled: boolean; cashier_discount_limit_bp: number; default_bill_template: BillTemplate }
@@ -102,7 +103,9 @@ export type BillSummary = {
 }
 // GET /api/v1/bill: the guest's own table.
 export type GuestBill = {
+  online_payment?: boolean
   receipt_email?: { consent_version: string }
+  receipt_whatsapp?: { consent_version: string }
   mode: BillingMode; table_label: string; visit_status: 'OPEN' | 'CHECKOUT' | 'CLOSED' | null
   estimate: Figures | null; bill: Bill | null
 }
@@ -112,5 +115,5 @@ export type PublicBilling = {
   legal: { legal_name: string; trade_name: string; gstin: string | null; fssai_number: string; address: string; certificates: Certificate[] } | null
 }
 
-export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Cash', CARD_OFFLINE: 'Card machine', UPI_OFFLINE: 'UPI', OTHER: 'Other' }
+export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Cash', CARD_OFFLINE: 'Card machine', UPI_OFFLINE: 'UPI', OTHER: 'Other', CARD_ONLINE: 'Card online', UPI_ONLINE: 'UPI online', OTHER_ONLINE: 'Online payment' }
 export const DOCUMENT_TITLE: Record<Figures['document_type'], string> = { TAX_INVOICE: 'Tax Invoice', BILL_OF_SUPPLY: 'Bill of Supply', BILL: 'Bill' }

@@ -222,12 +222,15 @@ When `STAFF_LINK_DELIVERY=email`, the team setup and reset endpoints return
 is `SENT` after acceptance by the mail server or `FAILED` if it could not be
 sent. Managers can request a fresh link after a failed delivery.
 
-The Razorpay provider adapter lives in `api/gateway/razorpay.py`. Its contract
-tests use a mock transport for order recovery, capture, refunds and signed
-webhooks. The adapter is available for the payment attempt workflow once that
-workflow is connected to billing. See the provider references for
-[webhook validation](https://razorpay.com/docs/webhooks/validate-test) and
-[idempotent refunds](https://razorpay.com/docs/api/refunds/create-normal).
+### Online payments
+
+An owner can connect a Razorpay account through `POST /api/v1/staff/outlets/{outlet_id}/gateway-accounts`, rotate the webhook secret at the same path with `/webhook-secret` appended, and enable checkout through `PATCH /api/v1/staff/outlets/{outlet_id}/payment-settings`. The key secret is encrypted and the webhook secret is returned only on creation or rotation. Settings writes use `expected_version`.
+
+Owners can read or start a ₹1 merchant check at `/api/v1/staff/outlets/{outlet_id}/gateway-accounts/test-payment` using `GET` or `POST`. Starting uses an `Idempotency-Key`. Submit the Checkout confirmation to `POST /test-payment/{attempt_id}/confirm` under the same account path, or use `/test-payment/{attempt_id}/recheck` to refresh provider status. The attempt records browser confirmation and webhook evidence separately and has no bill or guest access. A live-mode test requires explicit confirmation and automatically queues a full refund on capture.
+
+Guests with table access use `GET /api/v1/bill/pay` to see the available balance. `POST /api/v1/bill/pay/attempts` reserves an amount and optional tip using an `Idempotency-Key`. The returned provider order opens Razorpay Checkout. `GET /api/v1/bill/pay/attempts/{id}` reads the current state. `POST` actions at `/confirm`, `/recheck`, and `/cancel` belong to the browser access that started the attempt. A verified capture settles the bill when the balance reaches zero. A late capture that exceeds the remaining balance is queued for a return.
+
+Razorpay sends signed events to `POST /api/v1/hooks/pay/{hook_slug}`. DineBridge validates the signature against the request body and deduplicates verified events. No raw payment payload is stored. Staff can view, recheck, or cancel an attempt through the outlet's `online-payments` routes. A credit note created with `via: "GATEWAY"` queues the bill's online tenders for return. Send only the offline portion in `refunds`. The note is issued after the online returns clear. Managers can return an online tip at `POST /api/v1/staff/bills/{bill_id}/tips/{tip_id}/refund`. Staff can read their own tip shares at `GET /api/v1/staff/outlets/{outlet_id}/my-tips?date=YYYY-MM-DD`. [Razorpay webhook validation](https://razorpay.com/docs/webhooks/validate-test)
 
 Guest email receipts use `POST /api/v1/bill/receipt` with `email`,
 `consent: true`, and the `receipt_email.consent_version` from the paid
@@ -235,3 +238,5 @@ guest bill. The same table access can request the copy after checkout
 for up to 24 hours after payment, subject to the access expiry. The 202
 response acknowledges the request and keeps duplicate and rate-capped
 recipients private.
+
+WhatsApp receipts use `POST /api/v1/bill/receipt/whatsapp` with `phone`, `consent: true`, and the `receipt_whatsapp.consent_version` on the paid guest bill. Owners, managers, and cashiers can make the same request for a guest from `POST /api/v1/staff/bills/{bill_id}/receipt/whatsapp`. These routes accept requests for 24 hours after payment. The 202 response acknowledges consent and the request without disclosing recipient or delivery details. Meta callbacks at `GET /api/v1/hooks/whatsapp` verify the webhook challenge and `POST` uses a signed body to record status and honor STOP requests. [Meta webhook documentation](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)

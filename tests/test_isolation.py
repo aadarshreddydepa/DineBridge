@@ -16,14 +16,17 @@ from tests import billing
 from tests.factory import make_staff, make_table, post, scan_and_order, set_ctx
 
 # Tables protected by RLS that have no tenant_id column of their own.
-NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry", "gst_state"}
+NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry", "gst_state",
+                  "whatsapp_receipt_suppression"}
 LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
-    "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group", "brand",
+    "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group",
+    "bill_whatsapp_receipt", "brand",
     "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
     "domain_event", "domain_mapping", "floor_duty", "game_match", "invoice_series", "item_variant", "line_modifier",
+    "gateway_account", "gateway_event", "gateway_refund", "outlet_payment_settings", "payment_attempt", "refund_request",
     "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
     "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
     "outlet_event_mutex", "outlet_games_settings", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
@@ -91,8 +94,9 @@ def test_every_table_is_protected():
     expected = set(_tenant_tables()) | NON_TENANT_RLS
     assert set(tables) - expected == {"schema_migration"}
     assert [name for name in sorted(expected) if not tables[name]["relrowsecurity"]] == []
-    # staff_credential_token has no policy on purpose: only definer functions reach it.
-    assert [name for name in sorted(expected - {"staff_credential_token"}) if tables[name]["policies"] == 0] == []
+    # These two tables have no policy on purpose: only definer functions reach them.
+    definer_only = {"staff_credential_token", "whatsapp_receipt_suppression"}
+    assert [name for name in sorted(expected - definer_only) if tables[name]["policies"] == 0] == []
 
 
 def _seed_every_tenant_table(r):
@@ -156,6 +160,9 @@ def _seed_every_tenant_table(r):
                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
                      WHERE b.id = %s""", [bill_id, bill_id])
     assert receipt and receipt["id"]
+    whatsapp = one("""SELECT reserve_bill_whatsapp(a.id, b.id, sha256('whatsapp isolation test'::bytea), 'v1') AS id
+                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id WHERE b.id = %s""", [bill_id])
+    assert whatsapp and whatsapp["id"]
 
 
 def _seed_rollup_tables(restaurant):
@@ -173,6 +180,29 @@ def _seed_rollup_tables(restaurant):
         owner.execute("""INSERT INTO report_progress_activity_day(tenant_id, outlet_id, business_date, actor_id, kind,
                                                                    bucket, samples, averaged_samples, sum_seconds)
                          VALUES (%s, %s, %s, %s, 'SERVED', -1, 2, 0, 0)""", (*scope, restaurant.owner_id))
+        _seed_gateway_tables(owner, restaurant)
+
+
+def _seed_gateway_tables(owner, restaurant):
+    merchant_id = uuid.uuid4()
+    scope = (restaurant.tenant_id, restaurant.outlet_id)
+    owner.execute("""INSERT INTO gateway_account(id, tenant_id, outlet_id, label, mode, public_key_id,
+                     api_secret_cipher, webhook_secret_cipher, hook_slug, created_by_id)
+                     VALUES (%s,%s,%s,'Fixture','TEST','rzp_test_fixture',%s,%s,%s,%s)""",
+                  [merchant_id, *scope, uuid.uuid4().bytes * 3, uuid.uuid4().bytes * 3, uuid.uuid4().hex, restaurant.owner_id])
+    bill_id, access_id = owner.execute("""SELECT b.id, a.id FROM bill b JOIN browser_access a ON a.visit_id = b.visit_id
+                                           WHERE b.outlet_id = %s LIMIT 1""", [restaurant.outlet_id]).fetchone()
+    attempt_id, = owner.execute("""INSERT INTO payment_attempt(tenant_id, outlet_id, bill_id, gateway_account_id,
+                          browser_access_id, amount_paise, idempotency_key)
+                          VALUES (%s,%s,%s,%s,%s,100,'isolation-payment') RETURNING id""",
+                                [*scope, bill_id, merchant_id, access_id]).fetchone()
+    owner.execute("""INSERT INTO gateway_event(tenant_id, outlet_id, gateway_account_id, body_sha256, kind)
+                     VALUES (%s,%s,%s,sha256(%s),'IGNORED')""", [*scope, merchant_id, uuid.uuid4().bytes])
+    request_id, = owner.execute("""INSERT INTO refund_request(tenant_id, outlet_id, kind, reason, idempotency_key)
+                                VALUES (%s,%s,'UNAPPLIED','Isolation fixture','isolation-refund') RETURNING id""", scope).fetchone()
+    owner.execute("""INSERT INTO gateway_refund(tenant_id, outlet_id, refund_request_id, attempt_id, gateway_account_id,
+                     automatic, provider_payment_id, amount_paise) VALUES (%s,%s,%s,%s,%s,true,'pay_fixture',100)""",
+                  [*scope, request_id, attempt_id, merchant_id])
 
 
 @pytest.mark.django_db(transaction=True)

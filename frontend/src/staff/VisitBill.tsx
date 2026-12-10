@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CreditCard, Download, Printer, Share2 } from 'lucide-react'
 import { api, apiUrl } from '../api'
 import BillView from '../billing/BillView'
+import WhatsAppReceipt from '../billing/WhatsAppReceipt'
 import { METHOD_LABEL, type BillDetail, type BillTemplate, type Blocker, type Payment, type VisitAdjustment, type VisitBill as VisitBillData } from '../billing/types'
 import { percent, rupees } from '../money'
 import { AdjustmentDialog, CreditNoteDialog, KIND_LABEL, ReverseDialog, ShareDialog, TipDialog, VoidDialog, kindsFor } from './BillDialogs'
@@ -145,11 +146,18 @@ export default function VisitBill({ visitId, me, canBill, canManage, tick, busy,
         {bill.status === 'ISSUED' && canManage && <button type="button" className="staff-secondary vb-action danger" disabled={busy} onClick={() => show({ kind: 'void' })} data-testid="void-bill">Cancel bill</button>}
         {bill.status === 'PAID' && canManage && !bill.credit_note && <button type="button" className="staff-secondary vb-action danger" disabled={busy} onClick={() => show({ kind: 'credit' })} data-testid="credit-note">Credit note</button>}
       </div>
+      {canBill && bill.status === 'PAID' && data.receipt_whatsapp && <WhatsAppReceipt key={bill.id}
+        staffBillId={bill.id} consentVersion={data.receipt_whatsapp.consent_version} restaurant={bill.seller.trade_name} />}
       {canManage && !bill.credit_note && standing.length > 0 && <ul className="vb-adjustments" data-testid="tenders">{standing.map(payment => <li key={payment.id}>
         <span><strong>{METHOD_LABEL[payment.method] || payment.method} · {rupees(payment.amount_paise)}</strong><small>{payment.reference || new Date(payment.received_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span>
-        <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => show({ kind: 'reverse', payment })} data-testid="reverse-payment">Reverse</button>
+        {!payment.method.endsWith('_ONLINE') && <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => show({ kind: 'reverse', payment })} data-testid="reverse-payment">Reverse</button>}
       </li>)}</ul>}
-      {data.tips.filter(tip => tip.amount_paise > 0 && !tip.reversed).map(tip => <p className="vb-hint" key={tip.id} data-testid="tip-row">Tip {rupees(tip.amount_paise)} ({METHOD_LABEL[tip.method] || tip.method}): {tip.shares.map(share => `${firstName(share.full_name)} ${rupees(share.amount_paise)}`).join(', ')}</p>)}
+      {!!data.online_pending_paise && <p className="vb-hint">Online payment in progress for {rupees(data.online_pending_paise)}.</p>}
+      {data.tips.filter(tip => tip.amount_paise > 0 && !tip.reversed).map(tip => <p className="vb-hint" key={tip.id} data-testid="tip-row">Tip {rupees(tip.amount_paise)} ({METHOD_LABEL[tip.method] || tip.method}): {tip.shares.map(share => `${firstName(share.full_name)} ${rupees(share.amount_paise)}`).join(', ')}
+        {canManage && tip.method.endsWith('_ONLINE') && <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => {
+          const reason = window.prompt(`Why are you returning this ${rupees(tip.amount_paise)} tip to its original payment method?`)?.trim()
+          if (reason) void run(() => api.post(`/api/v1/staff/bills/${bill.id}/tips/${tip.id}/refund`, { reason }, crypto.randomUUID()), 'Tip return requested.')
+        }}>Return tip</button>}</p>)}
     </>}
     {data.previous_bills.length > 0 && <div className="vb-previous" data-testid="previous-bills"><span className="staff-kicker">PREVIOUS BILLS</span>{data.previous_bills.map(previous => <p key={previous.id}>
       <span><strong>{previous.invoice_number}</strong> · cancelled · {rupees(previous.total_paise)}<small>{previous.void_reason}</small></span>
@@ -165,7 +173,7 @@ export default function VisitBill({ visitId, me, canBill, canManage, tick, busy,
     {open?.kind === 'reverse' && bill && <ReverseDialog bill={bill} payment={open.payment} busy={busy} error={refusal} onClose={close}
       onSubmit={(body, key) => void run(() => api.post<BillDetail>(`/api/v1/staff/payments/${open.payment.id}/reverse`, body, key), 'Payment reversed.')} />}
     {open?.kind === 'credit' && bill && <CreditNoteDialog bill={bill} busy={busy} error={refusal} onClose={close}
-      onSubmit={(body, key) => void run(() => api.post<BillDetail>(`/api/v1/staff/bills/${bill.id}/credit-note`, body, key), 'Credit note issued.')} />}
+      onSubmit={(body, key) => void run(() => api.post<BillDetail>(`/api/v1/staff/bills/${bill.id}/credit-note`, body, key), body.via === 'GATEWAY' ? 'Refund requested. The credit note follows when the online return clears.' : 'Credit note issued.')} />}
     {open?.kind === 'tip' && bill && <TipDialog billId={bill.id} servedBy={data.served_by} staff={data.staff} busy={busy} error={refusal} onClose={close}
       onSubmit={(body, key) => void run(() => api.post<BillDetail>(`/api/v1/staff/bills/${bill.id}/tips`, body, key), 'Tip recorded.')} />}
     {open?.kind === 'share' && bill && <ShareDialog link={open.link} busy={busy} error={refusal} onClose={close} onRevoke={revoke} />}

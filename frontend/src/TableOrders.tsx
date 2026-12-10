@@ -20,9 +20,9 @@ function statusOf(order: Order) {
 
 // "Your table": every order of the table's visit, whichever phone or team member placed it.
 // A table is one bill, so everyone at it sees everything ordered at it, notes included.
-export default function TableOrders({ view, bill, currency, loading, error, message, canCall, onBack, onCall, onBill }: {
+export default function TableOrders({ view, bill, currency, loading, error, message, canCall, onBack, onCall, onBill, onPaymentChange }: {
   view: TableView | null; bill: GuestBill | null; currency: string; loading: boolean; error: string; message: string; canCall: boolean
-  onBack: () => void; onCall: () => void; onBill: () => void
+  onBack: () => void; onCall: () => void; onBill: () => void; onPaymentChange: () => void
 }) {
   const orders = view?.orders || []
   const pending = view?.visit?.status === 'PENDING'
@@ -31,7 +31,7 @@ export default function TableOrders({ view, bill, currency, loading, error, mess
   const firstLoad = loading && !view
   // DineBridge issues this outlet's bills: the estimate, then the bill, replace the subtotal and the tax note.
   const billsHere = bill?.mode === 'DINEBRIDGE'
-  return <section className="orders-page" data-testid="table-orders">
+  return <section className="orders-page" data-testid="table-orders" data-visit-status={view?.visit?.status}>
     <button type="button" className="back-link" onClick={onBack}><ArrowLeft size={18} /> Back to menu</button>
     <span className="eyebrow">{view?.table_label ? `TABLE ${view.table_label}` : 'YOUR TABLE'}</span><h1>Your table</h1>
     <p className="orders-intro">Everything ordered at this table, from any phone. This page updates on its own.</p>
@@ -50,7 +50,7 @@ export default function TableOrders({ view, bill, currency, loading, error, mess
     </article>)}
     {!!orders.length && !billsHere && <div className="order-total table-total" data-testid="table-subtotal"><span>Table subtotal</span><strong>{formatMoney(view?.table_subtotal_paise || 0, currency)}</strong></div>}
     {!!orders.length && !billsHere && <p className="bill-note">Taxes and any service charges are handled by the restaurant at billing.</p>}
-    <GuestBillSection data={bill} />
+    <GuestBillSection data={bill} onPaymentChange={onPaymentChange} />
     <div className="order-actions"><button type="button" disabled={!canCall} onClick={onCall}><UtensilsCrossed size={17} /> Call a waiter</button>{!!orders.length && !pending && <button type="button" disabled={!canCall} onClick={onBill}><MenuIcon size={17} /> Ask for the bill</button>}</div>
     {message && <p className="service-message" role="status">{message}</p>}
   </section>

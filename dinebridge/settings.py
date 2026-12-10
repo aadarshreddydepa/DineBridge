@@ -1,5 +1,6 @@
 """DineBridge API settings. SQL migrations in db/ own the business schema."""
 import os
+import re
 from pathlib import Path
 
 import dj_database_url
@@ -44,9 +45,29 @@ EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DineBridge <staff@localhost>")
 
 GUEST_EMAIL_RECEIPTS = os.environ.get("GUEST_EMAIL_RECEIPTS") == "1"
+GUEST_WHATSAPP_RECEIPTS = os.environ.get("GUEST_WHATSAPP_RECEIPTS") == "1"
+WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
+WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
+WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
+WHATSAPP_GRAPH_VERSION = os.environ.get("WHATSAPP_GRAPH_VERSION", "v25.0") or "v25.0"
+WHATSAPP_TEMPLATE_NAME = os.environ.get("WHATSAPP_TEMPLATE_NAME", "bill_receipt_v1") or "bill_receipt_v1"
+WHATSAPP_TEMPLATE_LANGUAGE = os.environ.get("WHATSAPP_TEMPLATE_LANGUAGE", "en") or "en"
+ONLINE_PAYMENTS_ENABLED = os.environ.get("ONLINE_PAYMENTS_ENABLED") == "1"
+ALLOW_TEST_GATEWAY = DEBUG and os.environ.get("ALLOW_TEST_GATEWAY") == "1"
+RAZORPAY_SANDBOX_ENABLED = os.environ.get("RAZORPAY_SANDBOX_ENABLED") == "1"
+SECRETS_KEYS = os.environ.get("SECRETS_KEYS", "")
 RECEIPT_HASH_KEY = os.environ.get("RECEIPT_HASH_KEY", "")
-if GUEST_EMAIL_RECEIPTS and len(RECEIPT_HASH_KEY.encode()) < 32:
-    raise ImproperlyConfigured("Guest email receipts require a separate RECEIPT_HASH_KEY of at least 32 bytes")
+if (GUEST_EMAIL_RECEIPTS or GUEST_WHATSAPP_RECEIPTS) and len(RECEIPT_HASH_KEY.encode()) < 32:
+    raise ImproperlyConfigured("Guest receipts require a separate RECEIPT_HASH_KEY of at least 32 bytes")
+if GUEST_WHATSAPP_RECEIPTS and not (
+    re.fullmatch(r"[0-9]{1,64}", WHATSAPP_PHONE_NUMBER_ID)
+    and WHATSAPP_ACCESS_TOKEN and WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN
+    and re.fullmatch(r"v[1-9][0-9]{0,2}\.0", WHATSAPP_GRAPH_VERSION)
+    and re.fullmatch(r"[a-z0-9_]{1,128}", WHATSAPP_TEMPLATE_NAME)
+    and re.fullmatch(r"[a-z]{2,3}(?:_[A-Z]{2})?", WHATSAPP_TEMPLATE_LANGUAGE)
+):
+    raise ImproperlyConfigured("WhatsApp receipts require a Cloud API sender, access token, app secret, verification token and valid template settings")
 
 # The web process connects as the restricted role. manage.py sets DINEBRIDGE_DB_OWNER=1 so
 # management commands (bootstrap_tenant, seed_local_demo, staff_reset_link) connect as the owner.

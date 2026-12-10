@@ -83,7 +83,19 @@ services:
       COOKIE_SAMESITE: ${COOKIE_SAMESITE:-Lax}
       ASSET_BASE_URL: ${ASSET_BASE_URL:-}
       GUEST_EMAIL_RECEIPTS: ${GUEST_EMAIL_RECEIPTS:-0}
+      ONLINE_PAYMENTS_ENABLED: ${ONLINE_PAYMENTS_ENABLED:-0}
+      ALLOW_TEST_GATEWAY: ${ALLOW_TEST_GATEWAY:-0}
+      RAZORPAY_SANDBOX_ENABLED: ${RAZORPAY_SANDBOX_ENABLED:-0}
+      SECRETS_KEYS: ${SECRETS_KEYS:-}
       RECEIPT_HASH_KEY: ${RECEIPT_HASH_KEY:-}
+      GUEST_WHATSAPP_RECEIPTS: ${GUEST_WHATSAPP_RECEIPTS:-0}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-}
+      WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-}
+      WHATSAPP_TEMPLATE_LANGUAGE: ${WHATSAPP_TEMPLATE_LANGUAGE:-}
       STAFF_LINK_DELIVERY: ${STAFF_LINK_DELIVERY:-manual}
       EMAIL_HOST: ${EMAIL_HOST:-localhost}
       EMAIL_PORT: ${EMAIL_PORT:-587}
@@ -136,6 +148,24 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  payment-jobs:
+    profiles: [payments]
+    image: dinebridge-app
+    command: ["python", "manage.py", "run_payment_jobs"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *django
+      DJANGO_SECRET_KEY: unused-by-payment-worker
+      APP_DB_USER: dinebridge_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?}
+      SECRETS_KEYS: ${SECRETS_KEYS:-}
+      RAZORPAY_SANDBOX_ENABLED: ${RAZORPAY_SANDBOX_ENABLED:-0}
 
   # One-off tasks that need the database owner: migrations, set_app_password.py, manage.py commands.
   #   docker compose run --rm ops python db/migrate.py

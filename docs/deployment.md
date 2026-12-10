@@ -417,6 +417,21 @@ Playwright suite exercises both features when their environment flags are set.
 
 Apply migrations 034–039, then run `docker compose run --rm ops python manage.py backfill_stats` to prepare historical report activity. Run the same command periodically to fill newly closed or corrected business dates. Use `--outlet`, `--from`, and `--to` to scope a backfill. The reports read live activity for dates with missing or stale snapshots and read financial figures directly from the ledger.
 
+### Razorpay payments
+
+Apply migrations 040–044 before enabling checkout. Set `ONLINE_PAYMENTS_ENABLED=1` and provide `SECRETS_KEYS` to the API and the payment jobs service. The value is a comma-separated list of versioned AES keys such as `1:<URL-safe-base64-encoded-32-byte-key>`. Store it in the deployment's secret store and keep previous versions while any merchant credentials are encrypted with them. Keep `ALLOW_TEST_GATEWAY=1` limited to a disposable debug stack.
+
+Start the reconciliation service with `docker compose --profile payments up -d payment-jobs`. Use the equivalent AWS Compose manifest on that deployment. The service enumerates due work through the worker database role and processes only the selected tenant through the restricted app role. Leave the service running after disabling new checkout so it can reconcile older attempts and returns.
+
+In **Settings → Online payments**, connect the outlet's account. Register the displayed webhook URL and one-time secret in Razorpay, subscribing to `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed`, and `refund.failed`. Leave old webhook URLs configured while their attempts can still reconcile. Enable guest checkout after checking the merchant account, capture settings, and an end-to-end payment and refund in the merchant's sandbox. [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/)
+
+#### Verify the merchant sandbox
+
+1. Choose a designated outlet on a DineBridge staging deployment reachable through public HTTPS. Enable `RAZORPAY_SANDBOX_ENABLED=1` on the API and payment jobs. Keep `DJANGO_DEBUG=0` and guest online payments off for the outlet. [Razorpay webhook testing](https://razorpay.com/docs/webhooks/validate-test)
+2. Generate a Test Mode Key ID and Key Secret in the Razorpay Dashboard. As the outlet owner, enter them in DineBridge **Settings → Online payments → Connect Razorpay**. Use the API key only through that secure form. [Razorpay API keys](https://razorpay.com/docs/payments/dashboard/account-settings/api-keys)
+3. In the Razorpay **Test Mode** Dashboard, register the webhook URL and the one-time webhook secret shown by DineBridge. Subscribe to the payment and refund events listed above.
+4. Open **Test payment** in the outlet's payment settings and complete the ₹1 checkout using a Razorpay test method. Confirm the screen records the verified browser confirmation, capture, and signed webhook. Share the staging URL, outlet name, and test order reference when requesting verification. [Razorpay test checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/#2-test-integration)
+
 ### Guest email receipts
 
 After applying migration 033, set `GUEST_EMAIL_RECEIPTS=1` on the API and
@@ -432,3 +447,13 @@ database owner connection as the billing integrity command. It clears
 recipient fingerprints after 30 days and marks interrupted sends uncertain.
 The request reserves delivery before SMTP so a timeout or retry cannot
 automatically deliver a second copy.
+
+### WhatsApp receipts
+
+Apply migration 045. Set `GUEST_WHATSAPP_RECEIPTS=1` on the API and set the stable `RECEIPT_HASH_KEY`. Supply the platform WhatsApp Business phone number ID in `WHATSAPP_PHONE_NUMBER_ID`, the Cloud API token in `WHATSAPP_ACCESS_TOKEN`, and the Meta App Secret in `WHATSAPP_APP_SECRET`. Choose a separate random `WHATSAPP_VERIFY_TOKEN` for callback setup. Set `WHATSAPP_GRAPH_VERSION` to a supported Graph version if overriding the default. These values belong in the deployment's secret store. [Meta WhatsApp Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/)
+
+In WhatsApp Manager, approve `bill_receipt_v1` as an English (`en`) Utility template with a Document header. Its four positional body parameters are the restaurant trade name, invoice number, total, and business date, in that order. A matching body is `Your bill from {{1}}. Invoice {{2}} for {{3}}, dated {{4}}. Reply STOP to opt out.` Configure `WHATSAPP_TEMPLATE_NAME` or `WHATSAPP_TEMPLATE_LANGUAGE` if the approved values differ. DineBridge uploads the A4 PDF and attaches it to the message. [Meta message template reference](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-hsm)
+
+Set Meta's webhook callback to the public HTTPS `/api/v1/hooks/whatsapp` URL and enter the configured verification token. Subscribe the app to WhatsApp Business Account `messages` events for delivery status and STOP requests. To verify the deployment, request a receipt from a paid staging bill using an opted-in Meta test recipient and check the attached PDF and signed delivery callback. [Meta webhook setup](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
+
+Run `python manage.py prune_bill_whatsapp_receipts` daily through the `ops` service. DineBridge stores a keyed recipient fingerprint for deduplication and STOP suppression. The recipient's phone number and the attachment are sent to Meta and kept out of DineBridge storage. If a send's outcome is uncertain, a retry of the same request will not send a second message.

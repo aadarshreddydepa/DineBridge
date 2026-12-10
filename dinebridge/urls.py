@@ -3,9 +3,10 @@ from django.conf.urls.static import static
 from django.urls import path
 
 from api import admin_views, ai_views, floor_views, media_views, reports, team_views, views
-from api.billing import views as billing_views
+from api.billing import views as billing_views, whatsapp_views
 from api.games import staff_views as games_staff
 from api.games import views as games
+from api.gateway import account_views, merchant_test_views, views as online
 
 
 urlpatterns = [
@@ -21,7 +22,16 @@ urlpatterns = [
     path("api/v1/service-requests", views.service_requests),
     path("api/v1/table", views.guest_table),
     path("api/v1/bill", billing_views.guest_bill),
+    path("api/v1/bill/pay", online.checkout),
+    path("api/v1/bill/pay/attempts", online.start),
+    path("api/v1/bill/pay/attempts/<uuid:attempt_id>", online.detail),
+    path("api/v1/bill/pay/attempts/<uuid:attempt_id>/confirm", online.confirm),
+    path("api/v1/bill/pay/attempts/<uuid:attempt_id>/cancel", online.cancel),
+    path("api/v1/bill/pay/attempts/<uuid:attempt_id>/recheck", online.recheck),
+    path("api/v1/hooks/pay/<str:hook_slug>", online.webhook),
     path("api/v1/bill/receipt", billing_views.guest_bill_receipt),
+    path("api/v1/bill/receipt/whatsapp", whatsapp_views.guest_receipt),
+    path("api/v1/hooks/whatsapp", whatsapp_views.webhook),
     path("api/v1/bill/pdf", billing_views.guest_bill_pdf),
     path("api/v1/shared-bills/<str:token>", billing_views.shared_bill),
     path("api/v1/events/stream", views.guest_event_stream),
@@ -53,6 +63,16 @@ urlpatterns = [
     path("api/v1/staff/memberships/<uuid:membership_id>", team_views.membership_update),
     path("api/v1/staff/memberships/<uuid:membership_id>/reset-link", team_views.membership_reset_link),
     path("api/v1/staff/outlets", views.staff_outlets),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/payment-settings", account_views.payment_settings),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts", account_views.connect),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts/webhook-secret", account_views.rotate_webhook),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts/test-payment", merchant_test_views.merchant_test),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts/test-payment/<uuid:attempt_id>/confirm", merchant_test_views.confirm),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts/test-payment/<uuid:attempt_id>/recheck", merchant_test_views.recheck),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments", online.history),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/my-tips", online.my_tips),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments/<uuid:attempt_id>/cancel", online.staff_cancel),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments/<uuid:attempt_id>/recheck", online.staff_recheck),
     path("api/v1/staff/outlets/<uuid:outlet_id>/tables", views.staff_tables),
     path("api/v1/staff/outlets/<uuid:outlet_id>/catalogue", views.staff_catalogue),
     path("api/v1/staff/outlets/<uuid:outlet_id>/description-draft", ai_views.description_draft),
@@ -112,10 +132,12 @@ urlpatterns = [
     path("api/v1/staff/adjustments/<uuid:adjustment_id>", billing_views.adjustment_remove),
     path("api/v1/staff/outlets/<uuid:outlet_id>/bills", billing_views.outlet_bills),
     path("api/v1/staff/bills/<uuid:bill_id>", billing_views.bill_detail),
+    path("api/v1/staff/bills/<uuid:bill_id>/receipt/whatsapp", whatsapp_views.staff_receipt),
     path("api/v1/staff/bills/<uuid:bill_id>/pdf", billing_views.bill_pdf),
     path("api/v1/staff/bills/<uuid:bill_id>/payments", billing_views.bill_payments),
     path("api/v1/staff/payments/<uuid:payment_id>/reverse", billing_views.payment_reverse),
     path("api/v1/staff/bills/<uuid:bill_id>/tips", billing_views.bill_tips),
+    path("api/v1/staff/bills/<uuid:bill_id>/tips/<uuid:tip_id>/refund", online.return_tip),
     path("api/v1/staff/bills/<uuid:bill_id>/void", billing_views.bill_void),
     path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
     path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),

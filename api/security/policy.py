@@ -213,16 +213,17 @@ def guest_route(methods, *, limit=None, allow_revoked_for=(), stream=False, pdf=
     return decorate
 
 
-def public_route(methods, *, tenant_from=None, limit=limits.PUBLIC_DEFAULT, pdf=False):
+def public_route(methods, *, tenant_from=None, limit=limits.PUBLIC_DEFAULT, pdf=False, signed_hook=False):
     """View signature unchanged. tenant_from="outlet" sets the tenant context from the outlet_id kwarg.
-    pdf=True for a view that returns a PDF (see _PdfMedia)."""
+    pdf=True for a view that returns a PDF (see _PdfMedia). A signed hook verifies its own provider signature."""
 
     def decorate(view):
         @wraps(view)
         def handler(request, *args, **kwargs):
-            rejection = _csrf_rejection(request)
-            if rejection is not None:
-                return rejection
+            if not signed_hook:
+                rejection = _csrf_rejection(request)
+                if rejection is not None:
+                    return rejection
             if limit is not None:
                 limit.hit(limits.client_ip(request))
             if tenant_from == "outlet":
@@ -232,6 +233,8 @@ def public_route(methods, *, tenant_from=None, limit=limits.PUBLIC_DEFAULT, pdf=
                 TenantContext.set(tenant_id=found["tenant_id"])
             return view(request, *args, **kwargs)
 
-        return _declare("public", methods, handler, pdf=pdf)
+        result = _declare("public", methods, handler, pdf=pdf)
+        result.signed_hook = signed_hook
+        return result
 
     return decorate
