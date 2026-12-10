@@ -5,14 +5,15 @@ the authenticated access (api/games/config.py::gate), never from a request. A re
 match ID, and every function here checks that the caller's room is one of the match's.
 
 Every write is a compare-and-set. A move is never retried: the loser of a race gets STALE_SEQ and
-the current view. Nothing here touches PostgreSQL.
+the current view. Finished matches are recorded separately from ordering.
 """
 import secrets
 from dataclasses import dataclass
 
 from api.errors import DomainError
-from api.games import clock, players
+from api.games import clock, history, players
 from api.games import match as rules
+from api.games.content import quiz
 from api.games.store import get_store
 
 ROOM_SECONDS = 12 * 60 * 60     # the longest a browser access lives
@@ -63,6 +64,8 @@ def _enter(room, store):
     the first time)."""
     for _ in range(ATTEMPTS):
         doc = store.get(room.key)
+        if doc and doc.get("blocked"):
+            raise DomainError("GAMES_OFF", "Games are not available at this table.", 409, {"reason": "TABLE_BLOCKED"})
         if doc is not None and room.access_id in doc["players"]:
             return doc
         new = {"v": 1, "players": {}, "match_id": None} if doc is None else \
@@ -126,6 +129,7 @@ def _save(store, room, old, new):
     if not store.cas(_match_key(new["match_id"]), old["v"], new, MATCH_SECONDS, (room.channel, _signal(old, new))):
         return None
     if new["status"] == "ENDED":
+        history.record(new)
         _live(store, room, remove=new["match_id"])
         # The table's summary changed too: it may start another game.
         store.publish(room.channel, {"t": "table"})
@@ -222,9 +226,18 @@ def create(room, game, offered, again=None):
         match = {**rules.new(secrets.token_urlsafe(16), game, room.ref, me["id"], now), "v": 1}
         if previous and previous["players"]:
             match["players"] = list(previous["players"])
+        updated = {**doc, "v": doc["v"] + 1, "match_id": match["match_id"]}
+        if game == "QUICK_QUIZ":
+            seen = set(doc.get("quiz_seen", ()))
+            questions = quiz.pick(seen, secrets.token_hex(16))
+            selected = {question.id for question in questions}
+            if selected & seen:
+                seen.clear()
+            updated["quiz_seen"] = sorted(seen | selected)
+            match["quiz_questions"] = [question.for_engine() for question in questions]
         _live(store, room, add=match["match_id"])
         store.cas(_match_key(match["match_id"]), None, match, MATCH_SECONDS)
-        if store.cas(room.key, doc["v"], {**doc, "v": doc["v"] + 1, "match_id": match["match_id"]}, ROOM_SECONDS,
+        if store.cas(room.key, doc["v"], updated, ROOM_SECONDS,
                      (room.channel, {"t": "table"})):
             return rules.view(match, me["id"], _nicknames(doc), now)
         # Someone at the table changed the room meanwhile (perhaps started a game): look again.
@@ -281,12 +294,26 @@ def change_pause(room, match_id, seq, action):
     return _change(room, match_id, change)
 
 
+def _answer_round(match, player, now, seq, choice, round_number):
+    state = match["state"]
+    if match["game"] != "QUICK_QUIZ" or state is None:
+        raise rules.Refused("ILLEGAL_MOVE", "This game does not accept quiz answers.", 422)
+    if seq > match["v"] or type(round_number) is not int or round_number != state["round"] + 1:
+        raise rules.Refused("STALE_SEQ", "The game has moved on.")
+    return rules.move(match, player, {"answer": choice}, now)
+
+
 def move(room, match_id, seq, move):
-    """One move, made against version `seq`. Applied only if that is still the stored version."""
+    """Board moves use an exact version. Independent quiz answers can share a round."""
+    if isinstance(move, dict) and set(move) == {"answer", "round"}:
+        return _change(room, match_id, lambda match, me, now: _answer_round(
+            match, me, now, seq, move["answer"], move["round"]))
     store, now = get_store(), clock.now()
     doc = _enter(room, store)
     me, names = _me(doc, room)["id"], _nicknames(doc)
     match = _fetch(store, room, match_id)
+    if match["game"] == "QUICK_QUIZ":
+        raise DomainError("INVALID_REQUEST", "A quiz answer requires the round number.", 400)
 
     def stale():
         current = _current(store, room, match_id, now)
@@ -322,7 +349,7 @@ def react(room, match_id, emoji):
     store.publish(room.channel, {"t": "react", "m": match_id, "p": me, "e": emoji})
 
 
-def close_room(room, reason):
+def close_room(room, reason, actor_id=None):
     """End the room's live match, if it has one: the visit closed, or games were switched off."""
     store, now = get_store(), clock.now()
     doc = store.get(room.key)
@@ -332,6 +359,73 @@ def close_room(room, reason):
         match = store.get(_match_key(doc["match_id"]))
         if match is None or match["status"] == "ENDED":
             return False
-        if _save(store, room, match, rules.end(match, reason, now)) is not None:
+        if _finish_room_match(store, room, match, reason, now, actor_id):
             return True
     return False
+
+
+def _finish_room_match(store, room, match, reason, now, actor_id):
+    ended = rules.end(match, reason, now)
+    if actor_id:
+        ended["ended_by_id"] = str(actor_id)
+    return _save(store, room, match, ended) is not None
+
+
+def outlet_matches(tenant_id, outlet_id):
+    store, now = get_store(), clock.now()
+    scope = Room(str(tenant_id), str(outlet_id), "")
+    live = store.get(scope.live_key) or {"matches": {}}
+    for match_id in live["matches"]:
+        match = store.get(_match_key(match_id))
+        if not match or match["status"] == "ENDED" or (match["tenant_id"], match["outlet_id"]) != (scope.tenant_id, scope.outlet_id):
+            continue
+        room = Room(scope.tenant_id, scope.outlet_id, match["rooms"][0])
+        current = _current(store, room, match_id, now)
+        if current["status"] != "ENDED":
+            yield current
+
+
+def live_players(match):
+    store = get_store()
+    room = Room(match["tenant_id"], match["outlet_id"], match["rooms"][0])
+    doc = store.get(room.key)
+    names = _nicknames(doc) if doc else {}
+    return [names.get(player, "Player") for player in match["players"]]
+
+
+def end_by_staff(tenant_id, outlet_id, match_id, actor_id):
+    scope = Room(str(tenant_id), str(outlet_id), "")
+    store, now = get_store(), clock.now()
+    live = store.get(scope.live_key) or {"matches": {}}
+    if match_id in live["matches"]:
+        for _ in range(ATTEMPTS):
+            state = store.get(_match_key(match_id))
+            if (not state or state["status"] == "ENDED"
+                    or (state["tenant_id"], state["outlet_id"]) != (scope.tenant_id, scope.outlet_id)):
+                break
+            room = Room(scope.tenant_id, scope.outlet_id, state["rooms"][0])
+            if _finish_room_match(store, room, state, "STAFF_ENDED", now, actor_id):
+                return room.visit_id
+        else:
+            raise _busy()
+    raise DomainError("MATCH_NOT_FOUND", "This outlet has no live game with that ID.", 404)
+
+
+def is_blocked(room):
+    doc = get_store().get(room.key)
+    return bool(doc and doc.get("blocked"))
+
+
+def block_room(room, actor_id):
+    store = get_store()
+    for _ in range(ATTEMPTS):
+        doc = store.get(room.key)
+        if doc and doc.get("blocked"):
+            close_room(room, "STAFF_ENDED", actor_id)
+            return False
+        new = {**(doc or {"players": {}, "match_id": None}),
+               "v": doc["v"] + 1 if doc else 1, "blocked": True}
+        if store.cas(room.key, doc["v"] if doc else None, new, ROOM_SECONDS, (room.channel, {"t": "table"})):
+            close_room(room, "STAFF_ENDED", actor_id)
+            return True
+    raise _busy()

@@ -191,12 +191,14 @@ Event delivery, guest event scoping, photo storage in a bucket, backups with res
 ### Outlet reports
 
 With reports enabled, an outlet owner or manager can request
-`GET /api/v1/staff/outlets/{outlet_id}/reports/{sales|payments|tax}`. Use `from` and
+`GET /api/v1/staff/outlets/{outlet_id}/reports/{overview|sales|payments|tax|items|hours}`. Use `from` and
 `to` to set an inclusive range of up to 400 business dates. Both default to
 the outlet's current business date. Sales can be grouped by `day`, `week`
 or `month` using `grain`. The response includes integer paise, period rows
 and totals. Tax groups frozen bill figures by GST rate and SAC and lists issued
-and cancelled document numbers. Credit notes use their own business date. Adding `/export` downloads the same figures as CSV.
+and cancelled document numbers. Credit notes use their own business date. Overview includes daily totals and an equal-length prior period when that comparison has data. Items break down quantities and sales by dish. Rush hours groups activity by local hour and business weekday. Adding `/export` downloads the same figures as CSV.
+
+A tenant-wide owner can use `GET /api/v1/staff/tenants/{tenant_id}/reports/overview` and its `/export` endpoint for group totals and a breakdown by outlet. For omitted dates, the group overview uses the latest current business date across active outlets.
 
 ### Table games
 
@@ -204,13 +206,14 @@ With games enabled, `GET /api/v1/games` returns the available catalogue and
 the caller's table match. `PUT /api/v1/games/me` sets or suggests a nickname.
 `POST /api/v1/games/matches` accepts `game` and an optional `again` match ID
 for a rematch. Match actions include `join`, `start`, `leave`, `moves`, `tick`,
-`pause`, `resume` and `reactions`. Moves, pauses and resumes require the
-current match sequence number. The separate `GET /api/v1/games/stream`
+`pause`, `resume` and `reactions`. Pauses, resumes and board-game moves require the
+current match sequence number. Quick Quiz answers send `move: {answer, round}` with a one-based round number and lock once per player per round. Opponents' choices and the correct answer are revealed when the round ends. The separate `GET /api/v1/games/stream`
 sends signals to reload the view for the current visit.
 
 Outlet owners and managers can read games settings at
 `GET /api/v1/staff/outlets/{outlet_id}/games` and change them using
-`PATCH /api/v1/staff/outlets/{outlet_id}/games/settings`.
+`PATCH /api/v1/staff/outlets/{outlet_id}/games/settings`. The outlet read also returns live matches and anonymous counts from the past 30 days. Waiters see only the live count.
+Owners and managers can end a live match with `POST /api/v1/staff/outlets/{outlet_id}/games/matches/{match_id}/end` or block games for the current table visit with `POST /api/v1/staff/tables/{table_id}/games/block`. Completed game history excludes nicknames, scores, and moves.
 
 When `STAFF_LINK_DELIVERY=email`, the team setup and reset endpoints return
 `delivery` and `email_hint` in place of the one-time URL. The delivery value

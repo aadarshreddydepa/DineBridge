@@ -130,4 +130,6 @@ def gate(access):
         except StoreUnavailable:
             pass
         raise games_off(reason)
+    if service.is_blocked(room):
+        raise games_off("TABLE_BLOCKED")
     return room, found

@@ -6,7 +6,7 @@ type QuietHours = { days: number[]; from: string; to: string }
 type Settings = { enabled: boolean; games: string[]; quiet_hours: QuietHours[]; paused_until: string | null; version: number }
 type GamesResponse = { settings: Settings; available: { enabled: boolean; reason: string | null } }
 
-const GAMES = [['PAIRS', 'Pairs'], ['FOUR_IN_A_ROW', 'Four in a Row']]
+const GAMES = [['PAIRS', 'Pairs'], ['FOUR_IN_A_ROW', 'Four in a Row'], ['QUICK_QUIZ', 'Quick Quiz']]
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 export default function GamesSettings({ outletId }: { outletId: string }) {

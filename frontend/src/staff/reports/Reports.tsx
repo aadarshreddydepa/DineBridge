@@ -2,15 +2,17 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, apiUrl } from '../../api'
 import { rupees } from '../../money'
 import { METHOD_LABEL } from '../../billing/types'
+import { GroupOverview, HoursReport, ItemsReport, OverviewReport } from './OperatingReports'
 import TaxReport, { type TaxDocument } from './TaxReport'
 import './reports.css'
 
-type ReportName = 'sales' | 'payments' | 'tax'
+const TABS = [['overview', 'Overview'], ['sales', 'Sales'], ['payments', 'Payments'], ['tax', 'Tax'], ['items', 'Items'], ['hours', 'Rush hours']] as const
+type ReportName = typeof TABS[number][0]
 type DateRange = { from: string; to: string; grain: string }
 type Values = Record<string, number>
 type Report = DateRange & {
   today: string; totals: Values; rows: Record<string, number | string>[]
-  documents?: TaxDocument[]; tax_totals?: Record<string, Values>
+  outlets?: Record<string, number | string>[]; comparison?: Values | null; documents?: TaxDocument[]; tax_totals?: Record<string, Values>
 }
 
 const SALES_COLUMNS = [
@@ -27,14 +29,16 @@ const PAYMENT_LABELS: Record<string, string> = { PAYMENT: 'Payment', REFUND: 'Re
 const EMPTY_RANGE: DateRange = { from: '', to: '', grain: 'day' }
 const show = (field: string, value: number) => field.endsWith('_paise') ? rupees(value) : value.toLocaleString('en-IN')
 
-export default function Reports({ outletId }: { outletId: string }) {
-  const [name, setName] = useState<ReportName>('sales')
+export default function Reports({ outletId, tenantId }: { outletId: string; tenantId?: string }) {
+  const [allOutlets, setAllOutlets] = useState(false)
+  const [name, setName] = useState<ReportName>('overview')
   const [range, setRange] = useState(EMPTY_RANGE)
   const [draft, setDraft] = useState(EMPTY_RANGE)
   const [result, setResult] = useState<{ path: string; report: Report } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
-  const path = `/api/v1/staff/outlets/${outletId}/reports/${name}`
+  const path = allOutlets && tenantId ? `/api/v1/staff/tenants/${tenantId}/reports/overview`
+    : `/api/v1/staff/outlets/${outletId}/reports/${name}`
   const params = new URLSearchParams({ grain: range.grain })
   if (range.from) params.set('from', range.from)
   if (range.to) params.set('to', range.to)
@@ -75,13 +79,20 @@ export default function Reports({ outletId }: { outletId: string }) {
 
   const exportLink = report && apiUrl(`${path}/export?${new URLSearchParams({ from: report.from, to: report.to, grain: report.grain })}`)
   return <section className="staff-panel reports-panel">
-    <div className="staff-panel-head"><h2>Outlet reports</h2></div>
+    <div className="staff-panel-head"><h2>{allOutlets ? 'Restaurant group reports' : 'Outlet reports'}</h2></div>
+    {tenantId && <div className="staff-form reports-scope">
+      <label>Report scope<select value={allOutlets ? 'all' : 'outlet'} onChange={event => {
+        setAllOutlets(event.target.value === 'all')
+        if (event.target.value === 'all') setName('overview')
+      }}>
+        <option value="outlet">This outlet</option><option value="all">All outlets</option>
+      </select></label>
+    </div>}
     <div className="reports-controls">
-      <div className="reports-tabs" aria-label="Report">
-        <button type="button" className="staff-secondary" aria-pressed={name === 'sales'} onClick={() => setName('sales')}>Sales</button>
-        <button type="button" className="staff-secondary" aria-pressed={name === 'payments'} onClick={() => setName('payments')}>Payments</button>
-        <button type="button" className="staff-secondary" aria-pressed={name === 'tax'} onClick={() => setName('tax')}>Tax</button>
-      </div>
+      {!allOutlets && <div className="reports-tabs" aria-label="Report">
+        {TABS.map(([key, label]) => <button type="button" className="staff-secondary" key={key}
+          aria-pressed={name === key} onClick={() => setName(key)}>{label}</button>)}
+      </div>}
       <form className="staff-form" onSubmit={apply}>
         <label>From<input type="date" required value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
         <label>To<input type="date" required min={draft.from || undefined} value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
@@ -95,8 +106,12 @@ export default function Reports({ outletId }: { outletId: string }) {
     {error && <p className="staff-alert error" role="alert">{error}</p>}
     {report && <>
       {exportLink && <a className="staff-secondary reports-export" href={exportLink} download>Download CSV</a>}
-      {name === 'tax' && report.tax_totals ? <TaxReport rows={report.rows} documents={report.documents || []}
-        totals={report.tax_totals} net={report.totals} /> : <>
+      {allOutlets ? <GroupOverview outlets={report.outlets || []} totals={report.totals} />
+        : name === 'tax' && report.tax_totals ? <TaxReport rows={report.rows} documents={report.documents || []}
+        totals={report.tax_totals} net={report.totals} />
+        : name === 'overview' ? <OverviewReport rows={report.rows} totals={report.totals} comparison={report.comparison || null} />
+        : name === 'items' ? <ItemsReport rows={report.rows} totals={report.totals} />
+        : name === 'hours' ? <HoursReport rows={report.rows} totals={report.totals} /> : <>
         <div className="reports-totals">
           {(name === 'sales' ? [['net_sales_paise', 'Sales before tax'], ['billed_paise', 'Billed'], ['collected_paise', 'Collected'], ['outstanding_paise', 'Outstanding']]
             : [['collected_paise', 'Collected'], ['tips_paise', 'Tips']]).map(([field, label]) =>

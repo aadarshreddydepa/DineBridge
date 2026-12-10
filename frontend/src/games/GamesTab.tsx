@@ -3,10 +3,11 @@ import { games, GameError } from './api'
 import { useGameStream } from './useGameStream'
 import Pairs from './Pairs'
 import FourInARow from './FourInARow'
+import QuickQuiz from './QuickQuiz'
 import { REACTIONS, type GamesSummary, type MatchView, type Signal } from './types'
 import './games.css'
 
-const GAME_NAMES: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row' }
+const GAME_NAMES: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz' }
 const ENDINGS: Record<string, string> = {
   FINISHED: '', ABANDONED: 'Everyone left the game.', EXPIRED: 'The game ran out of time.',
   VISIT_CLOSED: 'Thanks for playing!', SWITCHED_OFF: 'Games are taking a break.', STAFF_ENDED: 'The restaurant has ended this game.',
@@ -149,7 +150,7 @@ export default function GamesTab() {
       <ul className="games-scores" data-testid="scores">{shown.players.map(player => <li key={player.player_id} className={shown.turn === player.player_id ? 'turn' : ''}>
         <span>{player.nickname}{player.player_id === me.player_id ? ' (you)' : ''}{player.away ? ' · away' : ''}</span>
         {reactions[player.player_id] && <span className="games-reaction" aria-label="reaction">{reactions[player.player_id]}</span>}
-        {shown.game === 'PAIRS' && shown.status !== 'LOBBY' && <strong>{player.score}</strong>}
+        {shown.game !== 'FOUR_IN_A_ROW' && shown.status !== 'LOBBY' && <strong>{player.score}</strong>}
       </li>)}</ul>
 
       {shown.status === 'LOBBY' && <div className="games-row">
@@ -159,10 +160,15 @@ export default function GamesTab() {
       </div>}
 
       {shown.status === 'PLAYING' && <>
-        <p className="games-turn" aria-live="polite" data-testid="turn"><strong>{turnName}</strong>{seconds != null && <span className="games-timer"> · {seconds}s</span>}</p>
-        {shown.game === 'PAIRS'
-          ? <Pairs view={shown} busy={busy || !shown.you.joined} onFlip={cell => void run(() => games.move(shown.match_id, shown.seq, { flip: cell }))} />
-          : <FourInARow view={shown} busy={busy || !shown.you.joined} onDrop={column => void run(() => games.move(shown.match_id, shown.seq, { drop: column }))} />}
+        {shown.game === 'QUICK_QUIZ'
+          ? <QuickQuiz view={shown} seconds={seconds} busy={busy} onAnswer={(answer, round) =>
+            void run(() => games.move(shown.match_id, shown.seq, { answer, round }))} />
+          : <>
+            <p className="games-turn" aria-live="polite" data-testid="turn"><strong>{turnName}</strong>{seconds != null && <span className="games-timer"> · {seconds}s</span>}</p>
+            {shown.game === 'PAIRS'
+              ? <Pairs view={shown} busy={busy || !shown.you.joined} onFlip={cell => void run(() => games.move(shown.match_id, shown.seq, { flip: cell }))} />
+              : <FourInARow view={shown} busy={busy || !shown.you.joined} onDrop={column => void run(() => games.move(shown.match_id, shown.seq, { drop: column }))} />}
+          </>}
         {shown.you.joined && <div className="games-row reactions" aria-label="Reactions">
           {REACTIONS.map(reaction => <button type="button" key={reaction.code} className="games-button reaction" aria-label={reaction.label} onClick={() => { games.react(shown.match_id, reaction.code).catch(() => {}) }}>{reaction.picture}</button>)}
         </div>}
@@ -186,7 +192,7 @@ export default function GamesTab() {
         <FourInARow view={shown} busy onDrop={() => {}} />}
       {shown.status === 'ENDED' && <div className="games-result" role="status" data-testid="result">
         {['FINISHED', 'FORFEIT'].includes(shown.result?.reason || '') && shown.result
-          ? <p><strong>{shown.game === 'PAIRS' && shown.players.length === 1 ? `Done in ${shown.result.turns} turns!` : winners.length === 0 ? 'Draw' : winners.length > 1 ? `${winners.map(id => names[id] || 'Someone').join(' and ')} share the win!` : `${winners[0] === me.player_id ? 'You win' : `${names[winners[0]] || 'Someone'} wins`}!`}</strong></p>
+          ? <p><strong>{shown.game === 'PAIRS' && shown.players.length === 1 ? `Done in ${shown.result.turns} turns!` : shown.game === 'QUICK_QUIZ' && shown.players.length === 1 ? `You scored ${shown.players[0].score} points!` : winners.length === 0 ? 'Draw' : winners.length > 1 ? `${winners.map(id => names[id] || 'Someone').join(' and ')} share the win!` : `${winners[0] === me.player_id ? 'You win' : `${names[winners[0]] || 'Someone'} wins`}!`}</strong></p>
           : <p>{ENDINGS[shown.result?.reason || ''] || 'The game has ended.'}</p>}
         <div className="games-row">
           <button type="button" className="games-button primary" data-testid="play-again" disabled={busy} onClick={() => void run(() => games.create(shown.game, shown.match_id))}>Play again</button>

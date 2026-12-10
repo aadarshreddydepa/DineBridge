@@ -4,9 +4,9 @@ Pure, like the engines: every function takes the match and the time and returns 
 object when nothing changed. Nothing here stores anything or raises a version: api/games/service.py
 does both, once per stored change.
 """
-from api.games.engines import four, pairs
+from api.games.engines import four, pairs, quiz
 
-ENGINES = {"PAIRS": pairs, "FOUR_IN_A_ROW": four}
+ENGINES = {"PAIRS": pairs, "FOUR_IN_A_ROW": four, "QUICK_QUIZ": quiz}
 CATALOGUE = {game: {"min": engine.MIN_PLAYERS, "max": engine.MAX_PLAYERS} for game, engine in ENGINES.items()}
 LOBBY_SECONDS = 180      # a match nobody starts
 IDLE_SECONDS = 300       # a match nobody touches
@@ -82,8 +82,10 @@ def start(match, player, now, seed):
         return match
     if len(match["players"]) < CATALOGUE[match["game"]]["min"]:
         raise Refused("ILLEGAL_MOVE", "More players are needed to start.", 422, "TOO_FEW")
-    state = ENGINES[match["game"]].new_game(match["players"], seed, now)
-    return {**match, "status": "PLAYING", "state": state, "started_at": now, "changed_at": now}
+    prepared = dict(match)
+    options = {"questions": prepared.pop("quiz_questions")} if match["game"] == "QUICK_QUIZ" else {}
+    state = ENGINES[match["game"]].new_game(match["players"], seed, now, **options)
+    return {**prepared, "status": "PLAYING", "state": state, "started_at": now, "players_at_start": len(match["players"]), "changed_at": now}
 
 
 def move(match, player, move, now):

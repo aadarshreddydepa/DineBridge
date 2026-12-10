@@ -8,7 +8,7 @@ from django.db import OperationalError, transaction
 from django.http import HttpResponse
 from rest_framework.response import Response
 
-from api import tax_report
+from api import operating_reports, tax_report
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -80,8 +80,9 @@ SALES_FIELDS = (
     "credited_tax_paise", "net_sales_paise", "collected_paise", "outstanding_paise",
 )
 QUERIES = {"sales": SALES, "payments": PAYMENTS}
-REPORTS = frozenset((*QUERIES, "tax"))
+REPORTS = frozenset((*QUERIES, *operating_reports.READERS, "tax"))
 REPORT_LIMIT = limits.Limit("report", 60, 60)
+TENANT_LIMIT = limits.Limit("report_tenant", 20, 60)
 EXPORT_LIMIT = limits.Limit("report_export", 20, 3600)
 
 
@@ -92,8 +93,7 @@ def _day(value):
     return day
 
 
-def _report(request, outlet_id, report):
-    today = one("SELECT outlet_business_date(%s, now()) AS day", [outlet_id])["day"]
+def _date_range(request, today):
     try:
         start = _day(request.query_params["from"]) if "from" in request.query_params else today
         end = _day(request.query_params["to"]) if "to" in request.query_params else today
@@ -105,13 +105,21 @@ def _report(request, outlet_id, report):
     if (end - start).days >= 400:
         raise DomainError("RANGE_TOO_LONG", "Choose a range of up to 400 days.", 422)
 
-    dates = {"from": start, "to": end, "today": today, "grain": grain}
+    return {"from": start, "to": end, "today": today, "grain": grain}
+
+
+def _report(request, outlet_id, report):
+    today = one("SELECT outlet_business_date(%s, now()) AS day", [outlet_id])["day"]
+    dates = _date_range(request, today)
+    start, end, grain = dates["from"], dates["to"], dates["grain"]
     parameters = {"outlet": outlet_id, "start": start, "end": end, "grain": grain}
     try:
         with transaction.atomic():
             execute("SET LOCAL statement_timeout = '3s'")
             if report == "tax":
                 return {**dates, **tax_report.read(parameters)}
+            if report in operating_reports.READERS:
+                return {**dates, **operating_reports.READERS[report](parameters)}
             raw = all_rows(QUERIES[report], parameters)
     except OperationalError as exc:
         if getattr(exc.__cause__, "sqlstate", None) != "57014":
@@ -157,6 +165,8 @@ def outlet_export(request, principal, target, outlet_id, report):
         writer.writerow(("Total", *(result["totals"][field] for field in SALES_FIELDS)))
     elif report == "tax":
         tax_report.write_csv(writer, result)
+    elif report in operating_reports.READERS:
+        operating_reports.write_csv(writer, report, result)
     else:
         writer.writerow(("method", "kind", "entries", "amount_paise"))
         writer.writerows((row["method"], row["kind"], row["entries"], row["amount_paise"]) for row in result["rows"])
@@ -167,5 +177,50 @@ def outlet_export(request, principal, target, outlet_id, report):
           after={"report": report, "from": start.isoformat(), "to": end.isoformat(), "grain": result["grain"]})
     response = HttpResponse("\ufeff" + buffer.getvalue(), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{report}_{start}_{end}.csv"'
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _group_overview(request, tenant_id):
+    today = one("""SELECT coalesce(max(outlet_business_date(id, now())), now()::date) AS day
+                   FROM outlet WHERE tenant_id = %s AND active""", [tenant_id])["day"]
+    dates = _date_range(request, today)
+    try:
+        with transaction.atomic():
+            execute("SET LOCAL statement_timeout = '3s'")
+            result = operating_reports.tenant_overview(tenant_id, dates["from"], dates["to"])
+    except OperationalError as exc:
+        if getattr(exc.__cause__, "sqlstate", None) != "57014":
+            raise
+        raise DomainError("REPORT_TIMEOUT", "This report took too long. Try a shorter date range.", 503) from exc
+    return {**dates, **result}
+
+
+@staff_route(["GET"], entity="tenant", scope="tenant", roles={"OWNER"})
+def tenant_overview(request, principal, target, tenant_id):
+    _check("overview")
+    TENANT_LIMIT.hit(principal.id)
+    response = Response(_group_overview(request, tenant_id))
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@staff_route(["GET"], entity="tenant", scope="tenant", roles={"OWNER"})
+def tenant_overview_export(request, principal, target, tenant_id):
+    _check("overview")
+    EXPORT_LIMIT.hit(principal.id)
+    result = _group_overview(request, tenant_id)
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer)
+    fields = operating_reports.OVERVIEW_FIELDS
+    writer.writerow(("outlet", *fields))
+    writer.writerows((operating_reports.csv_text(row["outlet_name"]), *(row[field] for field in fields))
+                     for row in result["outlets"])
+    writer.writerow(("Total", *(result["totals"][field] for field in fields)))
+    start, end = result["from"], result["to"]
+    audit(target.tenant_id, None, principal.id, "report.exported", "tenant", tenant_id,
+          after={"report": "overview", "from": start.isoformat(), "to": end.isoformat()})
+    response = HttpResponse("\ufeff" + buffer.getvalue(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="all-outlets_{start}_{end}.csv"'
     response["Cache-Control"] = "private, no-store"
     return response

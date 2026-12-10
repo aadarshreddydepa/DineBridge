@@ -408,11 +408,11 @@ keeps the copyable one-time link available for local and demo environments.
 ### Optional outlet features
 
 Set `GAMES_ENABLED=1` to make the Games panel available to owners and managers. Each outlet
-starts with games off. An authorized staff member can enable Pairs or Four in a Row, set quiet hours or pause
-play from Settings. Ordering and billing use their own event stream.
+starts with games off. Owners and managers can enable Pairs, Four in a Row, or Quick Quiz,
+set quiet hours, and pause play from Settings. The Games panel shows live matches and recent activity counts. Staff with management access can end a match or block games for a table's current visit. Ordering and billing use their own event stream.
 
-Set `REPORTS_ENABLED=1` to show the Sales, Payments and Tax reports to owners and managers of
-an outlet. The reports read the billing ledger on demand and offer a CSV export. The standalone
+Set `REPORTS_ENABLED=1` to show Overview, Sales, Payments, Tax, Items, and Rush hours to owners and managers of
+an outlet. Tenant-wide owners can also open a group overview. The reports read billing and service records on demand and offer a CSV export. Migration 031 builds the service activity index concurrently. The standalone
 Playwright suite exercises both features when their environment flags are set.
 
 ### Guest email receipts

@@ -3,7 +3,7 @@ import ast
 from pathlib import Path
 
 GAMES = Path(__file__).resolve().parent.parent / "api" / "games"
-PURE = {"engines/pairs.py", "engines/__init__.py", "players.py", "match.py", "clock.py", "content/words.py",
+PURE = {"engines/pairs.py", "engines/four.py", "engines/quiz.py", "content/quiz.py", "engines/__init__.py", "players.py", "match.py", "clock.py", "content/words.py",
         "content/__init__.py"}
 # What the package may take from the rest of the API. From api.services: the visit binding for
 # everyone, and the audit and event writers for the staff settings module alone.

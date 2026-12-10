@@ -45,6 +45,7 @@ def test_two_phones_at_one_table_play_a_whole_game(alpha, game_clock):
     assert lobby["enabled"] is True and lobby["match"] is None and lobby["versus"] == {"enabled": False, "challenge": None}
     assert lobby["catalogue"] == [
         {"game": "PAIRS", "min": 1, "max": 6}, {"game": "FOUR_IN_A_ROW", "min": 2, "max": 6},
+        {"game": "QUICK_QUIZ", "min": 1, "max": 8},
     ]
     assert put(first, f"{GAMES}/me", {"nickname": "Ravi"}).json() == {"player_id": lobby["me"]["player_id"], "nickname": "Ravi"}
     them = second.get(GAMES).json()
@@ -120,7 +121,7 @@ def test_table_against_table_is_off_by_default_and_has_no_routes_yet(alpha, game
         assert guest.get(GAMES + path).status_code == 404 and post(guest, GAMES + path, {"game": "QUIZ_DUEL"}).status_code == 404
     # A game the outlet does not offer, or that does not exist, cannot be started.
     assert refused(post(guest, f"{GAMES}/matches", {"game": "QUIZ_DUEL"})) == (422, "ILLEGAL_MOVE", None)
-    enable_games(alpha, games=["QUICK_QUIZ"])
+    enable_games(alpha, games=["QUIZ_DUEL"])
     assert guest.get(GAMES).json()["catalogue"] == []
     assert refused(post(guest, f"{GAMES}/matches", {"game": "PAIRS"})) == (422, "ILLEGAL_MOVE", None)
 
@@ -293,7 +294,7 @@ def test_a_move_reads_postgresql_three_times_and_writes_nothing(alpha, game_cloc
         assert statement.lstrip().upper().startswith("SELECT") and "FOR UPDATE" not in statement.upper()
         for ordering in ("orders", "order_line", "domain_event", "outlet_event_mutex", "service_request", "delivery_task"):
             assert ordering not in statement
-    # A whole game later: no event, no audit row, no outbox entry, nothing in PostgreSQL at all.
+    # A whole game later, only its anonymous summary was written.
     while stored(view["match_id"])["status"] == "PLAYING":
         game_clock.tick(1)
         seq = stored(view["match_id"])["v"]
@@ -302,7 +303,7 @@ def test_a_move_reads_postgresql_three_times_and_writes_nothing(alpha, game_cloc
     put(guest, f"{GAMES}/me", {"nickname": "Ravi"})
     set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("""SELECT (SELECT count(*) FROM domain_event) AS events, (SELECT count(*) FROM audit_event) AS audits,
-                         (SELECT count(*) FROM game_match) AS matches""") == before
+                         (SELECT count(*) FROM game_match) AS matches""") == {**before, "matches": before["matches"] + 1}
     assert one("SELECT count(*) AS n FROM outlet_games_settings WHERE version > 1")["n"] == 0
 
 

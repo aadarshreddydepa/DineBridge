@@ -28,8 +28,8 @@ def game_route(methods, *, limit=None, stream=False):
     def decorate(view):
         @wraps(view)
         def handler(request, principal, **kwargs):
-            room, found = config.gate(principal.access)
             try:
+                room, found = config.gate(principal.access)
                 return view(request, principal, room, found["games"], **kwargs)
             except StoreUnavailable as exc:
                 raise _unavailable() from exc
@@ -143,6 +143,8 @@ def _still_playing(tenant_id, access_id, room):
         if access is not None:
             try:
                 reason = None if config.gate(access)[0].key == room.key else "VISIT_CLOSED"
+            except StoreUnavailable:
+                return "SWITCHED_OFF"
             except DomainError as off:
                 if off.code == "GAMES_OFF" and off.details["reason"] in SWITCHES or off.status == 404:
                     reason = "SWITCHED_OFF"

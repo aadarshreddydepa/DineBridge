@@ -6,7 +6,7 @@ export type MatchStatus = 'LOBBY' | 'PLAYING' | 'PAUSED' | 'ENDED'
 export interface MatchPlayer { player_id: string; nickname: string; score: number; away: boolean }
 export interface MatchView {
   match_id: string
-  game: 'PAIRS' | 'FOUR_IN_A_ROW'
+  game: 'PAIRS' | 'FOUR_IN_A_ROW' | 'QUICK_QUIZ'
   mode: 'TABLE' | 'VERSUS'
   status: MatchStatus
   seq: number
@@ -18,6 +18,13 @@ export interface MatchView {
   you: { player_id: string; joined: boolean }
   limits: { min: number; max: number }
   result?: { reason: string; winners: string[]; scores: Record<string, number>; turns: number }
+  round?: number
+  rounds?: number
+  phase?: 'QUESTION' | 'REVEAL'
+  question?: { text: string; options: string[] }
+  your_choice?: number | null
+  answered?: string[]
+  correct?: number
   cards?: Card[]
   grid?: (Side | null)[][]
   side_to_move?: Side | null

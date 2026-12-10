@@ -99,3 +99,101 @@ def test_tax_report_uses_frozen_bill_groups_and_keeps_cancelled_numbers(alpha, s
     assert exported.status_code == 200
     assert exported.content.startswith(b"\xef\xbb\xbfkind,registration_type,rate_bp,hsn_sac")
     assert void_number.encode() in exported.content
+
+
+def test_items_reconcile_with_sales_and_escape_spreadsheet_text(alpha, settings):
+    from api.db import execute
+
+    settings.REPORTS_ENABLED = True
+    billing.enable_billing(alpha)
+    billing.billed_visit(alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    execute("UPDATE menu_item SET name = '=SUM(1,2)' WHERE id = %s", [alpha.item_id])
+    owner = Client()
+    login(owner, alpha.owner_email)
+    root = f"/api/v1/staff/outlets/{alpha.outlet_id}/reports"
+    result = owner.get(f"{root}/items")
+    assert result.status_code == 200, result.content
+    items = result.json()
+    assert items["totals"]["net_paise"] == owner.get(f"{root}/sales").json()["totals"]["net_paise"]
+    assert items["totals"]["billed_units"] == items["totals"]["served_units"] == 2
+    response = owner.get(f"{root}/items/export")
+    assert response.status_code == 200 and b"'=SUM(1,2)" in response.content
+
+
+def test_rush_hours_reconciles_orders_units_bills_and_sales(alpha, settings):
+    settings.REPORTS_ENABLED = True
+    billing.enable_billing(alpha)
+    billing.billed_visit(alpha)
+    owner = Client()
+    login(owner, alpha.owner_email)
+    root = f"/api/v1/staff/outlets/{alpha.outlet_id}/reports"
+    result = owner.get(f"{root}/hours")
+    assert result.status_code == 200, result.content
+    hours = result.json()
+    assert len(hours["rows"]) == 24
+    assert all(row["business_days"] == 1 for row in hours["rows"])
+    assert hours["totals"] == {"orders": 1, "ordered_units": 2, "bills": 1,
+                              "net_sales_paise": owner.get(f"{root}/sales").json()["totals"]["net_sales_paise"]}
+    assert owner.get(f"{root}/hours/export").status_code == 200
+
+
+def test_overview_matches_paid_ledger_and_order_totals(alpha, settings):
+    settings.REPORTS_ENABLED = True
+    billing.enable_billing(alpha)
+    _, bill_id = billing.billed_visit(alpha)
+    billing.pay(alpha, bill_id)
+    owner = Client()
+    login(owner, alpha.owner_email)
+    root = f"/api/v1/staff/outlets/{alpha.outlet_id}/reports"
+    response = owner.get(f"{root}/overview")
+    assert response.status_code == 200, response.content
+    report = response.json()
+    assert report["comparison"] is None and len(report["rows"]) == 1
+    assert report["totals"]["orders"] == 1 and report["totals"]["ordered_units"] == 2
+    sales = owner.get(f"{root}/sales").json()["totals"]
+    for field in ("net_sales_paise", "bills", "billed_paise", "collected_paise", "outstanding_paise"):
+        assert report["totals"][field] == sales[field]
+
+
+def test_tenant_overview_is_owner_only_and_sums_sibling_outlets(alpha, beta, settings):
+    from dataclasses import replace
+
+    from api.db import execute
+    from tests.factory import make_outlet_row
+
+    settings.REPORTS_ENABLED = True
+    billing.enable_billing(alpha)
+    _, first = billing.billed_visit(alpha)
+    billing.pay(alpha, first)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    sibling_id = make_outlet_row(alpha.tenant_id, alpha.brand_id, "sibling")
+    offering = one("""INSERT INTO outlet_offering(tenant_id, brand_id, outlet_id, variant_id, price_paise)
+                      VALUES (%s, %s, %s, %s, 29900) RETURNING id""",
+                   [alpha.tenant_id, alpha.brand_id, sibling_id, alpha.variant_id])["id"]
+    sibling = replace(alpha, outlet_id=sibling_id, offering_id=offering)
+    _, qr = make_table(sibling, "Sibling table")
+    billing.enable_billing(sibling, invoice_prefix="SIB")
+    billing.billed_visit(sibling, qr_raw=qr)
+    billing.enable_billing(beta)
+    billing.billed_visit(beta)
+
+    owner = Client()
+    login(owner, alpha.owner_email)
+    root = f"/api/v1/staff/tenants/{alpha.tenant_id}/reports/overview"
+    response = owner.get(root)
+    assert response.status_code == 200, response.content
+    report = response.json()
+    assert {row["outlet_id"] for row in report["outlets"]} == {str(alpha.outlet_id), str(sibling_id)}
+    assert report["totals"]["bills"] == 2
+    assert report["totals"]["net_sales_paise"] == 2 * billing.BASE["taxable_paise"]
+    assert report["totals"]["collected_paise"] == report["totals"]["outstanding_paise"] == billing.BASE["total_paise"]
+    assert owner.get(f"{root}/export").status_code == 200
+    assert owner.get(f"/api/v1/staff/tenants/{beta.tenant_id}/reports/overview").status_code == 403
+
+    user_id, _ = make_staff(alpha, "MANAGER", "outlet-only@alpha.invalid")
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    execute("UPDATE staff_membership SET role = 'OWNER' WHERE user_id = %s", [user_id])
+    outlet_owner = Client()
+    login(outlet_owner, "outlet-only@alpha.invalid")
+    assert outlet_owner.get(root).status_code == 403

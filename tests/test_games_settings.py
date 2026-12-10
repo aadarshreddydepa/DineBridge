@@ -156,7 +156,9 @@ def test_only_this_outlets_managers_reach_the_settings(alpha, beta):
     _, manager = member(alpha, "MANAGER", "mohan")
     stranger = staff_client(beta.owner_email)
     anonymous = Client()
-    for client, status in ((waiter, 403), (kitchen, 403), (cashier, 403), (elsewhere, 403), (stranger, 403),
+    assert waiter.get(games_url(alpha)).json() == {"live_count": 0}
+    assert patch(waiter, games_url(alpha) + "/settings", {"enabled": True}).status_code == 403
+    for client, status in ((kitchen, 403), (cashier, 403), (elsewhere, 403), (stranger, 403),
                            (anonymous, 401)):
         assert client.get(games_url(alpha)).status_code == status
         assert patch(client, games_url(alpha) + "/settings", {"enabled": True}).status_code == status

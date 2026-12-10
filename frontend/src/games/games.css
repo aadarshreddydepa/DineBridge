@@ -37,3 +37,8 @@
 .four-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; background: #fffefb; }
 .four-cell.filled { background: var(--brand); }
 .four-cell.ring { border: 3px solid var(--brand); }
+.quiz-question { padding: 14px 0; }
+.quiz-meta { display: flex; justify-content: space-between; gap: 8px; }
+.quiz-options { display: grid; gap: 8px; margin: 10px 0; }
+.quiz-options button { text-align: start; white-space: normal; }
+.quiz-options [aria-pressed="true"] { border: 2px solid var(--brand); }

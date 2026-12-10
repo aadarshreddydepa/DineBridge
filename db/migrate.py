@@ -2,9 +2,11 @@
 
 import os
 from pathlib import Path
+import re
 import sys
 
 import psycopg
+from psycopg import sql
 from dotenv import load_dotenv
 
 
@@ -31,6 +33,21 @@ def connection_options(dbname=None):
     return options
 
 
+def _apply_index(conn, version, index, statement):
+    """Apply one concurrent index statement and recover a failed build on the next run."""
+    if not conn.autocommit:
+        raise RuntimeError(f"{version} requires an autocommit connection")
+    qualified = f"public.{index}"
+    entry = conn.execute("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(%s)", [qualified]).fetchone()
+    if entry is not None and not entry[0]:
+        conn.execute(sql.SQL("DROP INDEX CONCURRENTLY {}").format(sql.Identifier("public", index)))
+    conn.execute(statement)
+    valid = conn.execute("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(%s)", [qualified]).fetchone()
+    if valid != (True,):
+        raise RuntimeError(f"{version} did not build a valid {qualified} index")
+    conn.execute("INSERT INTO schema_migration(version) VALUES (%s) ON CONFLICT DO NOTHING", [version])
+
+
 def apply_migrations(conn, log=print):
     migrations = sorted(MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql"))
     if not migrations:
@@ -41,7 +58,13 @@ def apply_migrations(conn, log=print):
         if migration.stem in applied:
             log(f"Already applied: {migration.stem}")
             continue
-        conn.execute(migration.read_text())
+        source = migration.read_text()
+        first, _, body = source.partition("\n")
+        marker = re.fullmatch(r"-- index-concurrently: ([a-z][a-z0-9_]*)", first)
+        if marker:
+            _apply_index(conn, migration.stem, marker[1], body)
+        else:
+            conn.execute(source)
         log(f"Applied: {migration.stem}")
 
 

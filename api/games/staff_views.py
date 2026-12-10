@@ -1,12 +1,15 @@
 """Staff routes for games. Changing the switches is business state: audit and event, one transaction."""
+from datetime import UTC, datetime
+
 from django.conf import settings
 from django.db import transaction
 from psycopg.types.json import Jsonb
 from rest_framework.response import Response
 
-from api.db import one
+from api.db import all_rows, one
 from api.errors import DomainError
-from api.games import config
+from api.games import config, history, service
+from api.games.store import StoreUnavailable
 from api.games.inputs import GamesSettingsInput
 from api.security import limits
 from api.security.policy import MANAGERS, staff_route
@@ -31,11 +34,40 @@ def _plain(row):
             "updated_at": row["updated_at"].isoformat()}
 
 
-@staff_route(["GET"], entity="outlet", roles=MANAGERS)
+@staff_route(["GET"], entity="outlet", roles=MANAGERS | {"WAITER"})
 def games(request, principal, target, outlet_id):
     _require_deployment()
-    return Response(_body(outlet_id, one(f"SELECT {COLUMNS} FROM outlet_games_settings WHERE outlet_id = %s",
-                                         [outlet_id])))
+    manager = bool(target.roles & MANAGERS)
+    try:
+        matches = list(service.outlet_matches(target.tenant_id, outlet_id))
+        if not manager:
+            return Response({"live_count": len(matches)})
+        live = _labelled_matches(outlet_id, matches)
+        available = True
+    except StoreUnavailable:
+        if not manager:
+            return Response({"live_count": None})
+        live, available = [], False
+    row = one(f"SELECT {COLUMNS} FROM outlet_games_settings WHERE outlet_id = %s", [outlet_id])
+    return Response({**_body(outlet_id, row), "live": live, "live_available": available,
+                     "counts_30d": history.counts(outlet_id)})
+
+
+def _labelled_matches(outlet_id, matches):
+    visits = [match["rooms"][0] for match in matches]
+    tables = {str(row["visit_id"]): row for row in all_rows("""
+        SELECT v.id AS visit_id, t.id AS table_id, t.label FROM dining_visit v
+        JOIN dining_table t ON t.id = v.table_id WHERE v.outlet_id = %s AND v.id = ANY(%s::uuid[])
+        """, [outlet_id, visits])} if visits else {}
+    return [{"match_id": match["match_id"], "game": match["game"], "mode": match["mode"],
+             "status": match["status"], "table_id": tables[match["rooms"][0]]["table_id"],
+             "tables": [tables[match["rooms"][0]]["label"]], "players": service.live_players(match),
+             "started_at": datetime.fromtimestamp(match["started_at"], UTC) if match["started_at"] else None}
+            for match in matches if match["rooms"][0] in tables]
+
+
+def _games_unavailable():
+    return DomainError("GAMES_UNAVAILABLE", "Games are temporarily unavailable.", 503)
 
 
 @staff_route(["PATCH"], entity="outlet", roles=MANAGERS, limit=limits.GAMES_CONFIG)
@@ -69,3 +101,38 @@ def games_settings(request, principal, target, outlet_id):
         append_event(target.tenant_id, outlet_id, "outlet.games_settings_updated", {"outlet_id": str(outlet_id)})
     config.forget(outlet_id)
     return Response(_body(outlet_id, after))
+
+
+@staff_route(["POST"], entity="outlet", roles=MANAGERS, limit=limits.GAMES_CONFIG)
+def end_match(request, principal, target, outlet_id, match_id):
+    _require_deployment()
+    try:
+        visit_id = service.end_by_staff(target.tenant_id, outlet_id, match_id, principal.id)
+    except StoreUnavailable as exc:
+        raise _games_unavailable() from exc
+    visit = one("SELECT table_id FROM dining_visit WHERE id = %s", [visit_id])
+    details = {"match_id": match_id, "table_id": str(visit["table_id"])}
+    with transaction.atomic():
+        audit(target.tenant_id, outlet_id, principal.id, "games.match_ended", "visit", visit_id, after=details)
+        append_event(target.tenant_id, outlet_id, "games.match_ended_by_staff", details)
+    return Response({"ended": True})
+
+
+@staff_route(["POST"], entity="table", roles=MANAGERS, limit=limits.GAMES_CONFIG)
+def block_table(request, principal, target, table_id):
+    _require_deployment()
+    visit = one("""SELECT id FROM dining_visit WHERE table_id = %s AND status IN ('OPEN','CHECKOUT')
+                    AND outlet_id = %s""", [table_id, target.outlet_id])
+    if not visit:
+        raise DomainError("NO_VISIT", "This table has no active visit to remove from games.", 409)
+    room = service.Room(str(target.tenant_id), str(target.outlet_id), str(visit["id"]))
+    try:
+        changed = service.block_room(room, principal.id)
+    except StoreUnavailable as exc:
+        raise _games_unavailable() from exc
+    if changed:
+        details = {"table_id": str(table_id)}
+        with transaction.atomic():
+            audit(target.tenant_id, target.outlet_id, principal.id, "games.table_blocked", "table", table_id, after=details)
+            append_event(target.tenant_id, target.outlet_id, "games.table_blocked", details)
+    return Response({"table_id": table_id, "blocked": True})

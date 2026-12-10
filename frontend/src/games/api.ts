@@ -36,6 +36,6 @@ export const games = {
   create: (game: string, again?: string) => call<MatchView>('POST', '/matches', { game, again }),
   view: (id: string) => call<MatchView>('GET', `/matches/${id}`),
   act: (id: string, action: 'join' | 'leave' | 'start' | 'tick' | 'pause' | 'resume', seq: number) => call<MatchView>('POST', `/matches/${id}/${action}`, { seq }),
-  move: (id: string, seq: number, move: { flip: number } | { drop: number }) => call<MatchView>('POST', `/matches/${id}/moves`, { seq, move }),
+  move: (id: string, seq: number, move: { flip: number } | { drop: number } | { answer: number; round: number }) => call<MatchView>('POST', `/matches/${id}/moves`, { seq, move }),
   react: (id: string, emoji: string) => call<void>('POST', `/matches/${id}/reactions`, { emoji }),
 }
