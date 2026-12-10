@@ -25,6 +25,8 @@ const opened: BrowserContext[] = []
 export async function newContext(browser: Browser, viewport = DESKTOP, storageState?: Session): Promise<BrowserContext> {
   const phone = viewport.width < 600
   const context = await browser.newContext({ baseURL: BASE_URL, viewport, isMobile: phone, hasTouch: phone, storageState })
+  // Exercise the product on the local stack without depending on the Google Fonts CDN.
+  await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
   opened.push(context)
   return context
 }
