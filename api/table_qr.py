@@ -9,7 +9,7 @@ from django.conf import settings
 
 def table_qr_token(table_id, nonce):
     message = b"dinebridge-table-qr-v1:" + table_id.bytes + bytes(nonce)
-    digest = hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).digest()
+    digest = hmac.new(settings.QR_SIGNING_KEY.encode(), message, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 

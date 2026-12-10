@@ -15,11 +15,16 @@ dependencies = [
   "uvicorn-worker>=0.4,<1",
   "pillow>=11,<13",
   "pillow-heif>=1.8,<2",
+  "redis>=5",
 ]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "pytest-django>=4.10,<5"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "dinebridge.settings"
+DJANGO_SETTINGS_MODULE = "dinebridge.settings_test"
 python_files = ["test_*.py"]
+testpaths = ["tests"]
+pythonpath = ["."]
+django_debug_mode = "keep"
+markers = ["concurrency: commits real rows; uses threads"]

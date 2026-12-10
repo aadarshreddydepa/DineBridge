@@ -6,13 +6,11 @@ from urllib.request import Request, urlopen
 
 from django.conf import settings
 from rest_framework import serializers
-from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from api.auth import require_tenant_role
-from api.csrf import require_csrf
-from api.db import one
 from api.errors import DomainError
+from api.security import limits
+from api.security.policy import MANAGERS, staff_route
 
 
 class DescriptionDraftInput(serializers.Serializer):
@@ -25,13 +23,8 @@ def _response_text(payload):
     return (choices[0].get("message", {}).get("content") or "").strip() if choices else ""
 
 
-@api_view(["POST"])
-@require_csrf
-def description_draft(request, outlet_id):
-    outlet = one("SELECT tenant_id FROM outlet WHERE id = %s AND active", [outlet_id])
-    if not outlet:
-        raise DomainError("OUTLET_NOT_FOUND", "Outlet not found.", 404)
-    require_tenant_role(request, outlet["tenant_id"], {"OWNER", "MANAGER"})
+@staff_route(["POST"], entity="outlet", roles=MANAGERS, scope="tenant", limit=limits.AI_DRAFT)
+def description_draft(request, principal, target, outlet_id):
     serializer = DescriptionDraftInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     if not settings.GROQ_API_KEY:

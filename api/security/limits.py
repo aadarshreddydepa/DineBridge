@@ -1,0 +1,80 @@
+"""Fixed-window rate limits stored in the Django cache (Redis in production)."""
+import hashlib
+import ipaddress
+import logging
+import time
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.core.cache import cache
+
+from api.errors import DomainError
+
+logger = logging.getLogger(__name__)
+
+
+def client_ip(request):
+    """The address added by our outermost trusted proxy, or the socket peer when there is none."""
+    meta = getattr(request, "META", {})
+    forwarded = [part.strip() for part in meta.get("HTTP_X_FORWARDED_FOR", "").split(",") if part.strip()]
+    trusted = settings.TRUSTED_PROXY_COUNT
+    if trusted and len(forwarded) >= trusted:
+        return _bucket(forwarded[-trusted])
+    return _bucket(meta.get("REMOTE_ADDR", ""))
+
+
+def _bucket(address):
+    """IPv6 customers hold a whole /64, so they are counted per /64. Anything unparseable is kept as is."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if ip.version == 4:
+        return address
+    if ip.ipv4_mapped:  # ::ffff:a.b.c.d would otherwise put every IPv4 client into one /64
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address)
+
+
+@dataclass(frozen=True)
+class Limit:
+    scope: str
+    limit: int
+    window: int  # seconds
+    fail_closed: bool = False
+
+    def hit(self, ident):
+        now = time.time()
+        digest = hashlib.sha256(str(ident).encode()).hexdigest()[:32]
+        key = f"rl:{self.scope}:{digest}:{int(now // self.window)}"
+        try:
+            cache.add(key, 0, timeout=self.window)
+            try:
+                count = cache.incr(key)
+            except ValueError:  # the key expired between add and incr
+                cache.set(key, 1, timeout=self.window)
+                count = 1
+        except Exception:
+            logger.exception("Rate limiter unavailable for scope %s", self.scope)
+            if self.fail_closed:
+                raise DomainError("LIMITER_UNAVAILABLE", "Sign-in is temporarily unavailable. Try again shortly.", 503)
+            return
+        if count > self.limit:
+            retry_after = self.window - int(now % self.window)
+            raise DomainError("RATE_LIMITED", f"Too many requests. Try again in {retry_after} seconds.",
+                              429, {"retry_after": retry_after})
+
+
+LOGIN_IP = Limit("login_ip", 20, 60, fail_closed=True)
+LOGIN_EMAIL = Limit("login_email", 10, 900, fail_closed=True)  # keyed on email + client address
+LOGIN_EMAIL_GLOBAL = Limit("login_email_global", 100, 900, fail_closed=True)  # email alone: distributed guessing
+PASSWORD_SETUP = Limit("password_setup", 10, 60, fail_closed=True)
+PASSWORD_CHANGE = Limit("password_change", 10, 900, fail_closed=True)  # keyed on the staff user
+QR_SCAN = Limit("qr_scan", 120, 60)
+ORDER = Limit("order", 10, 60)
+SERVICE_REQUEST = Limit("service_request", 6, 60)
+UPLOAD = Limit("upload", 30, 3600)
+AI_DRAFT = Limit("ai_draft", 20, 3600)
+GUEST_DEFAULT = Limit("guest", 120, 60)
+STAFF_DEFAULT = Limit("staff", 600, 60)
+PUBLIC_DEFAULT = Limit("public", 1200, 60)

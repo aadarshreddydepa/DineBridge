@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 
@@ -19,6 +20,8 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "api.security.context.tenant_context_middleware",
 ]
 ROOT_URLCONF = "dinebridge.urls"
 ASGI_APPLICATION = "dinebridge.asgi.application"
@@ -28,18 +31,31 @@ USE_TZ = True
 TIME_ZONE = "UTC"
 APPEND_SLASH = False
 
-if os.environ.get("DATABASE_URL"):
-    DATABASES = {"default": dj_database_url.parse(os.environ["DATABASE_URL"], conn_max_age=60)}
-else:
-    DATABASES = {"default": {
+# The web process connects as the restricted role. manage.py sets DINEBRIDGE_DB_OWNER=1 so
+# management commands (bootstrap_tenant, seed_local_demo, staff_reset_link) connect as the owner.
+OWNER_MODE = os.environ.get("DINEBRIDGE_DB_OWNER") == "1"
+# /healthz answers 503 when the web process can bypass row-level security (APP_DB_USER left
+# empty). Set to 1 only for the first deploy step, where this code runs before migration 009.
+ALLOW_OWNER_DB_ROLE = os.environ.get("ALLOW_OWNER_DB_ROLE") == "1"
+
+
+def _database():
+    url = (os.environ.get("OWNER_DATABASE_URL") if OWNER_MODE else None) or os.environ.get("DATABASE_URL")
+    if url:
+        return dj_database_url.parse(url, conn_max_age=60)
+    app_user = None if OWNER_MODE else os.environ.get("APP_DB_USER")
+    return {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "dinebridge"),
-        "USER": os.environ.get("POSTGRES_USER", "dinebridge"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
+        "USER": app_user or os.environ.get("POSTGRES_USER", "dinebridge"),
+        "PASSWORD": os.environ.get("APP_DB_PASSWORD", "") if app_user else os.environ.get("POSTGRES_PASSWORD", ""),
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-    }}
+    }
+
+
+DATABASES = {"default": _database()}
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
@@ -60,7 +76,40 @@ SECURE_REFERRER_POLICY = "no-referrer"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://127.0.0.1:5173").rstrip("/")
 QR_PUBLIC_BASE_URL = os.environ.get("QR_PUBLIC_BASE_URL", "").rstrip("/")
+# Defaults to SECRET_KEY so already-printed QR codes keep working. Set it explicitly (to the
+# current SECRET_KEY value) before ever rotating DJANGO_SECRET_KEY.
+QR_SIGNING_KEY = os.environ.get("QR_SIGNING_KEY") or SECRET_KEY
 ASSET_BASE_URL = os.environ.get("ASSET_BASE_URL", "")
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "uploads"))
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
+
+# How many reverse proxies we run in front of the API (Caddy = 1). 0 trusts only the socket address.
+# Behind a proxy, 0 would put every client into one rate-limit bucket, so production must say.
+if not DEBUG and "TRUSTED_PROXY_COUNT" not in os.environ:
+    raise ImproperlyConfigured(
+        "TRUSTED_PROXY_COUNT must be set explicitly when DJANGO_DEBUG=0 (0 only if the API is reached directly)")
+TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
+
+REDIS_URL = os.environ.get("REDIS_URL", "")
+if REDIS_URL:
+    CACHES = {"default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+        # Without timeouts a stalled Redis would hang every request instead of failing open.
+        "OPTIONS": {"socket_connect_timeout": 0.5, "socket_timeout": 0.5},
+    }}
+elif DEBUG:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+else:
+    # A per-process cache would give every worker its own rate-limit counters.
+    raise ImproperlyConfigured("REDIS_URL is required when DJANGO_DEBUG=0")
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+]
+
+X_FRAME_OPTIONS = "DENY"
+SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG

@@ -1,0 +1,58 @@
+import logging
+import uuid
+from unittest.mock import patch
+
+from django.test import override_settings
+
+from api.table_qr import table_qr_token
+
+
+def test_qr_tokens_use_the_dedicated_key():
+    table_id, nonce = uuid.uuid4(), b"n" * 32
+    with override_settings(SECRET_KEY="django-secret", QR_SIGNING_KEY="qr-key"):
+        original = table_qr_token(table_id, nonce)
+    with override_settings(SECRET_KEY="rotated-django-secret", QR_SIGNING_KEY="qr-key"):
+        assert table_qr_token(table_id, nonce) == original
+    with override_settings(SECRET_KEY="django-secret", QR_SIGNING_KEY="other-qr-key"):
+        assert table_qr_token(table_id, nonce) != original
+
+
+def test_responses_forbid_framing(client):
+    assert client.get("/healthz")["X-Frame-Options"] == "DENY"
+
+
+def test_health_is_ok_as_the_restricted_role(client):
+    with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=False):
+        response = client.get("/healthz")
+    assert response.status_code == 200 and response.json() == {"status": "ok"}
+
+
+def test_health_refuses_a_role_that_bypasses_row_level_security(client, caplog):
+    """APP_DB_USER left empty: the API would run as the table owner with RLS bypassed."""
+    override_warning = ("API is connected as a database role that bypasses row-level security; "
+                        "ALLOW_OWNER_DB_ROLE is set")
+
+    def warnings():
+        found = [r for r in caplog.records if r.name == "api.views" and r.getMessage() == override_warning]
+        assert all(r.levelno == logging.WARNING for r in found)
+        return len(found)
+
+    caplog.set_level(logging.WARNING, logger="api.views")
+    with patch("api.views.one", return_value={"unrestricted": True}):
+        with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=False):
+            refused = client.get("/healthz")
+        assert warnings() == 0
+        with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=True):
+            allowed = client.get("/healthz")
+            assert warnings() == 1
+            client.get("/healthz")
+            assert warnings() == 2  # every time, not once per process
+        with override_settings(DEBUG=True, ALLOW_OWNER_DB_ROLE=False):
+            debug = client.get("/healthz")
+        assert warnings() == 2
+    with override_settings(DEBUG=False, ALLOW_OWNER_DB_ROLE=True):
+        client.get("/healthz")  # the restricted role with the flag left behind: nothing to warn about
+    assert warnings() == 2
+    assert refused.status_code == 503 and refused.json() == {"status": "unsafe_database_role"}
+    assert allowed.status_code == 200 and allowed.json() == {"status": "ok"}
+    assert debug.status_code == 200
