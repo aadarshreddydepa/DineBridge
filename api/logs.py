@@ -1,7 +1,7 @@
 """Structured logging: JSON lines carrying the request id, the tenant and the staff member.
 
 No line may contain row data: PostgreSQL's DETAIL line quotes it ("Failing row contains (...)",
-"Key (email)=(...)"), so exception text is cut there. No line may contain a table token: /q/<token> is the permanent secret of a table. The access line
+"Key (email)=(...)"), so exception text is cut there. No line may contain a table token (/q/<token> is the permanent secret of a table) or a bill's share token (/api/v1/shared-bills/<token> opens a bill without signing in). The access line
 records the URL pattern instead of the path, and both formatters redact whatever follows /q/
 (Django's own django.request warnings include the real path). Query strings, cookies, headers
 and bodies are never logged: Django attaches the request object to those warnings, and its text
@@ -25,7 +25,9 @@ _context = contextvars.ContextVar("dinebridge_log_context", default=None)
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")  # used with fullmatch: `$` allows a trailing newline
 # Applied to text before it is JSON-encoded. A path is logged percent-decoded, so a token can hold
 # any character; _safe() below covers the ones this pattern stops at.
-_QR_PATH = re.compile(r"(/q/)[^\s?#]+")
+_QR_PATH = re.compile(r"(/q/|/shared-bills/)[^\s?#]+")
+# Paths whose last segment is a secret: the table token, and the token of a shared bill.
+_SECRET_PREFIXES = ("/q/", "/api/v1/shared-bills/")
 # "request" is the request object on django.request records: its text form is the full path with
 # the query string.
 _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "request"}
@@ -53,10 +55,11 @@ def redact(value):
 def _safe(record, text):
     """redact(), and first the exact path of the request a django.request record is about."""
     path = getattr(getattr(record, "request", None), "path", None)
-    if isinstance(path, str) and path.startswith("/q/"):
+    prefix = next((entry for entry in _SECRET_PREFIXES if isinstance(path, str) and path.startswith(entry)), None)
+    if prefix:
         # Django writes the path with unicode_escape applied.
         for form in (path, path.encode("unicode_escape").decode("ascii")):
-            text = text.replace(form, "/q/[redacted]")
+            text = text.replace(form, f"{prefix}[redacted]")
     return redact(text)
 
 

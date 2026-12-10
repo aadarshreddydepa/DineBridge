@@ -25,6 +25,11 @@ npm run report                      # the HTML report of the last run, with trac
 
 Run one file with `npx playwright test specs/03-waiter.spec.ts`, and watch it with `--headed`.
 
+`08-billing` and `09-guest-bill` issue bills and download one as a PDF. The PDF is rendered by
+WeasyPrint inside the API container, so step 1 must build the image of this branch (`--build`, as
+above): an image from before phase 4 lacks the system libraries and the fonts, and the download
+answers 500. With the API outside Compose, install them first (`docs/deployment.md`, "Bill PDFs").
+
 ## How they stay independent
 
 - **Each spec file seeds its own restaurant** in `beforeAll` with
@@ -54,7 +59,7 @@ Run one file with `npx playwright test specs/03-waiter.spec.ts`, and watch it wi
   unless it started the visit on its own screen; from then on changes are pushed. Tests that mean
   "pushed" wait 5 seconds at most, and say so; the one wait for that first poll allows 20.
 - Setup that is not the subject of a test goes through the API (`orderByApi`, `makeReady`,
-  `goOnDuty`, `setGate` in `support/world.ts`); the thing under test goes through the screen.
+  `goOnDuty`, `setGate`, `enableBilling`, `serveEverything`, `billByApi`, `payByApi` in `support/world.ts`); the thing under test goes through the screen.
 - **Nothing goes wrong quietly.** Every page made by the helpers is watched: an uncaught page
   error, a console error, a failed request, or any 4xx or 5xx answer to a request the page itself
   made fails the test in `afterEach` (`expectNoProblems()`). A refusal a test provokes on purpose
@@ -62,6 +67,9 @@ Run one file with `npx playwright test specs/03-waiter.spec.ts`, and watch it wi
   `allowOn(page, /^401 GET \/api\/v1\/table$/)`; nothing is allowed by default.
   Pages are closed in `afterAll` (`closeAll()`), and a phone whose access a test ends is put away
   with `leave(page)`, so one file's pages never report into another's tests.
+- The billing specs share one restaurant per file and build on each other's bills, because
+  consecutive bill numbers (`000001`, `000002`, ...) are part of what they check. Like every
+  other file they run in serial mode; run those files whole.
 - `timed(label, ...)` writes how long a pushed change took to reach another screen into the report
   (the `delay` annotations, also printed by the list reporter).
 - New controls are checked with `expectTapTarget` and, for every button of a view at once,

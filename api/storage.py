@@ -1,6 +1,6 @@
 """Where uploaded menu photos live. MEDIA_STORAGE selects local disk or an S3-compatible bucket.
 
-Both classes offer save(key, content, content_type), delete(key), exists(key) and url(key),
+Both classes offer save(key, content, content_type), delete(key), exists(key), read(key) and url(key),
 and raise StorageError when the store cannot be reached.
 """
 from functools import lru_cache
@@ -11,7 +11,7 @@ from django.conf import settings
 
 
 class StorageError(Exception):
-    """The file could not be stored, checked or removed."""
+    """The file could not be stored, checked, read or removed."""
 
 
 class LocalStorage:
@@ -34,6 +34,12 @@ class LocalStorage:
 
     def exists(self, key):
         return (settings.MEDIA_ROOT / key).is_file()
+
+    def read(self, key):
+        try:
+            return (settings.MEDIA_ROOT / key).read_bytes()
+        except OSError as exc:
+            raise StorageError(str(exc)) from exc
 
     def url(self, key):
         return f"/uploads/{quote(key, safe='/')}"
@@ -69,6 +75,12 @@ class S3Storage:
         except BotoCoreError as exc:
             raise StorageError(str(exc)) from exc
         return True
+
+    def read(self, key):
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageError(str(exc)) from exc
 
     def url(self, key):
         return f"{self.public_base_url}/{quote(key, safe='/')}"

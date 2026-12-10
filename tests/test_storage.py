@@ -19,7 +19,7 @@ CACHE = "public, max-age=31536000, immutable"
 
 
 class FakeS3:
-    """The three boto3 client calls S3Storage makes."""
+    """The four boto3 client calls S3Storage makes."""
 
     def __init__(self, fail=False):
         self.objects, self.fail = {}, fail
@@ -36,6 +36,11 @@ class FakeS3:
 
     def delete_object(self, Bucket, Key):
         self.objects.pop(Key, None)
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "Not Found"}}, "GetObject")
+        return {"Body": io.BytesIO(self.objects[Key]["Body"])}
 
 
 def fake_bucket(fake):
@@ -142,3 +147,20 @@ def test_copy_media_to_bucket_copies_once_and_reports_what_is_missing(alpha, tmp
 
     with override_settings(S3_BUCKET=""), pytest.raises(CommandError):
         call_command("copy_media_to_bucket")
+
+
+def test_both_stores_read_back_what_was_saved(tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        local = storage.LocalStorage()
+        local.save("uploaded/t/logo.png", b"\x89PNG-bytes", "image/png")
+        assert local.read("uploaded/t/logo.png") == b"\x89PNG-bytes"
+    bucket = storage.S3Storage("photos", "https://cdn.example.test", FakeS3())
+    bucket.save("uploaded/t/logo.webp", b"abc", "image/webp")
+    assert bucket.read("uploaded/t/logo.webp") == b"abc"
+
+
+def test_reading_a_missing_object_is_a_storage_error(tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path), pytest.raises(storage.StorageError):
+        storage.LocalStorage().read("uploaded/t/missing.png")
+    with pytest.raises(storage.StorageError):
+        storage.S3Storage("photos", "https://cdn.example.test", FakeS3()).read("uploaded/t/missing.webp")

@@ -265,3 +265,46 @@ def test_sentry_scrubbing_reaches_every_part_of_an_event():
     scrubbed = logs.scrub_event(event, {})
     assert "TABLE-SECRET-TOKEN" not in json.dumps(scrubbed)
     assert scrubbed["request"] == {"url": "https://example.test/api/v1/staff/login", "headers": {}}
+
+
+def test_a_shared_bill_token_is_hidden_exactly_like_a_table_token(client, caplog, frozen_limit_clock):
+    """The access line, Django's own 4xx line and the 429 line, for a plain token and for one with odd characters."""
+    token = "Sh4red-Bill_Secret" * 3
+    odd = "odd token!half:two\"three\\four"
+    caplog.set_level(logging.DEBUG)
+    caplog.clear()
+    assert client.get(f"/api/v1/shared-bills/{token}").status_code == 404
+    assert client.get(f"/api/v1/shared-bills/{token}?template=A4").status_code == 404
+    assert client.get(f"/api/v1/shared-bills/{token}/").status_code == 404   # no such route: still never logged
+    assert client.get("/api/v1/shared-bills/odd%20token%21half%3Atwo%22three%5Cfour").status_code == 404
+    statuses = {client.get(f"/api/v1/shared-bills/{token}").status_code for _ in range(limits.BILL_SHARE.limit)}
+    assert statuses == {404, 429}
+    assert any(record.name == "django.request" and record.getMessage().startswith("Too Many Requests")
+               for record in caplog.records)
+    (first, *_) = access_records(caplog)
+    assert (first.route, first.status) == ("api/v1/shared-bills/<str:token>", 404)
+    assert any("/api/v1/shared-bills/[redacted]" in line for line in emitted(caplog))
+    for line in emitted(caplog):
+        assert token not in line and odd not in line and "template=A4" not in line
+        for piece in ("half", "two", "three", "four"):
+            assert piece not in line, line
+
+
+def test_sentry_events_lose_a_shared_bill_token_wherever_it_appears():
+    secret = "SHARED-BILL-SECRET-TOKEN"
+    event = {
+        "request": {"url": f"https://example.test/api/v1/shared-bills/{secret}?template=A4", "query_string": "template=A4",
+                    "headers": {"Referer": f"https://example.test/api/v1/shared-bills/{secret}", "User-Agent": "Safari"}},
+        "logentry": {"message": "%s: %s", "params": ["Not Found", f"/api/v1/shared-bills/{secret}"],
+                     "formatted": f"Not Found: /api/v1/shared-bills/{secret}"},
+        "exception": {"values": [{"type": "OSError", "value": f"render failed for /api/v1/shared-bills/{secret}",
+                                  "stacktrace": {"frames": [{"vars": {"path": f"/api/v1/shared-bills/{secret}"}}]}}]},
+        "extra": {"request": f"<ASGIRequest: GET '/api/v1/shared-bills/{secret}?template=A4'>"},
+        "breadcrumbs": {"values": [{"message": f"Too Many Requests: /api/v1/shared-bills/{secret}",
+                                    "data": {"url": f"/api/v1/shared-bills/{secret}"}}]},
+    }
+    scrubbed = logs.scrub_event(event, {})
+    assert secret not in json.dumps(scrubbed)
+    assert scrubbed["request"] == {"url": "https://example.test/api/v1/shared-bills/[redacted]", "headers": {"User-Agent": "Safari"}}
+    assert scrubbed["logentry"]["params"] == ["Not Found", "/api/v1/shared-bills/[redacted]"]
+    assert logs.redact(f"/q/{secret} and /api/v1/shared-bills/{secret}#x") == "/q/[redacted] and /api/v1/shared-bills/[redacted]#x"

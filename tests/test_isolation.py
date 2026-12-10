@@ -7,19 +7,22 @@ from django.test import Client
 from api import services, staff
 from api.db import all_rows, execute, one
 from api.errors import DomainError
-from tests.factory import make_staff, post, scan_and_order, set_ctx
+from tests import billing
+from tests.factory import make_staff, make_table, post, scan_and_order, set_ctx
 
 # Tables protected by RLS that have no tenant_id column of their own.
-NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry"}
+NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry", "gst_state"}
 LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
-    "audit_event", "brand", "browser_access", "closure_record", "delivery_task", "dining_table", "dining_visit",
-    "domain_event", "domain_mapping", "floor_duty", "item_variant", "line_modifier", "line_progress_event",
-    "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group", "modifier_option",
-    "order_line", "orders", "outlet", "outlet_brand_override", "outlet_event_mutex", "outlet_modifier",
-    "outlet_offering", "service_request", "staff_membership",
+    "audit_event", "bill", "bill_adjustment", "bill_line", "bill_share_link", "bill_tax_group", "brand",
+    "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
+    "domain_event", "domain_mapping", "floor_duty", "invoice_series", "item_variant", "line_modifier",
+    "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
+    "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
+    "outlet_event_mutex", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
+    "service_request", "staff_membership", "tax_category", "tip", "tip_share", "visit_adjustment",
 )
 
 
@@ -62,6 +65,16 @@ def test_floor_tables_are_written_but_never_deleted_from():
         assert _can(table, "DELETE") is False, table
 
 
+def test_reference_data_is_read_only_for_the_api_role():
+    """gst_state has no tenant: everyone reads it, only a migration changes it."""
+    assert (_can("gst_state", "SELECT"), _can("gst_state", "INSERT"), _can("gst_state", "UPDATE"),
+            _can("gst_state", "DELETE")) == (True, False, False, False)
+    set_ctx()
+    assert one("SELECT count(*) AS n FROM gst_state")["n"] == 36
+    with pytest.raises(DatabaseError), transaction.atomic():
+        execute("UPDATE gst_state SET uses_utgst = true WHERE code = '29'")
+
+
 def test_every_table_is_protected():
     """A new table fails here until its migration enables RLS and adds a policy."""
     tables = {row["relname"]: row for row in all_rows(
@@ -96,6 +109,8 @@ def _seed_every_tenant_table(r):
             [r.tenant_id, r.owner_email.split("@")[1], r.brand_id])
     execute("""INSERT INTO floor_duty(tenant_id, outlet_id, user_id, on_duty_until)
                VALUES (%s, %s, %s, now() + interval '1 hour')""", [r.tenant_id, r.outlet_id, r.owner_id])
+    # tax_category and outlet_billing_settings get their rows from triggers; the profile is written here.
+    billing.profile_row(r)
 
     guest = Client()
     assert guest.get(f"/q/{r.qr_raw}").status_code == 302
@@ -115,6 +130,9 @@ def _seed_every_tenant_table(r):
     staff.start_checkout(order["visit_id"], r.owner_id)
     staff.complete_billing(order["visit_id"], r.owner_id, {
         "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})
+    # A second visit, on a second table: one row or more in every billing table, by SQL alone.
+    _, qr_raw = make_table(r, "S2")
+    billing.raw_settled_bill(r, billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"])
 
 
 def test_rows_of_another_tenant_are_invisible(alpha, beta):
@@ -130,7 +148,7 @@ def test_rows_of_another_tenant_are_invisible(alpha, beta):
         set_ctx()
         assert one(f"SELECT count(*) AS n FROM {table}")["n"] == 0, table
     set_ctx(beta.tenant_id)
-    assert one("SELECT count(*) AS n FROM orders")["n"] == 1
+    assert one("SELECT count(*) AS n FROM orders")["n"] == 2   # the seed places two orders, on two tables
 
 
 def test_cross_tenant_writes_are_rejected(alpha, beta):

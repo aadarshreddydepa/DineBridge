@@ -1,0 +1,39 @@
+/* Bill, A4: for download, email and business guests. Fonts are declared by document.py. */
+@page { size: A4; margin: 16mm 15mm; }
+html { font-size: 10pt; color: #111; }
+body { margin: 0; line-height: 1.35; }
+p { margin: 0; }
+h1 { font-size: 16pt; margin: 0 0 1mm; }
+h2.title { font-size: 13pt; text-align: center; margin: 5mm 0 2mm; letter-spacing: 0.5px; }
+h3 { font-size: 10pt; margin: 4mm 0 1mm; }
+.composition { text-align: center; font-weight: 700; margin-bottom: 3mm; }
+.seller { text-align: center; }
+.logo { max-height: 18mm; max-width: 50mm; margin-bottom: 2mm; }
+.legal-name { font-weight: 700; }
+.note { margin-top: 1.5mm; }
+.cancelled { text-align: center; font-weight: 700; font-size: 12pt; color: #b00020; }
+.watermark { position: fixed; top: 105mm; left: 0; right: 0; text-align: center; font-size: 68pt; font-weight: 700;
+             color: rgba(176, 0, 32, 0.18); transform: rotate(-28deg); }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 700; }
+.meta { width: auto; margin: 2mm 0; }
+.meta th { padding-right: 6mm; font-weight: 400; color: #444; }
+.lines { margin-top: 3mm; }
+.lines th { border-bottom: 0.4pt solid #111; padding: 1.2mm 1mm; }
+.lines td { border-bottom: 0.2pt solid #bbb; padding: 1.2mm 1mm; vertical-align: top; }
+.serial { width: 7mm; }
+.sac { width: 17mm; }
+.number { text-align: right; white-space: nowrap; }
+.variant, .detail { color: #444; font-size: 9pt; }
+.totals { width: 82mm; margin: 3mm 0 0 auto; }
+.totals th { font-weight: 400; padding: 0.6mm 1mm; }
+.totals td, .tenders td { text-align: right; padding: 0.6mm 1mm; white-space: nowrap; }
+.grand th, .grand td { font-weight: 700; font-size: 12pt; border-top: 0.4pt solid #111; padding-top: 1.2mm; }
+.words { text-align: right; margin-top: 1mm; }
+.tax-summary { margin-top: 5mm; font-size: 9pt; }
+.tax-summary th, .tax-summary td { border: 0.2pt solid #888; padding: 1mm; }
+.notes { margin-top: 4mm; font-size: 9pt; }
+.tenders { width: 82mm; }
+.tenders th { font-weight: 400; padding: 0.6mm 1mm; }
+.paid { font-weight: 700; margin-top: 1mm; }
+footer { margin-top: 8mm; text-align: center; font-size: 9pt; color: #333; }

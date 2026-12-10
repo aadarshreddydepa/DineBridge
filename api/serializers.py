@@ -96,6 +96,8 @@ class ItemInput(serializers.Serializer):
     dietary_type = serializers.ChoiceField(choices=["UNSPECIFIED", "VEGETARIAN", "VEGAN", "NON_VEGETARIAN"],
                                           required=False, default="UNSPECIFIED")
     allergens = serializers.ListField(child=serializers.CharField(max_length=100), required=False, default=list)
+    # null: the outlet's default category. Left out: unchanged.
+    tax_category_id = serializers.UUIDField(allow_null=True, required=False)
 
 
 class QuickItemInput(ItemInput):
