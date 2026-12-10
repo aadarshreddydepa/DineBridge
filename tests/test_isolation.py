@@ -4,9 +4,11 @@ import psycopg
 import pytest
 from django.conf import settings
 from django.db import DatabaseError, transaction
-from django.test import Client
+from django.test import Client, RequestFactory
 
 from api import services, staff
+from api.billing import links, service as billing_service
+from api.billing.payments import PaymentService
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from db.migrate import connection_options
@@ -117,8 +119,6 @@ def _seed_every_tenant_table(r):
             [r.tenant_id, r.owner_email.split("@")[1], r.brand_id])
     execute("""INSERT INTO floor_duty(tenant_id, outlet_id, user_id, on_duty_until)
                VALUES (%s, %s, %s, now() + interval '1 hour')""", [r.tenant_id, r.outlet_id, r.owner_id])
-    # tax_category and outlet_billing_settings get their rows from triggers; the profile is written here.
-    billing.profile_row(r)
 
     guest = Client()
     assert guest.get(f"/q/{r.qr_raw}").status_code == 302
@@ -143,11 +143,19 @@ def _seed_every_tenant_table(r):
     staff.start_checkout(order["visit_id"], r.owner_id)
     staff.complete_billing(order["visit_id"], r.owner_id, {
         "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})
-    # A second visit, on a second table: one row or more in every billing table, by SQL alone.
+    # Use the billing services for these committed rows so the ledger remains verifiable.
+    billing.enable_billing(r)
     _, qr_raw = make_table(r, "S2")
     bill_visit = billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"]
-    with transaction.atomic():
-        bill_id = billing.raw_settled_bill(r, bill_visit)
+    billing_service.add_adjustment(bill_visit, r.owner_id, {"OWNER"}, {
+        "kind": "BILL_DISCOUNT", "method": "FIXED", "value_paise": 1800, "reason": "Regular guest",
+    })
+    bill_id = billing.issue(r, bill_visit)
+    total = one("SELECT total_paise FROM bill WHERE id = %s", [bill_id])["total_paise"]
+    tender = {"method": "CASH", "amount_paise": total}
+    PaymentService.record(bill_id, [tender], {"amount_paise": 5000}, r.owner_id, "seed-bill-payment")
+    PaymentService.credit_note(bill_id, r.owner_id, "Guest was charged twice", [tender], "seed-bill-credit")
+    links.create(bill_id, r.owner_id, RequestFactory().get("/", HTTP_HOST="localhost"))
     receipt = one("""SELECT reserve_bill_email(a.id, %s, sha256('isolation test'::bytea), 'v1') AS id
                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
                      WHERE b.id = %s""", [bill_id, bill_id])
