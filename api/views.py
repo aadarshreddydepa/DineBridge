@@ -1,26 +1,26 @@
-import asyncio
-import json
 import logging
+from functools import partial
 from urllib.parse import urlencode
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.http import HttpResponseRedirect, StreamingHttpResponse
+from django.http import HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.response import Response
 
-from api import admin_views, catalog, services, staff
+from api import admin_views, catalog, eta, outbox, services, staff, streams
+from api import health as readiness_checks
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
 from api.security.context import TenantContext
 from api.security.policy import (ACCESS_COOKIE, ACCESS_MAX_AGE, MANAGERS, AccessPolicy,
-                                 guest_route, public_route, staff_route)
+                                 guest_route, guest_still_allowed, public_route, staff_route,
+                                 staff_still_allowed)
 from api.security.sessions import SessionStore, cookie_options
 from api.serializers import (BillingInput, OrderInput, ProgressInput,
                              ServiceRequestInput, StaffLoginInput)
@@ -45,6 +45,12 @@ def health(request):
         logger.warning("API is connected as a database role that bypasses row-level security; "
                        "ALLOW_OWNER_DB_ROLE is set")
     return Response({"status": "ok"})
+
+
+@public_route(["GET"])  # open to anyone, so it takes the per-address limit of the public routes
+def ready(request):
+    body, status = readiness_checks.readiness()
+    return Response(body, status=status)
 
 
 @ensure_csrf_cookie
@@ -89,7 +95,8 @@ def orders(request, principal):
     access = principal.access
     if request.method == "GET":
         owned = all_rows("SELECT id FROM orders WHERE browser_access_id = %s ORDER BY placed_at, id", [access["id"]])
-        return Response({"orders": [services.order_snapshot(row["id"]) for row in owned]})
+        estimates = eta.line_estimates(access["outlet_id"])
+        return Response({"orders": [services.order_snapshot(row["id"], estimates) for row in owned]})
     serializer = OrderInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     order_id, created = services.place_order(access, serializer.validated_data,
@@ -267,8 +274,9 @@ def staff_requests(request, principal, target, outlet_id):
 @staff_route(["GET"], entity="visit")
 def staff_visit_orders(request, principal, target, visit_id):
     orders_for_visit = all_rows("SELECT id FROM orders WHERE visit_id = %s ORDER BY placed_at, id", [visit_id])
+    estimates = eta.line_estimates(target.outlet_id)
     return Response({"visit_id": visit_id,
-                     "orders": [services.order_snapshot(row["id"]) for row in orders_for_visit],
+                     "orders": [services.order_snapshot(row["id"], estimates) for row in orders_for_visit],
                      "reconciliation": staff.reconciliation(visit_id)})
 
 
@@ -350,44 +358,49 @@ def _cursor_expired(outlet_id, after):
     return old["id"] is not None and after <= old["id"]
 
 
-def _poll_events(tenant_id, staff_id, outlet_id, cursor):
-    """The stream outlives its request, so each poll sets and clears its own context."""
-    TenantContext.set(tenant_id=tenant_id, staff_id=staff_id)
+def _open_stream(scope, after, render, caps):
+    """Shared by both stream routes. The decorator has already authorized and set the context;
+    scope.still_allowed repeats that check on each of the stream's database reads.
+    caps: (StreamCap, key) pairs; a slot is taken from each and all are given back on close."""
+    # No cursor, or one too far back (streams.REPLAY_WINDOW): the client loads a snapshot when the
+    # stream opens and needs only what happens next.
+    cursor = streams.replay_start(scope.outlet_id, after)
+    releases = []
+
+    def release():
+        for give_back in releases:
+            give_back()
+
     try:
-        return all_rows(
-            """SELECT id, event_type, payload, created_at FROM domain_event
-               WHERE outlet_id = %s AND id > %s AND created_at > now() - interval '7 days'
-               ORDER BY id LIMIT 100""",
-            [outlet_id, cursor],
-        )
-    finally:
-        TenantContext.clear()
+        for cap, ident in caps:
+            releases.append(cap.acquire(ident))
+    except DomainError:
+        release()  # a later cap is full: the slots already taken must not wait for their expiry
+        raise
+    fetch = sync_to_async(partial(streams.fetch_events, scope), thread_sensitive=True)
+    return streams.sse_response(streams.event_stream(
+        outbox.channel(scope.outlet_id), cursor, fetch, render, on_close=release))
 
 
-@staff_route(["GET"], entity="outlet")
+@staff_route(["GET"], entity="outlet", stream=True)
 def staff_event_stream(request, principal, target, outlet_id):
-    after = _event_cursor(request)
-    if _cursor_expired(outlet_id, after):
-        return Response({"resync_required": True}, status=409)
+    # No 409 resync_required here (staff_events keeps it): an expired cursor is outside the replay
+    # window or has nothing left to replay, and the client resyncs on every stream open anyway.
+    still_allowed = partial(staff_still_allowed, request.COOKIES.get(SessionStore.COOKIE), principal,
+                            target.tenant_id, outlet_id)
+    scope = streams.Scope(tenant_id=target.tenant_id, outlet_id=outlet_id, staff_id=principal.id,
+                          still_allowed=still_allowed)
+    return _open_stream(scope, _event_cursor(request), streams.staff_frame,
+                        [(limits.STAFF_STREAMS, principal.session_id)])
 
-    async def stream():
-        cursor = after
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 30
-        last_heartbeat = loop.time()
-        while loop.time() < deadline:
-            rows = await sync_to_async(_poll_events, thread_sensitive=True)(
-                target.tenant_id, principal.id, outlet_id, cursor)
-            for row in rows:
-                cursor = row["id"]
-                data = json.dumps(row, cls=DjangoJSONEncoder, separators=(",", ":"))
-                yield f"id: {cursor}\nevent: {row['event_type']}\ndata: {data}\n\n"
-            if loop.time() - last_heartbeat >= 15:
-                yield ": heartbeat\n\n"
-                last_heartbeat = loop.time()
-            await asyncio.sleep(2)
 
-    response = StreamingHttpResponse(stream(), content_type="text/event-stream")
-    response["Cache-Control"] = "no-cache, no-transform"
-    response["X-Accel-Buffering"] = "no"
-    return response
+@guest_route(["GET"], stream=True)
+def guest_event_stream(request, principal):
+    """Only this guest's visit and menu changes, as event type and id; see streams.guest_frame."""
+    access = principal.access
+    scope = streams.Scope(tenant_id=access["tenant_id"], outlet_id=access["outlet_id"],
+                          guest=True, visit_id=access["visit_id"],
+                          still_allowed=partial(guest_still_allowed, access["id"]))
+    return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=access["visit_id"]),
+                        [(limits.GUEST_STREAMS, principal.id),
+                         (limits.GUEST_ADDRESS_STREAMS, limits.client_ip(request))])

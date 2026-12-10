@@ -5,6 +5,8 @@ from functools import wraps
 from django.middleware.csrf import CsrfViewMiddleware
 from django.utils import timezone
 from rest_framework.decorators import api_view
+from rest_framework.negotiation import DefaultContentNegotiation
+from rest_framework.renderers import BaseRenderer, JSONRenderer
 
 from api.db import all_rows, one
 from api.errors import DomainError
@@ -69,6 +71,23 @@ def authenticate_staff(request):
     return principal
 
 
+def staff_still_allowed(raw_session, principal, tenant_id, outlet_id, roles=ALL_STAFF):
+    """Whether what authenticate_staff and AccessPolicy.authorize accepted still holds: the session
+    (not revoked, not expired, user active) and an active membership with a permitted role. For a
+    response that outlives its request. The caller has set app.staff_id to principal.id, which
+    makes the member's own memberships readable; no context is changed here."""
+    current = SessionStore.resolve(raw_session)
+    return (current is not None and current.session_id == principal.session_id and current.id == principal.id
+            and bool(AccessPolicy.roles(principal.id, tenant_id, outlet_id) & frozenset(roles)))
+
+
+def guest_still_allowed(access_id):
+    """Whether a browser access authenticate_guest accepted is still neither revoked nor expired.
+    The caller has set the tenant context."""
+    return one("SELECT 1 AS valid FROM browser_access WHERE id = %s AND revoked_at IS NULL AND expires_at > now()",
+               [access_id]) is not None
+
+
 def authenticate_guest(request, *, allow_revoked=False):
     raw = request.COOKIES.get(ACCESS_COOKIE)
     if not raw:
@@ -99,17 +118,43 @@ def _csrf_rejection(request):
     return CsrfViewMiddleware(lambda req: None).process_view(django_request, lambda req: None, (), {})
 
 
-def _declare(kind, methods, handler):
+class _EventStreamMedia(BaseRenderer):
+    """Names the media type of an event stream for content negotiation. It never renders: the
+    stream is a StreamingHttpResponse, and errors are rendered as JSON (see _StreamNegotiation)."""
+    media_type = "text/event-stream"
+    format = "event-stream"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        raise NotImplementedError("an event stream is not rendered from response data")
+
+
+class _StreamNegotiation(DefaultContentNegotiation):
+    """For a stream route. A browser's EventSource sends `Accept: text/event-stream`, which the
+    default JSON-only negotiation answers with 406. Here that header (or one accepting JSON) is
+    acceptable, and anything DRF does render for the route, which is only ever an error body
+    (401, 403, 404, 429), is JSON."""
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        super().select_renderer(request, renderers, format_suffix)  # 406 when neither is accepted
+        return renderers[0], renderers[0].media_type
+
+
+def _declare(kind, methods, handler, stream=False):
     view = api_view(methods)(handler)
     view.route_kind = kind
+    if stream:
+        # On this view's own class: no other route's negotiation changes.
+        view.cls.renderer_classes = [JSONRenderer, _EventStreamMedia]
+        view.cls.content_negotiation_class = _StreamNegotiation
     return view
 
 
-def staff_route(methods, *, entity=None, roles=ALL_STAFF, scope="outlet", limit=None):
+def staff_route(methods, *, entity=None, roles=ALL_STAFF, scope="outlet", limit=None, stream=False):
     """View signature: view(request, principal, target, **url_kwargs). target is None without entity.
 
     entity names a kind known to resolve_entity; its ID is read from the URL kwarg f"{entity}_id".
     limit applies to non-GET requests, keyed on the staff user.
+    stream=True for a view that returns an event stream (see _StreamNegotiation).
     """
 
     def decorate(view):
@@ -127,13 +172,14 @@ def staff_route(methods, *, entity=None, roles=ALL_STAFF, scope="outlet", limit=
                 target = AccessPolicy.authorize(principal, entity, kwargs[f"{entity}_id"], roles, scope)
             return view(request, principal, target, *args, **kwargs)
 
-        return _declare("staff", methods, handler)
+        return _declare("staff", methods, handler, stream)
 
     return decorate
 
 
-def guest_route(methods, *, limit=None, allow_revoked_for=()):
-    """View signature: view(request, principal, **url_kwargs). limit applies to non-GET requests."""
+def guest_route(methods, *, limit=None, allow_revoked_for=(), stream=False):
+    """View signature: view(request, principal, **url_kwargs). limit applies to non-GET requests.
+    stream=True for a view that returns an event stream (see _StreamNegotiation)."""
 
     def decorate(view):
         @wraps(view)
@@ -147,7 +193,7 @@ def guest_route(methods, *, limit=None, allow_revoked_for=()):
                 limit.hit(principal.id)
             return view(request, principal, *args, **kwargs)
 
-        return _declare("guest", methods, handler)
+        return _declare("guest", methods, handler, stream)
 
     return decorate
 

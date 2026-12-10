@@ -1,5 +1,28 @@
 name: dinebridge
 
+# Settings every container built from the app image needs to load Django.
+x-django: &django
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
+  POSTGRES_DB: ${POSTGRES_DB:-dinebridge}
+  POSTGRES_HOST: db
+  POSTGRES_PORT: 5432
+  REDIS_URL: redis://redis:6379/0
+  TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+  LOG_FORMAT: ${LOG_FORMAT:-}
+  LOG_LEVEL: ${LOG_LEVEL:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-local}
+
+x-media: &media
+  MEDIA_ROOT: /app/uploads
+  MEDIA_STORAGE: ${MEDIA_STORAGE:-local}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-}
+
 services:
   db:
     image: postgres:18.6
@@ -33,8 +56,14 @@ services:
       timeout: 3s
       retries: 10
 
+  # api, worker and ops run one image under one tag, so `docker compose build` also refreshes the
+  # image that a later `docker compose run --rm ops ...` uses (ops is in a profile and is not
+  # built by a plain `build`).
+
+  # The API holds no owner credentials: it can only ever connect as dinebridge_app.
   api:
     build: .
+    image: dinebridge-app
     restart: unless-stopped
     depends_on:
       db:
@@ -42,8 +71,8 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: [*django, *media]
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
-      DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
       FRONTEND_URL: ${FRONTEND_URL:-http://127.0.0.1:5173}
       QR_PUBLIC_BASE_URL: ${QR_PUBLIC_BASE_URL:-}
@@ -51,26 +80,20 @@ services:
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
       COOKIE_SAMESITE: ${COOKIE_SAMESITE:-Lax}
       ASSET_BASE_URL: ${ASSET_BASE_URL:-}
-      MEDIA_ROOT: /app/uploads
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-qwen/qwen3.8-27b}
-      POSTGRES_DB: ${POSTGRES_DB:-dinebridge}
-      POSTGRES_USER: ${POSTGRES_USER:-dinebridge}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_HOST: db
-      POSTGRES_PORT: 5432
       PORT: 8000
-      APP_DB_USER: ${APP_DB_USER:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
-      ALLOW_OWNER_DB_ROLE: ${ALLOW_OWNER_DB_ROLE:-}
-      REDIS_URL: redis://redis:6379/0
-      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+      APP_DB_USER: dinebridge_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
       QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
+      OUTBOX_LAG_WARN_SECONDS: ${OUTBOX_LAG_WARN_SECONDS:-}
+      OUTBOX_LAG_FAIL_SECONDS: ${OUTBOX_LAG_FAIL_SECONDS:-}
     volumes:
       - media_data:/app/uploads
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
+    # /healthz, not /readyz: a stalled worker should alert a person, not restart the API.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 10s
@@ -78,6 +101,82 @@ services:
       retries: 5
       start_period: 20s
 
+  # Publishes outbox events to Redis. Its only database credential is dinebridge_worker.
+  worker:
+    build: .
+    image: dinebridge-app
+    command: ["python", "manage.py", "run_outbox"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *django
+      # The worker signs and verifies nothing, so it is not given the real secret.
+      DJANGO_SECRET_KEY: unused-by-the-outbox-worker
+      WORKER_DB_USER: dinebridge_worker
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/outbox.alive') > 60)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # One-off tasks that need the database owner: migrations, set_app_password.py, manage.py commands.
+  #   docker compose run --rm ops python db/migrate.py
+  ops:
+    build: .
+    image: dinebridge-app
+    profiles: ["ops"]
+    command: ["python", "manage.py", "help"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: [*django, *media]
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://127.0.0.1:5173}
+      QR_PUBLIC_BASE_URL: ${QR_PUBLIC_BASE_URL:-}
+      POSTGRES_USER: ${POSTGRES_USER:-dinebridge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in .env}
+    volumes:
+      - media_data:/app/uploads
+
+  # Not started by a plain `docker compose up` on a development machine:
+  #   docker compose run --rm --build backup once
+  backup:
+    build: ./deploy/backup
+    profiles: ["backup"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-dinebridge}
+      PGUSER: ${POSTGRES_USER:-dinebridge}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_S3_URI: ${BACKUP_S3_URI:-}
+      BACKUP_S3_ENDPOINT_URL: ${BACKUP_S3_ENDPOINT_URL:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${BACKUP_S3_REGION:-}
+    volumes:
+      - backup_data:/backups
+
 volumes:
   postgres_data:
   media_data:
+  backup_data:

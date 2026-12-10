@@ -78,3 +78,50 @@ AI_DRAFT = Limit("ai_draft", 20, 3600)
 GUEST_DEFAULT = Limit("guest", 120, 60)
 STAFF_DEFAULT = Limit("staff", 600, 60)
 PUBLIC_DEFAULT = Limit("public", 1200, 60)
+
+
+@dataclass(frozen=True)
+class StreamCap:
+    """At most `limit` event streams open at once per key. Each open stream holds one slot key in
+    the cache. A slot that is never given back (the process was killed, or the client left before
+    the stream started) expires by itself `ttl` seconds after it was taken: nothing refreshes it."""
+    scope: str
+    limit: int
+    ttl: int = 360  # the longest stream (300 s) plus a margin
+
+    def acquire(self, ident):
+        """Take a slot. Returns the function that gives it back. Fails open like the other limits."""
+        digest = hashlib.sha256(str(ident).encode()).hexdigest()[:32]
+        try:
+            slot = next((key for key in (f"sc:{self.scope}:{digest}:{n}" for n in range(self.limit))
+                         if cache.add(key, 1, timeout=self.ttl)), None)
+        except Exception:
+            logger.exception("Stream cap unavailable for scope %s", self.scope)
+            return lambda: None
+        if slot is None:
+            raise DomainError("TOO_MANY_STREAMS",
+                              "Too many live connections are open from this device. Close another tab.",
+                              429, {"retry_after": 30})
+        released = False
+
+        def release():
+            # Once only: after the first call the slot may already belong to another stream.
+            nonlocal released
+            if released:
+                return
+            released = True
+            try:
+                cache.delete(slot)
+            except Exception:  # the cache is unreachable: the slot expires by itself
+                pass
+        return release
+
+
+STAFF_STREAMS = StreamCap("staff_streams", 4)  # keyed on the staff session
+GUEST_STREAMS = StreamCap("guest_streams", 3)  # keyed on the guest access
+# Keyed on the client address: one device can mint an access per scan, and every open stream
+# reads the database, so the per-access cap alone does not bound what one device can open.
+# 150, not a handful: every guest on the restaurant's Wi-Fi shares one public address, and a full
+# dining room must not be pushed back to polling. One abusive device is still held to 150 streams,
+# which at one database read per stream every 15 seconds or so is about ten short connections a second.
+GUEST_ADDRESS_STREAMS = StreamCap("guest_address_streams", 150)

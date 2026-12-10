@@ -7,10 +7,11 @@ from django.conf import settings
 from django.core.cache import cache
 from django.test import Client
 from psycopg import sql
+from psycopg.rows import dict_row
 
 from db.migrate import apply_migrations, connection_options
 from db.set_app_password import set_password
-from tests.factory import make_restaurant
+from tests.factory import make_restaurant, set_ctx
 
 
 def _is_local_host(host):
@@ -33,6 +34,7 @@ def django_db_setup():
     with psycopg.connect(autocommit=True, **connection_options(dbname=name)) as conn:
         apply_migrations(conn, log=lambda message: None)
         set_password(conn, settings.DATABASES["default"]["PASSWORD"])
+        set_password(conn, settings.WORKER_DATABASE["password"], role="dinebridge_worker")
 
 
 @pytest.fixture(autouse=True)
@@ -62,3 +64,22 @@ def alpha():
 @pytest.fixture
 def beta():
     return make_restaurant("beta", display_name="Beta Diner")
+
+
+@pytest.fixture
+def worker_db(db):
+    """A connection as dinebridge_worker. It is separate from the test's connection, so it sees
+    only committed rows: tests that need it to see data use django_db(transaction=True)."""
+    with psycopg.connect(autocommit=True, row_factory=dict_row, **settings.WORKER_DATABASE) as conn:
+        yield conn
+
+
+@pytest.fixture
+def committed(worker_db):
+    """For tests that commit: start and finish with no pending outbox rows, whatever ran before."""
+    drain = "UPDATE outbox_entry SET processed_at = now() WHERE processed_at IS NULL"
+    worker_db.execute(drain)
+    yield
+    worker_db.execute(drain)
+    # These tests run in autocommit: the context they set would stay on the connection.
+    set_ctx()

@@ -7,6 +7,7 @@ from api import admin_views, ai_views, media_views, team_views, views
 
 urlpatterns = [
     path("healthz", views.health),
+    path("readyz", views.ready),
     path("api/v1/csrf", views.csrf_cookie),
     path("api/v1/access", views.customer_access),
     path("api/v1/outlets/<uuid:outlet_id>/config", views.outlet_config),
@@ -15,6 +16,7 @@ urlpatterns = [
     path("api/v1/orders", views.orders),
     path("api/v1/orders/<uuid:order_id>", views.order_detail),
     path("api/v1/service-requests", views.service_requests),
+    path("api/v1/events/stream", views.guest_event_stream),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
     path("api/v1/staff/me", views.staff_me),

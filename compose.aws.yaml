@@ -1,5 +1,28 @@
 name: dinebridge-aws
 
+x-django: &django
+  DJANGO_DEBUG: "0"
+  POSTGRES_DB: dinebridge
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  REDIS_URL: redis://redis:6379/0
+  # Caddy is the only proxy in front of the API on this deployment.
+  TRUSTED_PROXY_COUNT: "1"
+  LOG_FORMAT: json
+  LOG_LEVEL: ${LOG_LEVEL:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+
+x-media: &media
+  MEDIA_ROOT: /app/uploads
+  MEDIA_STORAGE: ${MEDIA_STORAGE:-local}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-}
+
 services:
   db:
     image: postgres:18.6
@@ -28,8 +51,14 @@ services:
       timeout: 3s
       retries: 10
 
+  # api, worker and ops run one image under one tag, so `docker compose build` also refreshes the
+  # image that a later `docker compose run --rm ops ...` uses (ops is in a profile and is not
+  # built by a plain `build`).
+
+  # The API holds no owner credentials: it can only ever connect as dinebridge_app.
   api:
     build: .
+    image: dinebridge-aws-app
     restart: unless-stopped
     depends_on:
       db:
@@ -37,8 +66,8 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: [*django, *media]
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in deploy/aws.env}
-      DJANGO_DEBUG: "0"
       DJANGO_ALLOWED_HOSTS: ${APP_DOMAIN:?Set APP_DOMAIN in deploy/aws.env},127.0.0.1,localhost
       FRONTEND_URL: https://${APP_DOMAIN}
       QR_PUBLIC_BASE_URL: https://${APP_DOMAIN}
@@ -46,30 +75,97 @@ services:
       CORS_ALLOWED_ORIGINS: https://${APP_DOMAIN}
       COOKIE_SAMESITE: Lax
       ASSET_BASE_URL: ${ASSET_BASE_URL:-}
-      MEDIA_ROOT: /app/uploads
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-qwen/qwen3.8-27b}
-      POSTGRES_DB: dinebridge
-      POSTGRES_USER: dinebridge
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_HOST: db
-      POSTGRES_PORT: "5432"
       PORT: "8000"
-      APP_DB_USER: ${APP_DB_USER:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
-      ALLOW_OWNER_DB_ROLE: ${ALLOW_OWNER_DB_ROLE:-}
-      REDIS_URL: redis://redis:6379/0
-      TRUSTED_PROXY_COUNT: "1"
+      APP_DB_USER: dinebridge_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deploy/aws.env}
       QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
+      OUTBOX_LAG_WARN_SECONDS: ${OUTBOX_LAG_WARN_SECONDS:-}
+      OUTBOX_LAG_FAIL_SECONDS: ${OUTBOX_LAG_FAIL_SECONDS:-}
     volumes:
       - media_data:/app/uploads
+    # /healthz, not /readyz: a stalled worker should alert a person, not restart the API.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  # Publishes outbox events to Redis. Its only database credential is dinebridge_worker.
+  worker:
+    build: .
+    image: dinebridge-aws-app
+    command: ["python", "manage.py", "run_outbox"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *django
+      # The worker signs and verifies nothing, so it is not given the real secret.
+      DJANGO_SECRET_KEY: unused-by-the-outbox-worker
+      WORKER_DB_USER: dinebridge_worker
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in deploy/aws.env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/outbox.alive') > 60)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # One-off tasks that need the database owner: migrations, set_app_password.py, manage.py commands.
+  #   sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops python db/migrate.py
+  ops:
+    build: .
+    image: dinebridge-aws-app
+    profiles: ["ops"]
+    command: ["python", "manage.py", "help"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: [*django, *media]
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in deploy/aws.env}
+      QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
+      FRONTEND_URL: https://${APP_DOMAIN}
+      QR_PUBLIC_BASE_URL: https://${APP_DOMAIN}
+      POSTGRES_USER: dinebridge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD}
+    volumes:
+      - media_data:/app/uploads
+
+  # Daily pg_dump, restore check, optional copy to a bucket. Dumps are in the backup_data volume.
+  backup:
+    build: ./deploy/backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: dinebridge
+      PGUSER: dinebridge
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_S3_URI: ${BACKUP_S3_URI:-}
+      BACKUP_S3_ENDPOINT_URL: ${BACKUP_S3_ENDPOINT_URL:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${BACKUP_S3_REGION:-}
+    volumes:
+      - backup_data:/backups
 
   web:
     build:
@@ -95,3 +191,4 @@ volumes:
   caddy_data:
   caddy_config:
   media_data:
+  backup_data:
