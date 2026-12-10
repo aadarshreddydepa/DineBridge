@@ -411,6 +411,22 @@ Set `GAMES_ENABLED=1` to make the Games panel available to owners and managers. 
 starts with games off. An authorized staff member can enable Pairs or Four in a Row, set quiet hours or pause
 play from Settings. Ordering and billing use their own event stream.
 
-Set `REPORTS_ENABLED=1` to show the Sales and Payments reports to owners and managers of
+Set `REPORTS_ENABLED=1` to show the Sales, Payments and Tax reports to owners and managers of
 an outlet. The reports read the billing ledger on demand and offer a CSV export. The standalone
 Playwright suite exercises both features when their environment flags are set.
+
+### Guest email receipts
+
+After applying migration 033, set `GUEST_EMAIL_RECEIPTS=1` on the API and
+supply a separate, stable random `RECEIPT_HASH_KEY` of at least 32 bytes.
+Configure the existing SMTP connection and `DEFAULT_FROM_EMAIL`.
+The API sends an A4 PDF after a guest consents on a paid bill. It stores a
+keyed recipient fingerprint for deduplication and the attachment's digest.
+The address and attachment are sent to the configured mail server and are
+never written to DineBridge storage.
+
+Run `python manage.py prune_bill_email_receipts` daily using the same
+database owner connection as the billing integrity command. It clears
+recipient fingerprints after 30 days and marks interrupted sends uncertain.
+The request reserves delivery before SMTP so a timeout or retry cannot
+automatically deliver a second copy.

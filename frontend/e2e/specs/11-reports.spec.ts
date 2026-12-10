@@ -23,4 +23,13 @@ test('a manager sees sales and payments from a posted bill and can export them',
   const downloadable = manager.waitForEvent('download')
   await manager.getByRole('link', { name: 'Download CSV' }).click()
   expect((await downloadable).suggestedFilename()).toMatch(/^payments_.*\.csv$/)
+
+  await manager.getByRole('button', { name: 'Tax', exact: true }).click()
+  const taxes = manager.getByRole('region', { name: 'Tax breakdown' })
+  await expect(taxes).toContainText('₹320.00')
+  await expect(taxes).toContainText('5%')
+  await expect(manager.getByRole('region', { name: 'Document numbers' })).toContainText(bill.invoice_number)
+  const taxDownload = manager.waitForEvent('download')
+  await manager.getByRole('link', { name: 'Download CSV' }).click()
+  expect((await taxDownload).suggestedFilename()).toMatch(/^tax_.*\.csv$/)
 })

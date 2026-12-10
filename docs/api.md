@@ -191,11 +191,12 @@ Event delivery, guest event scoping, photo storage in a bucket, backups with res
 ### Outlet reports
 
 With reports enabled, an outlet owner or manager can request
-`GET /api/v1/staff/outlets/{outlet_id}/reports/{sales|payments}`. Use `from` and
+`GET /api/v1/staff/outlets/{outlet_id}/reports/{sales|payments|tax}`. Use `from` and
 `to` to set an inclusive range of up to 400 business dates. Both default to
 the outlet's current business date. Sales can be grouped by `day`, `week`
 or `month` using `grain`. The response includes integer paise, period rows
-and totals. Adding `/export` downloads the same figures as CSV.
+and totals. Tax groups frozen bill figures by GST rate and SAC and lists issued
+and cancelled document numbers. Credit notes use their own business date. Adding `/export` downloads the same figures as CSV.
 
 ### Table games
 
@@ -222,3 +223,10 @@ webhooks. The adapter is available for the payment attempt workflow once that
 workflow is connected to billing. See the provider references for
 [webhook validation](https://razorpay.com/docs/webhooks/validate-test) and
 [idempotent refunds](https://razorpay.com/docs/api/refunds/create-normal).
+
+Guest email receipts use `POST /api/v1/bill/receipt` with `email`,
+`consent: true`, and the `receipt_email.consent_version` from the paid
+guest bill. The same table access can request the copy after checkout
+for up to 24 hours after payment, subject to the access expiry. The 202
+response acknowledges the request and keeps duplicate and rate-capped
+recipients private.

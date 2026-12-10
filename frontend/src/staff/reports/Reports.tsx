@@ -2,12 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, apiUrl } from '../../api'
 import { rupees } from '../../money'
 import { METHOD_LABEL } from '../../billing/types'
+import TaxReport, { type TaxDocument } from './TaxReport'
 import './reports.css'
 
-type ReportName = 'sales' | 'payments'
+type ReportName = 'sales' | 'payments' | 'tax'
 type DateRange = { from: string; to: string; grain: string }
 type Values = Record<string, number>
-type Report = DateRange & { today: string; totals: Values; rows: Record<string, number | string>[] }
+type Report = DateRange & {
+  today: string; totals: Values; rows: Record<string, number | string>[]
+  documents?: TaxDocument[]; tax_totals?: Record<string, Values>
+}
 
 const SALES_COLUMNS = [
   ['bills', 'Bills'], ['gross_paise', 'Gross'], ['complimentary_paise', 'Complimentary'],
@@ -76,6 +80,7 @@ export default function Reports({ outletId }: { outletId: string }) {
       <div className="reports-tabs" aria-label="Report">
         <button type="button" className="staff-secondary" aria-pressed={name === 'sales'} onClick={() => setName('sales')}>Sales</button>
         <button type="button" className="staff-secondary" aria-pressed={name === 'payments'} onClick={() => setName('payments')}>Payments</button>
+        <button type="button" className="staff-secondary" aria-pressed={name === 'tax'} onClick={() => setName('tax')}>Tax</button>
       </div>
       <form className="staff-form" onSubmit={apply}>
         <label>From<input type="date" required value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
@@ -89,28 +94,31 @@ export default function Reports({ outletId }: { outletId: string }) {
     {busy && <p role="status">Loading report…</p>}
     {error && <p className="staff-alert error" role="alert">{error}</p>}
     {report && <>
-      <div className="reports-totals">
-        {(name === 'sales' ? [['net_sales_paise', 'Sales before tax'], ['billed_paise', 'Billed'], ['collected_paise', 'Collected'], ['outstanding_paise', 'Outstanding']]
-          : [['collected_paise', 'Collected'], ['tips_paise', 'Tips']]).map(([field, label]) =>
-          <div key={field}><span>{label}</span><strong>{report.rows.length ? show(field, report.totals[field]) : '—'}</strong></div>)}
-      </div>
       {exportLink && <a className="staff-secondary reports-export" href={exportLink} download>Download CSV</a>}
-      {report.rows.length === 0 ? <p className="staff-muted">No {name === 'sales' ? 'bills' : 'payments or tips'} in this period.</p> :
-        <div className="reports-table" tabIndex={0} role="region" aria-label={name === 'sales' ? 'Sales breakdown' : 'Payments breakdown'}>
-          {name === 'sales' ? <table>
-            <thead><tr><th scope="col">Period starting</th>{SALES_COLUMNS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}</tr></thead>
-            <tbody>{report.rows.map(row => <tr key={row.period}>
-              <th scope="row">{row.period}</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, Number(row[field]))}</td>)}
-            </tr>)}</tbody>
-            <tfoot><tr><th scope="row">Total</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, report.totals[field])}</td>)}</tr></tfoot>
-          </table> : <table>
-            <thead><tr><th scope="col">Method</th><th scope="col">Entry</th><th scope="col">Count</th><th scope="col">Amount</th></tr></thead>
-            <tbody>{report.rows.map(row => <tr key={`${row.method}:${row.kind}`}>
-              <th scope="row">{METHOD_LABEL[row.method as keyof typeof METHOD_LABEL] || row.method}</th>
-              <td>{PAYMENT_LABELS[String(row.kind)]}</td><td>{row.entries}</td><td>{rupees(Number(row.amount_paise))}</td>
-            </tr>)}</tbody>
-          </table>}
-        </div>}
+      {name === 'tax' && report.tax_totals ? <TaxReport rows={report.rows} documents={report.documents || []}
+        totals={report.tax_totals} net={report.totals} /> : <>
+        <div className="reports-totals">
+          {(name === 'sales' ? [['net_sales_paise', 'Sales before tax'], ['billed_paise', 'Billed'], ['collected_paise', 'Collected'], ['outstanding_paise', 'Outstanding']]
+            : [['collected_paise', 'Collected'], ['tips_paise', 'Tips']]).map(([field, label]) =>
+            <div key={field}><span>{label}</span><strong>{report.rows.length ? show(field, report.totals[field]) : '—'}</strong></div>)}
+        </div>
+        {report.rows.length === 0 ? <p className="staff-muted">No {name === 'sales' ? 'bills' : 'payments or tips'} in this period.</p> :
+          <div className="reports-table" tabIndex={0} role="region" aria-label={name === 'sales' ? 'Sales breakdown' : 'Payments breakdown'}>
+            {name === 'sales' ? <table>
+              <thead><tr><th scope="col">Period starting</th>{SALES_COLUMNS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}</tr></thead>
+              <tbody>{report.rows.map(row => <tr key={row.period}>
+                <th scope="row">{row.period}</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, Number(row[field]))}</td>)}
+              </tr>)}</tbody>
+              <tfoot><tr><th scope="row">Total</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, report.totals[field])}</td>)}</tr></tfoot>
+            </table> : <table>
+              <thead><tr><th scope="col">Method</th><th scope="col">Entry</th><th scope="col">Count</th><th scope="col">Amount</th></tr></thead>
+              <tbody>{report.rows.map(row => <tr key={`${row.method}:${row.kind}`}>
+                <th scope="row">{METHOD_LABEL[row.method as keyof typeof METHOD_LABEL] || row.method}</th>
+                <td>{PAYMENT_LABELS[String(row.kind)]}</td><td>{row.entries}</td><td>{rupees(Number(row.amount_paise))}</td>
+              </tr>)}</tbody>
+            </table>}
+          </div>}
+      </>}
     </>}
   </section>
 }

@@ -8,6 +8,7 @@ from django.db import OperationalError, transaction
 from django.http import HttpResponse
 from rest_framework.response import Response
 
+from api import tax_report
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -78,7 +79,8 @@ SALES_FIELDS = (
     "round_off_paise", "billed_paise", "credit_notes", "credited_paise", "credited_taxable_paise",
     "credited_tax_paise", "net_sales_paise", "collected_paise", "outstanding_paise",
 )
-REPORTS = {"sales": SALES, "payments": PAYMENTS}
+QUERIES = {"sales": SALES, "payments": PAYMENTS}
+REPORTS = frozenset((*QUERIES, "tax"))
 REPORT_LIMIT = limits.Limit("report", 60, 60)
 EXPORT_LIMIT = limits.Limit("report_export", 20, 3600)
 
@@ -103,10 +105,14 @@ def _report(request, outlet_id, report):
     if (end - start).days >= 400:
         raise DomainError("RANGE_TOO_LONG", "Choose a range of up to 400 days.", 422)
 
+    dates = {"from": start, "to": end, "today": today, "grain": grain}
+    parameters = {"outlet": outlet_id, "start": start, "end": end, "grain": grain}
     try:
         with transaction.atomic():
             execute("SET LOCAL statement_timeout = '3s'")
-            raw = all_rows(REPORTS[report], {"outlet": outlet_id, "start": start, "end": end, "grain": grain})
+            if report == "tax":
+                return {**dates, **tax_report.read(parameters)}
+            raw = all_rows(QUERIES[report], parameters)
     except OperationalError as exc:
         if getattr(exc.__cause__, "sqlstate", None) != "57014":
             raise
@@ -121,7 +127,7 @@ def _report(request, outlet_id, report):
             "collected_paise": sum(row["amount_paise"] for row in rows if row["kind"] != "TIP"),
             "tips_paise": sum(row["amount_paise"] for row in rows if row["kind"] == "TIP"),
         }
-    return {"from": start, "to": end, "today": today, "grain": grain, "rows": rows, "totals": totals}
+    return {**dates, "rows": rows, "totals": totals}
 
 
 def _check(report):
@@ -149,6 +155,8 @@ def outlet_export(request, principal, target, outlet_id, report):
         writer.writerow(("period", *SALES_FIELDS))
         writer.writerows([row["period"], *(row[field] for field in SALES_FIELDS)] for row in result["rows"])
         writer.writerow(("Total", *(result["totals"][field] for field in SALES_FIELDS)))
+    elif report == "tax":
+        tax_report.write_csv(writer, result)
     else:
         writer.writerow(("method", "kind", "entries", "amount_paise"))
         writer.writerows((row["method"], row["kind"], row["entries"], row["amount_paise"]) for row in result["rows"])

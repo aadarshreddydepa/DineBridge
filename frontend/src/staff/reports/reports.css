@@ -12,3 +12,4 @@
 .reports-table :is(th, td) { padding: 10px; border-bottom: 1px solid #dddcd5; text-align: right; }
 .reports-table th:first-child { position: sticky; left: 0; background: #fff; text-align: left; }
 .reports-table tfoot { font-weight: 700; }
+.reports-tax h3 { margin: 18px 0 8px; }

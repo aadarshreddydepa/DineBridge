@@ -62,3 +62,40 @@ def test_report_ranges_and_roles(alpha, settings):
     assert cashier.get(f"{root}/payments/export").status_code == 403
     settings.REPORTS_ENABLED = False
     assert owner.get(f"{root}/sales").status_code == 404
+
+
+def test_tax_report_uses_frozen_bill_groups_and_keeps_cancelled_numbers(alpha, settings):
+    from api.billing import service
+
+    settings.REPORTS_ENABLED = True
+    billing.enable_billing(alpha)
+    _, sale_id = billing.billed_visit(alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    sale = one("SELECT * FROM bill WHERE id = %s", [sale_id])
+    _, second_qr = make_table(alpha, "Tax-credit table")
+    visit = billing.served_visit(alpha, qr_raw=second_qr, key="tax-credit-order")
+    billing.raw_settled_bill(alpha, visit["visit_id"])
+    _, third_qr = make_table(alpha, "Cancelled table")
+    _, void_id = billing.billed_visit(alpha, qr_raw=third_qr, key="tax-void-order")
+    service.void_bill(void_id, alpha.owner_id, "Cancelled before payment")
+    void_number = one("SELECT invoice_number FROM bill WHERE id = %s", [void_id])["invoice_number"]
+
+    owner = Client()
+    login(owner, alpha.owner_email)
+    root = f"/api/v1/staff/outlets/{alpha.outlet_id}/reports/tax"
+    response = owner.get(root)
+    assert response.status_code == 200, response.content
+    report = response.json()
+    issued, credited = report["tax_totals"]["BILL"], report["tax_totals"]["CREDIT_NOTE"]
+    assert issued["cgst_paise"] == sale["cgst_paise"] + billing.DISCOUNTED["cgst_paise"]
+    assert credited["cgst_paise"] == billing.DISCOUNTED["cgst_paise"]
+    assert report["totals"]["billed_paise"] == sale["total_paise"]
+    assert report["totals"]["cgst_paise"] == report["totals"]["sgst_paise"] == sale["cgst_paise"]
+    assert [row["rate_bp"] for row in report["rows"]] == [500, 500]
+    invoices = [row for row in report["documents"] if row["document_type"] == "TAX_INVOICE"]
+    assert any(row["first_number"] == sale["invoice_number"] and row["last_number"] == void_number for row in invoices)
+    assert (sum(row["issued"] for row in invoices), sum(row["cancelled"] for row in invoices)) == (2, 1)
+    exported = owner.get(f"{root}/export")
+    assert exported.status_code == 200
+    assert exported.content.startswith(b"\xef\xbb\xbfkind,registration_type,rate_bp,hsn_sac")
+    assert void_number.encode() in exported.content
