@@ -16,6 +16,7 @@ from api import health as readiness_checks
 from api.billing import config as billing_config
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from api.games import config as games_config
 from api.security import limits
 from api.security.context import TenantContext
 from api.security.policy import (ACCESS_COOKIE, ACCESS_MAX_AGE, MANAGERS, AccessPolicy,
@@ -70,7 +71,7 @@ def customer_access(request, principal):
 
 @public_route(["GET"], tenant_from="outlet")
 def outlet_config(request, outlet_id):
-    return Response(catalog.outlet_config(outlet_id))
+    return Response({**catalog.outlet_config(outlet_id), "games": games_config.public(outlet_id)})
 
 
 @public_route(["GET"], tenant_from="outlet")
@@ -168,7 +169,8 @@ def staff_me(request, principal, target):
         [principal.id],
     )
     return Response({"id": principal.id, "email": principal.email, "full_name": principal.full_name,
-                     "memberships": memberships})
+                     "memberships": memberships, "games_enabled": settings.GAMES_ENABLED,
+                     "reports_enabled": settings.REPORTS_ENABLED})
 
 
 @staff_route(["GET"])

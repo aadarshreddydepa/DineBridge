@@ -23,6 +23,10 @@ if TEST_REDIS_URL:
 else:
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
+# On for the suite, whatever .env says; tests of the deployment switch turn it off themselves.
+GAMES_ENABLED = True
+STAFF_LINK_DELIVERY = "manual"
+
 # Never WORKER_DATABASE_URL here: tests must only ever reach the _test database.
 WORKER_DATABASE = {
     "host": DATABASES["default"]["HOST"], "port": DATABASES["default"]["PORT"],

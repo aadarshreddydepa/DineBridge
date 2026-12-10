@@ -83,3 +83,13 @@ ASGI), the outbox worker, the Vite server and a Chromium download, and several a
 about seconds. Until that job has been built and watched for flakiness on its own, a red suite
 would block unrelated work. The API suites and `npm run build` stay the gate; this suite is run by
 hand and recorded in the pull request.
+
+To include the feature-flagged Pairs and reports cases, start the API with
+`GAMES_ENABLED=1` and `REPORTS_ENABLED=1`, and set `E2E_GAMES=1 E2E_REPORTS=1` for Playwright.
+When the API runs on a different local port, start Vite with
+`DINEBRIDGE_DEV_API_URL=http://127.0.0.1:<api-port>`; for a different Vite origin, include that
+origin in the API's `CSRF_TRUSTED_ORIGINS` and set `E2E_BASE_URL` to the same origin.
+
+The receipt browser check also requires `E2E_GUEST_EMAIL_RECEIPTS=1`,
+`GUEST_EMAIL_RECEIPTS=1`, a test `RECEIPT_HASH_KEY`, and a **local mail
+catcher**. Use the isolated test stack for this case.

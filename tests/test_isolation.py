@@ -1,12 +1,17 @@
 import uuid
 
+import psycopg
 import pytest
+from django.conf import settings
 from django.db import DatabaseError, transaction
-from django.test import Client
+from django.test import Client, RequestFactory
 
 from api import services, staff
+from api.billing import links, service as billing_service
+from api.billing.payments import PaymentService
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from db.migrate import connection_options
 from tests import billing
 from tests.factory import make_staff, make_table, post, scan_and_order, set_ctx
 
@@ -16,12 +21,13 @@ LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
-    "audit_event", "bill", "bill_adjustment", "bill_line", "bill_share_link", "bill_tax_group", "brand",
+    "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group", "brand",
     "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
-    "domain_event", "domain_mapping", "floor_duty", "invoice_series", "item_variant", "line_modifier",
+    "domain_event", "domain_mapping", "floor_duty", "game_match", "invoice_series", "item_variant", "line_modifier",
     "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
     "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
-    "outlet_event_mutex", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
+    "outlet_event_mutex", "outlet_games_settings", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
+    "report_activity_day", "report_item_activity_day", "report_order_hour_day", "report_progress_activity_day",
     "service_request", "staff_membership", "tax_category", "tip", "tip_share", "visit_adjustment",
 )
 
@@ -109,8 +115,6 @@ def _seed_every_tenant_table(r):
             [r.tenant_id, r.owner_email.split("@")[1], r.brand_id])
     execute("""INSERT INTO floor_duty(tenant_id, outlet_id, user_id, on_duty_until)
                VALUES (%s, %s, %s, now() + interval '1 hour')""", [r.tenant_id, r.outlet_id, r.owner_id])
-    # tax_category and outlet_billing_settings get their rows from triggers; the profile is written here.
-    billing.profile_row(r)
 
     guest = Client()
     assert guest.get(f"/q/{r.qr_raw}").status_code == 302
@@ -127,16 +131,54 @@ def _seed_every_tenant_table(r):
     for revision, state in enumerate(("PREPARING", "READY", "SERVED"), start=1):
         staff.progress_line(line_id, r.owner_id, state, 2, revision, None)
     staff.resolve_request(request.json()["id"], r.owner_id)
+    # outlet_games_settings has its row from the outlet trigger; a finished match is recorded here.
+    execute("""INSERT INTO game_match(tenant_id, outlet_id, game, mode, table_id, visit_id, players,
+                                      started_at, ended_at, end_reason, outcome)
+               VALUES (%s, %s, 'PAIRS', 'TABLE', %s, %s, 2, now(), now(), 'FINISHED', 'NONE')""",
+            [r.tenant_id, r.outlet_id, r.table_id, order["visit_id"]])
     staff.start_checkout(order["visit_id"], r.owner_id)
     staff.complete_billing(order["visit_id"], r.owner_id, {
         "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})
-    # A second visit, on a second table: one row or more in every billing table, by SQL alone.
+    # Use the billing services for these committed rows so the ledger remains verifiable.
+    billing.enable_billing(r)
     _, qr_raw = make_table(r, "S2")
-    billing.raw_settled_bill(r, billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"])
+    bill_visit = billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"]
+    billing_service.add_adjustment(bill_visit, r.owner_id, {"OWNER"}, {
+        "kind": "BILL_DISCOUNT", "method": "FIXED", "value_paise": 1800, "reason": "Regular guest",
+    })
+    bill_id = billing.issue(r, bill_visit)
+    total = one("SELECT total_paise FROM bill WHERE id = %s", [bill_id])["total_paise"]
+    tender = {"method": "CASH", "amount_paise": total}
+    PaymentService.record(bill_id, [tender], {"amount_paise": 5000}, r.owner_id, "seed-bill-payment")
+    PaymentService.credit_note(bill_id, r.owner_id, "Guest was charged twice", [tender], "seed-bill-credit")
+    links.create(bill_id, r.owner_id, RequestFactory().get("/", HTTP_HOST="localhost"))
+    receipt = one("""SELECT reserve_bill_email(a.id, %s, sha256('isolation test'::bytea), 'v1') AS id
+                     FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
+                     WHERE b.id = %s""", [bill_id, bill_id])
+    assert receipt and receipt["id"]
 
 
+def _seed_rollup_tables(restaurant):
+    # The API role can read snapshots. Use the same role as the backfill command to seed them.
+    with psycopg.connect(**connection_options(settings.DATABASES["default"]["NAME"])) as owner:
+        day, = owner.execute("SELECT outlet_business_date(%s, now()) - 1", [restaurant.outlet_id]).fetchone()
+        scope = (restaurant.tenant_id, restaurant.outlet_id, day)
+        owner.execute("""INSERT INTO report_activity_day(tenant_id, outlet_id, business_date, timezone, day_start, computed_at)
+                         VALUES (%s, %s, %s, 'Asia/Kolkata', '04:00', now())""", scope)
+        owner.execute("""INSERT INTO report_item_activity_day(tenant_id, outlet_id, business_date,
+                                                               offering_id, served_units, cancelled_units)
+                         VALUES (%s, %s, %s, %s, 2, 0)""", (*scope, restaurant.offering_id))
+        owner.execute("""INSERT INTO report_order_hour_day(tenant_id, outlet_id, business_date, hour, orders, ordered_units)
+                         VALUES (%s, %s, %s, 12, 1, 2)""", scope)
+        owner.execute("""INSERT INTO report_progress_activity_day(tenant_id, outlet_id, business_date, actor_id, kind,
+                                                                   bucket, samples, averaged_samples, sum_seconds)
+                         VALUES (%s, %s, %s, %s, 'SERVED', -1, 2, 0, 0)""", (*scope, restaurant.owner_id))
+
+
+@pytest.mark.django_db(transaction=True)
 def test_rows_of_another_tenant_are_invisible(alpha, beta):
     _seed_every_tenant_table(beta)
+    _seed_rollup_tables(beta)
     assert set(_tenant_tables()) - set(TENANT_TABLES) == set(), "seed the new table in _seed_every_tenant_table"
     set_ctx(beta.tenant_id, beta.owner_id)
     for table in TENANT_TABLES:

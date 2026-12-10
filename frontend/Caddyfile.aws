@@ -1,6 +1,6 @@
 {$APP_DOMAIN} {
     # Event streams must reach the browser frame by frame: no compression, no buffering.
-    @not_stream not path /api/v1/events/stream /api/v1/staff/outlets/*/events/stream
+    @not_stream not path /api/v1/events/stream /api/v1/games/stream /api/v1/staff/outlets/*/events/stream
     encode @not_stream zstd gzip
 
     header {
@@ -12,7 +12,7 @@
     }
 
     handle /api/* {
-        @stream path /api/v1/events/stream /api/v1/staff/outlets/*/events/stream
+        @stream path /api/v1/events/stream /api/v1/games/stream /api/v1/staff/outlets/*/events/stream
         reverse_proxy @stream api:8000 {
             flush_interval -1
         }

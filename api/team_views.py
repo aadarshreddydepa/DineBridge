@@ -64,4 +64,4 @@ def membership_update(request, principal, target, membership_id):
 
 @staff_route(["POST"], entity="membership", roles=MANAGERS)
 def membership_reset_link(request, principal, target, membership_id):
-    return Response({"reset_url": TeamService(principal, target).reset_link(membership_id)})
+    return Response(TeamService(principal, target).reset_link(membership_id))

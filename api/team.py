@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from api import dispatch
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from api.security import link_delivery
 from api.security.credentials import CredentialService
 from api.security.sessions import SessionStore
 from api.services import audit
@@ -57,6 +58,7 @@ class TeamService:
                                           "This email already has a DineBridge account at another restaurant. "
                                           "Use a different email, or contact DineBridge support.", 409)
                 else:
+                    link_delivery.limit_delivery(self.principal.id, email)
                     # An unusable password ("!…") until the person opens their setup link.
                     execute("INSERT INTO staff_user(id, email, password, full_name) VALUES (%s, %s, %s, %s)",
                             [user_id, email, make_password(None), full_name])
@@ -72,7 +74,8 @@ class TeamService:
             raise DomainError("ALREADY_MEMBER",
                               "This person already has that role here or was just added by someone else; "
                               "refresh the list and reactivate them if needed.", 409) from exc
-        return {"membership_id": member["id"], "setup_url": setup_url}
+        delivery = link_delivery.deliver(self.principal, self.target, member["id"], email, "SETUP", setup_url, "setup_url")
+        return {"membership_id": member["id"], **delivery}
 
     def _load(self, membership_id):
         # Lock the tenant's owners first, always in the same order, so two owners acting on
@@ -84,7 +87,7 @@ class TeamService:
             [self.target.tenant_id],
         )
         row = one(
-            """SELECT m.id, m.user_id, m.outlet_id, m.role, m.active, u.password
+            """SELECT m.id, m.user_id, m.outlet_id, m.role, m.active, u.email, u.password
                FROM staff_membership m JOIN staff_user u ON u.id = m.user_id
                WHERE m.id = %s AND m.tenant_id = %s FOR UPDATE OF m""",
             [membership_id, self.target.tenant_id],
@@ -136,6 +139,7 @@ class TeamService:
             if not self.is_owner and any(entry["role"] not in FLOOR_ROLES for entry in scope):
                 raise DomainError("FORBIDDEN", "Only an owner can reset a manager's or owner's password.", 403)
             purpose = "SETUP" if row["password"].startswith("!") else "RESET"
+            link_delivery.limit_delivery(self.principal.id, row["email"])
             url = CredentialService.issue(row["user_id"], purpose, self.principal.id)
             self._audit("team.reset_link_issued", membership_id, row["outlet_id"])
-        return url
+        return link_delivery.deliver(self.principal, self.target, membership_id, row["email"], purpose, url, "reset_url")

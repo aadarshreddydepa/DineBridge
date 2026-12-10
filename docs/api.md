@@ -187,3 +187,51 @@ A staff tab whose session has ended (logout elsewhere, password change, deactiva
 ## Remaining work before a restaurant pilot
 
 Event delivery, guest event scoping, photo storage in a bucket, backups with restore checks, structured logs and readiness reporting are in place (phase 2), and so are the service flow above and its role-specific screens (phase 3). Before a real pilot the deployment still needs: `MEDIA_STORAGE=s3` with a real bucket, an uptime monitor on `/readyz`, an off-server copy of backups (`BACKUP_S3_URI`), and one rehearsed restore onto a fresh server. Not yet verified: the screens have been driven only by the Playwright suite (`frontend/e2e`: Chromium on a developer's machine, against a local stack, not in CI), not by people on real phones during a service, and that suite does not cover the kitchen pace form; the S3 adapter, the bucket copy of backups and Sentry delivery have not been exercised against real services; streams through Caddy have been checked only with `curl` on a local stack (see [deployment.md](deployment.md)). Still open in the API: full catalogue edit/archive routes and broader PostgreSQL concurrency/load tests. The automated test suite (`uv run pytest -q`) is not a live-service reliability gate. The existing POS remains authoritative for payment and invoices.
+
+### Outlet reports
+
+With reports enabled, an outlet owner or manager can request
+`GET /api/v1/staff/outlets/{outlet_id}/reports/{overview|sales|payments|tax|items|hours|service|tables|staff|adjustments}`. Use `from` and
+`to` to set an inclusive range of up to 400 business dates. Both default to
+the outlet's current business date. Sales can be grouped by `day`, `week`
+or `month` using `grain`. The response includes integer paise, period rows
+and totals. Tax groups frozen bill figures by GST rate and SAC and lists issued
+and cancelled document numbers. Credit notes use their own business date. Overview includes daily totals and an equal-length prior period when that comparison has data. Items break down quantities and sales by dish. Rush hours groups activity by local hour and business weekday. Kitchen and Service reports preparation, pass, and waiter timing. Tables covers visits and turns. Staff attributes work to the employees who performed it. Adjustments breaks down discounts, cancellations, and credits. Adding `/export` downloads the same figures as CSV. Tables accepts up to 92 dates per request.
+
+A tenant-wide owner can use `GET /api/v1/staff/tenants/{tenant_id}/reports/{overview|sales|items|payments|tax}` and the corresponding `/export` endpoints. For omitted dates, the group reports use the latest current business date across active outlets.
+
+### Table games
+
+With games enabled, `GET /api/v1/games` returns the available catalogue and
+the caller's table match. `PUT /api/v1/games/me` sets or suggests a nickname.
+`POST /api/v1/games/matches` accepts `game` and an optional `again` match ID
+for a rematch. Match actions include `join`, `start`, `leave`, `moves`, `tick`,
+`pause`, `resume` and `reactions`. Pauses, resumes and board-game moves require the
+current match sequence number. Quick Quiz answers send `move: {answer, round}` with a one-based round number and lock once per player per round. Opponents' choices and the correct answer are revealed when the round ends. The separate `GET /api/v1/games/stream`
+sends signals to reload the view for the current visit.
+
+Quiz Duel requires both the outlet's table-against-table switch and the Quiz Duel game setting. `GET /api/v1/games/lobby` lists the outlet's active challenges for the current visit. `POST /api/v1/games/challenges` creates an open challenge, and `DELETE /api/v1/games/challenges/mine` withdraws it. `POST /api/v1/games/challenges/{challenge_id}/accept` opens a ready room for both visits. `/hide` at the same path hides that table's challenges for the current visit. Players use the match `join` action to mark themselves ready. During play the other table sees the generated team name and aggregate progress. Individual votes stay within the voter's team, and each team's majority answer is shown in the reveal.
+
+Outlet owners and managers can read games settings at
+`GET /api/v1/staff/outlets/{outlet_id}/games` and change them using
+`PATCH /api/v1/staff/outlets/{outlet_id}/games/settings`. The outlet read also returns live matches and anonymous counts from the past 30 days. Waiters see only the live count.
+Owners and managers can end a live match with `POST /api/v1/staff/outlets/{outlet_id}/games/matches/{match_id}/end` or block games for the current table visit with `POST /api/v1/staff/tables/{table_id}/games/block`. Completed game history excludes nicknames, scores, and moves.
+
+When `STAFF_LINK_DELIVERY=email`, the team setup and reset endpoints return
+`delivery` and `email_hint` in place of the one-time URL. The delivery value
+is `SENT` after acceptance by the mail server or `FAILED` if it could not be
+sent. Managers can request a fresh link after a failed delivery.
+
+The Razorpay provider adapter lives in `api/gateway/razorpay.py`. Its contract
+tests use a mock transport for order recovery, capture, refunds and signed
+webhooks. The adapter is available for the payment attempt workflow once that
+workflow is connected to billing. See the provider references for
+[webhook validation](https://razorpay.com/docs/webhooks/validate-test) and
+[idempotent refunds](https://razorpay.com/docs/api/refunds/create-normal).
+
+Guest email receipts use `POST /api/v1/bill/receipt` with `email`,
+`consent: true`, and the `receipt_email.consent_version` from the paid
+guest bill. The same table access can request the copy after checkout
+for up to 24 hours after payment, subject to the access expiry. The 202
+response acknowledges the request and keeps duplicate and rate-capped
+recipients private.

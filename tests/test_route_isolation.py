@@ -34,7 +34,7 @@ def _beta_ids(beta):
     billing.pay(beta, bill_id, 10000)   # a part payment: the bill stays open
     payment = one("SELECT id FROM payment")
     return {
-        "outlet_id": beta.outlet_id, "brand_id": beta.brand_id, "category_id": beta.category_id,
+        "outlet_id": beta.outlet_id, "tenant_id": beta.tenant_id, "report": "sales", "match_id": "isolation-game", "brand_id": beta.brand_id, "category_id": beta.category_id,
         "item_id": beta.item_id, "variant_id": beta.variant_id, "group_id": group["id"],
         "table_id": beta.table_id, "visit_id": order["visit_id"], "order_id": order["id"],
         "line_id": order["lines"][0]["id"], "request_id": request_id,
@@ -78,5 +78,5 @@ def test_staff_routes_refuse_another_tenants_ids(alpha, beta):
             assert response.status_code == 403, label
             assert response.json()["code"] == "FORBIDDEN", label
             checked += 1
-    assert checked == 79
+    assert checked == 87
     assert _fingerprint(beta) == before

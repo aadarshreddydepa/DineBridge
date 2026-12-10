@@ -3,6 +3,7 @@ import { api } from './api'
 import './account.css'
 
 type Member = { id: string; user_id: string; email: string; full_name: string; role: string; active: boolean; outlet_id: string | null; last_login: string | null; pending_setup: boolean }
+type LinkResponse = { setup_url?: string | null; reset_url?: string; delivery?: 'SENT' | 'FAILED'; email_hint?: string }
 type Notify = (message: string, kind: 'success' | 'error') => void
 
 const FLOOR_ROLES = ['WAITER', 'KITCHEN', 'CASHIER']
@@ -45,13 +46,18 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
     setBusy(true)
     try { await work() } catch (failure) { onNotify((failure as Error).message, 'error') } finally { setBusy(false) }
   }
+  function notifyDelivery(result: LinkResponse, fallback: string) {
+    if (result.delivery === 'FAILED') onNotify('Email could not be sent. Use the team member’s password link button to try again.', 'error')
+    else if (result.delivery === 'SENT') onNotify(`Password link emailed to ${result.email_hint}.`, 'success')
+    else onNotify(fallback, 'success')
+  }
   function add(event: FormEvent) {
     event.preventDefault()
     void run(async () => {
-      const result = await api.post<{ setup_url: string | null }>(`/api/v1/staff/outlets/${outletId}/team`, { email, full_name: fullName, role })
+      const result = await api.post<LinkResponse>(`/api/v1/staff/outlets/${outletId}/team`, { email, full_name: fullName, role })
       if (shownOutlet.current !== outletId) return
       setLink(result.setup_url || ''); setEmail(''); setFullName('')
-      onNotify(result.setup_url ? 'Added. Send them the setup link shown below.' : 'Added. They sign in with their existing DineBridge password.', 'success')
+      notifyDelivery(result, result.setup_url ? 'Added. Send them the setup link shown below.' : 'Added. They sign in with their existing DineBridge password.')
       await load()
     })
   }
@@ -59,9 +65,9 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
     await api.patch(`/api/v1/staff/memberships/${member.id}`, change); onNotify(done, 'success'); await load()
   })
   const resetLink = (member: Member) => run(async () => {
-    const result = await api.post<{ reset_url: string }>(`/api/v1/staff/memberships/${member.id}/reset-link`, {})
+    const result = await api.post<LinkResponse>(`/api/v1/staff/memberships/${member.id}/reset-link`, {})
     if (shownOutlet.current !== outletId) return
-    setLink(result.reset_url); onNotify('Link created. Send it to them; it works once.', 'success')
+    setLink(result.reset_url || ''); notifyDelivery(result, 'Link created. Send it to them; it works once.')
   })
   async function copyLink() {
     // navigator.clipboard is missing on plain-HTTP origins other than localhost, and writeText can be refused.

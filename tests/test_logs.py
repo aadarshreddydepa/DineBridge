@@ -4,6 +4,7 @@ import logging
 import os
 import subprocess
 import sys
+from secrets import token_urlsafe
 
 from api import logs
 from api.security import limits
@@ -211,17 +212,19 @@ def test_no_logger_writes_a_table_token_for_4xx_and_429_responses(client, caplog
 def test_no_logger_writes_passwords_cookies_csrf_or_setup_tokens(client, alpha, caplog):
     caplog.set_level(logging.DEBUG)
     caplog.clear()
+    wrong_password = token_urlsafe(20)
+    absent_user_password = token_urlsafe(20)
     csrf = login(client, alpha.owner_email)
     assert client.get("/api/v1/staff/me").status_code == 200
     assert post(client, "/api/v1/staff/login",
-                {"email": alpha.owner_email, "password": "Wrong-Pass-Phrase-9431"}, csrf).status_code == 401
+                {"email": alpha.owner_email, "password": wrong_password}, csrf).status_code == 401
     assert post(client, "/api/v1/staff/password/setup",
-                {"token": "SETUP-BODY-TOKEN-7712-not-real", "password": "New-Pass-Phrase-5582"},
+                {"token": "SETUP-BODY-TOKEN-7712-not-real", "password": absent_user_password},
                 csrf).status_code >= 400
     assert client.get("/api/v1/staff/password/setup?token=SETUP-QUERY-TOKEN-6641").status_code == 405
     assert client.get("/staff/setup?token=SETUP-LINK-TOKEN-3390").status_code == 404
     assert client.get("/api/v1/staff/me?session=QUERY-STRING-VALUE-1208").status_code == 200
-    secrets = [PASSWORD, "Wrong-Pass-Phrase-9431", "SETUP-BODY-TOKEN-7712", "New-Pass-Phrase-5582",
+    secrets = [PASSWORD, wrong_password, "SETUP-BODY-TOKEN-7712", absent_user_password,
                "SETUP-QUERY-TOKEN-6641", "SETUP-LINK-TOKEN-3390", "QUERY-STRING-VALUE-1208", csrf]
     secrets += [morsel.value for morsel in client.cookies.values() if morsel.value]
     assert len(secrets) >= 10  # the staff session cookie and the CSRF cookie are in there

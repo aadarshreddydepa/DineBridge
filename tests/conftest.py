@@ -9,6 +9,7 @@ from django.test import Client
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from api.games import store as games_store
 from db.migrate import apply_migrations, connection_options
 from db.set_app_password import set_password
 from tests.factory import make_restaurant, set_ctx
@@ -40,8 +41,31 @@ def django_db_setup():
 @pytest.fixture(autouse=True)
 def _database_and_cache(db):
     cache.clear()
+    games_store.reset()   # a new in-process game store for each test (with TEST_REDIS_URL, cache.clear flushed it)
     yield
     cache.clear()
+
+
+class GameClock:
+    """The time game code sees. Tests move it; nothing sleeps."""
+
+    def __init__(self, at):
+        self.at = at
+
+    def __call__(self):
+        return self.at
+
+    def tick(self, seconds):
+        self.at += seconds
+        return self.at
+
+
+@pytest.fixture
+def game_clock(monkeypatch):
+    # 2027-01-15 08:00 UTC, a Friday afternoon in Asia/Kolkata.
+    game_time = GameClock(1_800_000_000.0)
+    monkeypatch.setattr("api.games.clock.now", game_time)
+    return game_time
 
 
 @pytest.fixture

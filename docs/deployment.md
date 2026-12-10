@@ -395,3 +395,40 @@ docker compose ps
 - **Merging two tables into one bill is not possible**; move one party, or settle two visits together at the counter.
 - **The timings are the same for every restaurant** and can be changed only in the code.
 - **Every request opens its own database connection** (see "Database connections"); there is no pooler in either Compose file.
+
+### Email delivery for staff password links
+
+Set `STAFF_LINK_DELIVERY=email` on the API with `EMAIL_HOST`, `EMAIL_PORT`,
+`EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` and a verified
+`DEFAULT_FROM_EMAIL` address. DineBridge sends setup and reset links to the
+account address. If the mail server rejects the message, the manager can
+request a fresh link from Team. The default, `STAFF_LINK_DELIVERY=manual`,
+keeps the copyable one-time link available for local and demo environments.
+
+### Optional outlet features
+
+Set `GAMES_ENABLED=1` to make the Games panel available to owners and managers. Each outlet
+starts with games off. Owners and managers can enable Pairs, Four in a Row, Quick Quiz, or Quiz Duel,
+set quiet hours, and pause play from Settings. The Games panel shows live matches and recent activity counts. Staff with management access can end a match or block games for a table's current visit. Ordering and billing use their own event stream.
+Quiz Duel also requires enabling **Allow table against table** for that outlet.
+
+Set `REPORTS_ENABLED=1` to show outlet reports, including Kitchen and Service, Tables, Staff, and Discounts and Cancellations, to owners and managers. Tenant-wide owners can also open group reports. The reports offer CSV exports. The standalone
+Playwright suite exercises both features when their environment flags are set.
+
+Apply migrations 034–039, then run `docker compose run --rm ops python manage.py backfill_stats` to prepare historical report activity. Run the same command periodically to fill newly closed or corrected business dates. Use `--outlet`, `--from`, and `--to` to scope a backfill. The reports read live activity for dates with missing or stale snapshots and read financial figures directly from the ledger.
+
+### Guest email receipts
+
+After applying migration 033, set `GUEST_EMAIL_RECEIPTS=1` on the API and
+supply a separate, stable random `RECEIPT_HASH_KEY` of at least 32 bytes.
+Configure the existing SMTP connection and `DEFAULT_FROM_EMAIL`.
+The API sends an A4 PDF after a guest consents on a paid bill. It stores a
+keyed recipient fingerprint for deduplication and the attachment's digest.
+The address and attachment are sent to the configured mail server and are
+never written to DineBridge storage.
+
+Run `python manage.py prune_bill_email_receipts` daily using the same
+database owner connection as the billing integrity command. It clears
+recipient fingerprints after 30 days and marks interrupted sends uncertain.
+The request reserves delivery before SMTP so a timeout or retry cannot
+automatically deliver a second copy.

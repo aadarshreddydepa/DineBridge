@@ -102,6 +102,7 @@ export type BillSummary = {
 }
 // GET /api/v1/bill: the guest's own table.
 export type GuestBill = {
+  receipt_email?: { consent_version: string }
   mode: BillingMode; table_label: string; visit_status: 'OPEN' | 'CHECKOUT' | 'CLOSED' | null
   estimate: Figures | null; bill: Bill | null
 }

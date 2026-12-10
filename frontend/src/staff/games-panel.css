@@ -1,0 +1,4 @@
+.games-panel ul { list-style: none; margin: 0; padding: 0; }
+.games-panel li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e3e6dc; }
+.games-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.games-panel-actions button { min-height: 44px; }

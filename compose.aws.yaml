@@ -8,6 +8,8 @@ x-django: &django
   REDIS_URL: redis://redis:6379/0
   # Caddy is the only proxy in front of the API on this deployment.
   TRUSTED_PROXY_COUNT: "1"
+  REPORTS_ENABLED: ${REPORTS_ENABLED:-0}
+  GAMES_ENABLED: ${GAMES_ENABLED:-0}
   LOG_FORMAT: json
   LOG_LEVEL: ${LOG_LEVEL:-}
   SENTRY_DSN: ${SENTRY_DSN:-}
@@ -75,11 +77,20 @@ services:
       CORS_ALLOWED_ORIGINS: https://${APP_DOMAIN}
       COOKIE_SAMESITE: Lax
       ASSET_BASE_URL: ${ASSET_BASE_URL:-}
+      GUEST_EMAIL_RECEIPTS: ${GUEST_EMAIL_RECEIPTS:-0}
+      RECEIPT_HASH_KEY: ${RECEIPT_HASH_KEY:-}
+      STAFF_LINK_DELIVERY: ${STAFF_LINK_DELIVERY:-manual}
+      EMAIL_HOST: ${EMAIL_HOST:-localhost}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-1}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-DineBridge <staff@localhost>}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-qwen/qwen3.8-27b}
       PORT: "8000"
       APP_DB_USER: dinebridge_app
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deploy/aws.env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
       QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
       OUTBOX_LAG_WARN_SECONDS: ${OUTBOX_LAG_WARN_SECONDS:-}
@@ -111,7 +122,7 @@ services:
       # The worker signs and verifies nothing, so it is not given the real secret.
       DJANGO_SECRET_KEY: unused-by-the-outbox-worker
       WORKER_DB_USER: dinebridge_worker
-      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in deploy/aws.env}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?}
     healthcheck:
       test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/outbox.alive') > 60)"]
       interval: 15s

@@ -490,7 +490,7 @@ def test_the_columns_and_indexes_that_phase_6_reports_will_read_are_there():
     dated = {row["table_name"] for row in all_rows(
         """SELECT table_name FROM information_schema.columns
            WHERE table_schema = 'public' AND column_name = 'business_date' AND data_type = 'date'""")}
-    assert dated == {"bill", "payment", "tip", "credit_note"}
+    assert {"bill", "payment", "tip", "credit_note"} <= dated
 
 
 # --- consistency, guards and resolvers (migration 024) -----------------------------------------

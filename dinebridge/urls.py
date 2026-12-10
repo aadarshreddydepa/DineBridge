@@ -2,8 +2,10 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
-from api import admin_views, ai_views, floor_views, media_views, team_views, views
+from api import admin_views, ai_views, floor_views, media_views, reports, team_views, views
 from api.billing import views as billing_views
+from api.games import staff_views as games_staff
+from api.games import views as games
 
 
 urlpatterns = [
@@ -19,9 +21,28 @@ urlpatterns = [
     path("api/v1/service-requests", views.service_requests),
     path("api/v1/table", views.guest_table),
     path("api/v1/bill", billing_views.guest_bill),
+    path("api/v1/bill/receipt", billing_views.guest_bill_receipt),
     path("api/v1/bill/pdf", billing_views.guest_bill_pdf),
     path("api/v1/shared-bills/<str:token>", billing_views.shared_bill),
     path("api/v1/events/stream", views.guest_event_stream),
+    path("api/v1/games", games.games),
+    path("api/v1/games/me", games.me),
+    path("api/v1/games/stream", games.games_stream),
+    path("api/v1/games/lobby", games.game_lobby),
+    path("api/v1/games/challenges", games.challenges),
+    path("api/v1/games/challenges/mine", games.cancel_challenge),
+    path("api/v1/games/challenges/<str:challenge_id>/accept", games.accept_challenge),
+    path("api/v1/games/challenges/<str:challenge_id>/hide", games.hide_challenge),
+    path("api/v1/games/matches", games.matches),
+    path("api/v1/games/matches/<str:match_id>", games.match_detail),
+    path("api/v1/games/matches/<str:match_id>/join", games.match_join),
+    path("api/v1/games/matches/<str:match_id>/leave", games.match_leave),
+    path("api/v1/games/matches/<str:match_id>/start", games.match_start),
+    path("api/v1/games/matches/<str:match_id>/pause", games.match_pause),
+    path("api/v1/games/matches/<str:match_id>/resume", games.match_resume),
+    path("api/v1/games/matches/<str:match_id>/tick", games.match_tick),
+    path("api/v1/games/matches/<str:match_id>/moves", games.match_moves),
+    path("api/v1/games/matches/<str:match_id>/reactions", games.match_reactions),
     path("api/v1/staff/login", views.staff_login),
     path("api/v1/staff/logout", views.staff_logout),
     path("api/v1/staff/me", views.staff_me),
@@ -99,6 +120,14 @@ urlpatterns = [
     path("api/v1/staff/bills/<uuid:bill_id>/credit-note", billing_views.bill_credit_note),
     path("api/v1/staff/visits/<uuid:visit_id>/close-empty", billing_views.visit_close_empty),
     path("api/v1/staff/bills/<uuid:bill_id>/share-links", billing_views.bill_share_links),
+    path("api/v1/staff/tenants/<uuid:tenant_id>/reports/<str:report>", reports.tenant_report),
+    path("api/v1/staff/tenants/<uuid:tenant_id>/reports/<str:report>/export", reports.tenant_report_export),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/reports/<str:report>", reports.outlet_report),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/reports/<str:report>/export", reports.outlet_export),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/games", games_staff.games),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/games/settings", games_staff.games_settings),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/games/matches/<str:match_id>/end", games_staff.end_match),
+    path("api/v1/staff/tables/<uuid:table_id>/games/block", games_staff.block_table),
 ]
 
 if settings.DEBUG:

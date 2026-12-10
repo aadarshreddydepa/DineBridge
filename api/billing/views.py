@@ -1,7 +1,7 @@
 """Staff, guest and public routes of billing."""
 from rest_framework.response import Response
 
-from api.billing import config, document, links, service
+from api.billing import config, document, links, receipts, service
 from api.billing.payments import PaymentService
 from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, CreditNoteInput,
                                      IssueInput, LegalProfileInput, PaymentInput, ReasonInput, ReverseInput,
@@ -185,7 +185,25 @@ def bill_share_links(request, principal, target, bill_id):
 # their phone out, until the access cookie itself expires.
 @guest_route(["GET"], allow_revoked_for=("GET",))
 def guest_bill(request, principal):
-    return Response(service.guest_bill(principal.access))
+    data = service.guest_bill(principal.access)
+    if receipts.available(data["bill"]):
+        data["receipt_email"] = {"consent_version": receipts.CONSENT_VERSION}
+    return Response(data)
+
+
+@guest_route(["POST"], allow_revoked_for=("POST",), limit=limits.RECEIPT_GUEST)
+def guest_bill_receipt(request, principal):
+    limits.RECEIPT_IP.hit(limits.client_ip(request))
+    serializer = receipts.ReceiptInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    access = principal.access
+    current = service.guest_bill_in_force(access)
+    bill = one("SELECT id, status, paid_at, seller_trade_name, invoice_number FROM bill WHERE id = %s",
+               [current["id"]]) if current else None
+    receipts.send(bill, access, serializer.validated_data["email"], serializer.validated_data["consent_version"])
+    response = Response({"status": "ACCEPTED"}, status=202)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @guest_route(["GET"], allow_revoked_for=("GET",), pdf=True)
