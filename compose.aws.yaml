@@ -90,7 +90,7 @@ services:
       GROQ_MODEL: ${GROQ_MODEL:-qwen/qwen3.8-27b}
       PORT: "8000"
       APP_DB_USER: dinebridge_app
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deploy/aws.env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
       QR_SIGNING_KEY: ${QR_SIGNING_KEY:-}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
       OUTBOX_LAG_WARN_SECONDS: ${OUTBOX_LAG_WARN_SECONDS:-}
@@ -122,7 +122,7 @@ services:
       # The worker signs and verifies nothing, so it is not given the real secret.
       DJANGO_SECRET_KEY: unused-by-the-outbox-worker
       WORKER_DB_USER: dinebridge_worker
-      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD in deploy/aws.env}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?}
     healthcheck:
       test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/outbox.alive') > 60)"]
       interval: 15s
