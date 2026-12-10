@@ -15,7 +15,28 @@ bounds AS MATERIALIZED (
 )
 """
 
-ITEMS = "WITH " + BOUNDS + """
+# Consecutive missing or stale days share one bounded direct scan. Ready days use the
+# same aggregates from the snapshot. Both branches are read in this statement's snapshot.
+_ACTIVITY_DAYS = """
+, activity_ready AS MATERIALIZED (
+    SELECT d.outlet_id, d.business_date FROM report_activity_day d CROSS JOIN bounds b
+    WHERE d.outlet_id = %(outlet)s AND d.business_date BETWEEN %(start)s AND %(end)s
+      AND d.business_date < ((now() AT TIME ZONE b.tz) - b.day_start)::date
+      AND NOT d.dirty AND d.timezone = b.tz AND d.day_start = b.day_start {ready_filter}
+), activity_missing AS (
+    SELECT day, day - row_number() OVER (ORDER BY day)::int AS interval_key
+    FROM (SELECT %(start)s::date + offset_day AS day
+          FROM generate_series(0, %(end)s::date - %(start)s::date) offset_day) dates
+    WHERE NOT EXISTS (SELECT 1 FROM activity_ready d WHERE d.business_date = dates.day)
+), activity_ranges AS (
+    SELECT min(day) AS start_date, max(day) AS end_date FROM activity_missing GROUP BY interval_key
+)
+"""
+
+ACTIVITY_DAYS = _ACTIVITY_DAYS.format(ready_filter="")
+PROGRESS_ACTIVITY_DAYS = _ACTIVITY_DAYS.format(ready_filter="AND d.progress_ready")
+
+ITEMS = "WITH " + BOUNDS + ACTIVITY_DAYS + """
 , billed AS (
     SELECT id AS bill_id, false AS credited FROM bill
     WHERE outlet_id = %(outlet)s AND business_date BETWEEN %(start)s AND %(end)s AND status <> 'VOID'
@@ -32,19 +53,17 @@ ITEMS = "WITH " + BOUNDS + """
     FROM billed b JOIN bill_line bl ON bl.bill_id = b.bill_id
     JOIN order_line l ON l.id = bl.order_line_id
     GROUP BY l.offering_id
+), activity_facts AS (
+    SELECT s.offering_id, s.served_units, s.cancelled_units
+    FROM activity_ready d JOIN report_item_activity_day s USING (outlet_id, business_date)
+    UNION ALL
+    SELECT s.offering_id, s.served_units, s.cancelled_units
+    FROM activity_ranges r CROSS JOIN LATERAL report_item_activity_rows(%(outlet)s, r.start_date, r.end_date) s
 ), service_items AS (
-    SELECT l.offering_id,
-           sum(e.quantity) FILTER (WHERE e.to_state = 'SERVED') AS served_units,
-           sum(e.quantity) FILTER (WHERE e.to_state = 'CANCELLED') AS cancelled_units
-    FROM bounds b CROSS JOIN line_progress_event e
-    JOIN order_line l ON l.id = e.line_id
-    WHERE e.outlet_id = %(outlet)s AND e.occurred_at >= b.lower AND e.occurred_at < b.upper
-      AND ((e.occurred_at AT TIME ZONE b.tz) - b.day_start)::date BETWEEN %(start)s AND %(end)s
-      AND e.to_state IN ('SERVED','CANCELLED') AND e.reverses_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM line_progress_event r WHERE r.reverses_id = e.id)
-    GROUP BY l.offering_id
+    SELECT offering_id, sum(served_units) AS served_units, sum(cancelled_units) AS cancelled_units
+    FROM activity_facts GROUP BY offering_id
 )
-SELECT c.name AS category, i.name AS item_name, v.name AS variant_name, o.id AS offering_id,
+SELECT c.name AS category, i.name AS item_name, v.name AS variant_name, v.id AS variant_id, o.id AS offering_id,
        coalesce(b.billed_units, 0) AS billed_units, coalesce(b.complimentary_units, 0) AS complimentary_units,
        coalesce(b.net_paise, 0) AS net_paise, coalesce(b.credited_units, 0) AS credited_units,
        coalesce(b.credited_net_paise, 0) AS credited_net_paise,
@@ -57,18 +76,19 @@ WHERE o.outlet_id = %(outlet)s AND (o.active OR b.offering_id IS NOT NULL OR s.o
 ORDER BY billed_units DESC, net_paise DESC, c.name, i.name, v.name, o.id
 """
 
-HOURS = "WITH " + BOUNDS + """
-, order_times AS (
-    SELECT o.id, ((o.placed_at AT TIME ZONE b.tz) - b.day_start)::date AS day,
-           extract(hour FROM (o.placed_at AT TIME ZONE b.tz))::int AS hour
-    FROM bounds b CROSS JOIN orders o JOIN dining_visit v ON v.id = o.visit_id
-    WHERE o.outlet_id = %(outlet)s AND o.placed_at >= b.lower AND o.placed_at < b.upper
-      AND v.status IN ('OPEN', 'CHECKOUT', 'CLOSED')
-), facts AS (
-    SELECT o.day, o.hour, 1 AS orders,
-           (SELECT coalesce(sum(quantity), 0) FROM order_line l WHERE l.order_id = o.id) AS ordered_units,
-           0 AS bills, 0 AS net_sales_paise
-    FROM order_times o WHERE o.day BETWEEN %(start)s AND %(end)s
+ORDER_ACTIVITY = """
+, order_activity AS (
+    SELECT d.business_date AS day, h.hour, h.orders, h.ordered_units
+    FROM activity_ready d JOIN report_order_hour_day h USING (outlet_id, business_date)
+    UNION ALL
+    SELECT h.business_date, h.hour, h.orders, h.ordered_units
+    FROM activity_ranges r CROSS JOIN LATERAL report_order_hour_rows(%(outlet)s, r.start_date, r.end_date) h
+)
+"""
+
+HOURS = "WITH " + BOUNDS + ACTIVITY_DAYS + ORDER_ACTIVITY + """
+, facts AS (
+    SELECT day, hour, orders, ordered_units, 0 AS bills, 0 AS net_sales_paise FROM order_activity
     UNION ALL
     SELECT b.business_date, extract(hour FROM (b.issued_at AT TIME ZONE z.tz))::int,
            0, 0, 1, b.taxable_paise
@@ -110,16 +130,11 @@ def _hours(parameters):
     return {"rows": rows, "totals": totals}
 
 
-OVERVIEW = "WITH " + BOUNDS + """
+OVERVIEW = "WITH " + BOUNDS + ACTIVITY_DAYS + ORDER_ACTIVITY + """
 , report_bills AS MATERIALIZED (
     SELECT id, business_date AS day, status, taxable_paise, total_paise
     FROM bill WHERE outlet_id = %(outlet)s AND status <> 'VOID'
       AND business_date BETWEEN %(start)s AND %(end)s
-), order_times AS (
-    SELECT o.id, ((o.placed_at AT TIME ZONE b.tz) - b.day_start)::date AS day
-    FROM bounds b CROSS JOIN orders o JOIN dining_visit v ON v.id = o.visit_id
-    WHERE o.outlet_id = %(outlet)s AND o.placed_at >= b.lower AND o.placed_at < b.upper
-      AND v.status IN ('OPEN', 'CHECKOUT', 'CLOSED')
 ), facts AS (
     SELECT b.day, 1 AS bills, 0 AS credit_notes, b.taxable_paise AS net_sales_paise,
            b.total_paise AS billed_paise, 0 AS collected_paise, 0 AS tips_paise, 0 AS orders, 0 AS ordered_units,
@@ -136,9 +151,7 @@ OVERVIEW = "WITH " + BOUNDS + """
     SELECT business_date, 0, 0, 0, 0, 0, amount_paise, 0, 0, 0
     FROM tip WHERE outlet_id = %(outlet)s AND business_date BETWEEN %(start)s AND %(end)s
     UNION ALL
-    SELECT o.day, 0, 0, 0, 0, 0, 0, 1,
-           (SELECT coalesce(sum(quantity), 0) FROM order_line l WHERE l.order_id = o.id), 0
-    FROM order_times o WHERE day BETWEEN %(start)s AND %(end)s
+    SELECT day, 0, 0, 0, 0, 0, 0, orders, ordered_units, 0 FROM order_activity
 )
 SELECT day, sum(bills) AS bills, sum(credit_notes) AS credit_notes,
        sum(net_sales_paise) AS net_sales_paise, sum(billed_paise) AS billed_paise,

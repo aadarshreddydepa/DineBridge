@@ -54,16 +54,17 @@ def games(request, principal, target, outlet_id):
 
 
 def _labelled_matches(outlet_id, matches):
-    visits = [match["rooms"][0] for match in matches]
+    visits = [visit for match in matches for visit in match["rooms"]]
     tables = {str(row["visit_id"]): row for row in all_rows("""
         SELECT v.id AS visit_id, t.id AS table_id, t.label FROM dining_visit v
         JOIN dining_table t ON t.id = v.table_id WHERE v.outlet_id = %s AND v.id = ANY(%s::uuid[])
         """, [outlet_id, visits])} if visits else {}
     return [{"match_id": match["match_id"], "game": match["game"], "mode": match["mode"],
              "status": match["status"], "table_id": tables[match["rooms"][0]]["table_id"],
-             "tables": [tables[match["rooms"][0]]["label"]], "players": service.live_players(match),
+             "tables": [tables[visit]["label"] for visit in match["rooms"]],
+             "table_ids": [tables[visit]["table_id"] for visit in match["rooms"]], "players": service.live_players(match),
              "started_at": datetime.fromtimestamp(match["started_at"], UTC) if match["started_at"] else None}
-            for match in matches if match["rooms"][0] in tables]
+            for match in matches if all(visit in tables for visit in match["rooms"])]
 
 
 def _games_unavailable():

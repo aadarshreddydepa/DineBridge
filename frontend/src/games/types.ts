@@ -4,9 +4,10 @@ export type Side = 'A' | 'B'
 export type Card = { s: 'down' | 'open' | 'matched'; f?: string }
 export type MatchStatus = 'LOBBY' | 'PLAYING' | 'PAUSED' | 'ENDED'
 export interface MatchPlayer { player_id: string; nickname: string; score: number; away: boolean }
+export type Challenge = { id: string; team_name: string; players: number; expires_at: number }
 export interface MatchView {
   match_id: string
-  game: 'PAIRS' | 'FOUR_IN_A_ROW' | 'QUICK_QUIZ'
+  game: 'PAIRS' | 'FOUR_IN_A_ROW' | 'QUICK_QUIZ' | 'QUIZ_DUEL'
   mode: 'TABLE' | 'VERSUS'
   status: MatchStatus
   seq: number
@@ -17,14 +18,20 @@ export interface MatchView {
   players: MatchPlayer[]
   you: { player_id: string; joined: boolean }
   limits: { min: number; max: number }
-  result?: { reason: string; winners: string[]; scores: Record<string, number>; turns: number }
+  result?: { reason: string; winners: string[]; scores: Record<string, number>; turns: number; winning_team?: Side | null }
   round?: number
   rounds?: number
   phase?: 'QUESTION' | 'REVEAL'
   question?: { text: string; options: string[] }
   your_choice?: number | null
   answered?: string[]
+  choices?: Record<string, number>
   correct?: number
+  your_team?: Side
+  team_names?: Record<Side, string>
+  ready_counts?: Record<Side, number>
+  teams?: Record<Side, { players: number; answered: number; score: number }>
+  team_choices?: Record<Side, number | null>
   cards?: Card[]
   grid?: (Side | null)[][]
   side_to_move?: Side | null
@@ -43,7 +50,7 @@ export type GamesSummary =
     table: { players: { player_id: string; nickname: string }[] }
     catalogue: { game: string; min: number; max: number }[]
     match: MatchView | null
-    versus: { enabled: boolean; challenge: null }
+    versus: { enabled: boolean; challenge: Challenge | null; challenges?: Challenge[] }
   }
 export type Signal =
   | { t: 'open' } | { t: 'table' } | { t: 'lobby' }

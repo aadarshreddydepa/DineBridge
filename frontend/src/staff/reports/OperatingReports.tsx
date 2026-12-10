@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { rupees } from '../../money'
 
-type Row = Record<string, number | string>
+type Row = Record<string, number | string | null>
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 const ITEM_COLUMNS = [
@@ -109,16 +109,18 @@ export function OverviewReport({ rows, totals, comparison }: {
   </>
 }
 
-export function GroupOverview({ outlets, totals }: { outlets: Row[]; totals: Record<string, number> }) {
+export function GroupOverview({ outlets, totals, columns = OVERVIEW_COLUMNS, title = 'All outlets overview' }: {
+  outlets: Row[]; totals: Record<string, number>; columns?: string[][]; title?: string
+}) {
   if (!outlets.length) return <p className="staff-muted">No outlets in this restaurant group.</p>
-  return <div className="reports-table" tabIndex={0} role="region" aria-label="All outlets overview">
+  return <div className="reports-table" tabIndex={0} role="region" aria-label={title}>
     <table>
-      <thead><tr><th scope="col">Outlet</th>{OVERVIEW_COLUMNS.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
+      <thead><tr><th scope="col">Outlet</th>{columns.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
       <tbody>{outlets.map(outlet => <tr key={outlet.outlet_id}>
         <th scope="row">{outlet.outlet_name}</th>
-        {OVERVIEW_COLUMNS.map(([key]) => <td key={key}>{show(key, Number(outlet[key]))}</td>)}
+        {columns.map(([key]) => <td key={key}>{show(key, Number(outlet[key]))}</td>)}
       </tr>)}</tbody>
-      <tfoot><tr><th scope="row">All outlets</th>{OVERVIEW_COLUMNS.map(([key]) => <td key={key}>{show(key, totals[key])}</td>)}</tr></tfoot>
+      <tfoot><tr><th scope="row">All outlets</th>{columns.map(([key]) => <td key={key}>{show(key, totals[key])}</td>)}</tr></tfoot>
     </table>
   </div>
 }

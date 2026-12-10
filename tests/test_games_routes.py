@@ -112,13 +112,13 @@ def test_games_are_off_until_the_outlet_switches_them_on_and_each_switch_refuses
     assert post(guest, "/api/v1/orders", order_body(alpha), HTTP_IDEMPOTENCY_KEY="order-key-two").status_code == 201
 
 
-def test_table_against_table_is_off_by_default_and_has_no_routes_yet(alpha, game_clock):
+def test_table_against_table_is_off_by_default(alpha, game_clock):
     enable_games(alpha)
     guest, _ = seat(alpha)
     assert guest.get(GAMES).json()["versus"] == {"enabled": False, "challenge": None}
     assert Client().get(f"/api/v1/outlets/{alpha.outlet_id}/config").json()["games"] == {"enabled": True, "versus": False}
-    for path in ("/lobby", "/challenges"):
-        assert guest.get(GAMES + path).status_code == 404 and post(guest, GAMES + path, {"game": "QUIZ_DUEL"}).status_code == 404
+    assert guest.get(GAMES + "/lobby").status_code == 404
+    assert post(guest, GAMES + "/challenges", {"game": "QUIZ_DUEL"}).status_code == 404
     # A game the outlet does not offer, or that does not exist, cannot be started.
     assert refused(post(guest, f"{GAMES}/matches", {"game": "QUIZ_DUEL"})) == (422, "ILLEGAL_MOVE", None)
     enable_games(alpha, games=["QUIZ_DUEL"])

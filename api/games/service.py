@@ -45,6 +45,10 @@ class Room:
         return f"g:live:{self.tenant_id}:{self.outlet_id}"
 
     @property
+    def lobby_channel(self):
+        return f"gl:{self.tenant_id}:{self.outlet_id}"
+
+    @property
     def ref(self):
         return {"tenant_id": self.tenant_id, "outlet_id": self.outlet_id, "visit_id": self.visit_id}
 
@@ -122,12 +126,16 @@ def _signal(old, new):
     return {"t": "match", "m": new["match_id"], "seq": new["v"]}
 
 
-def _save(store, room, old, new):
+def _save(store, room, old, new, *, notify=True):
     """Store `new` in place of `old` (one version on). Returns what was stored, or None when
     another request got there first."""
     new = {**new, "v": old["v"] + 1}
-    if not store.cas(_match_key(new["match_id"]), old["v"], new, MATCH_SECONDS, (room.channel, _signal(old, new))):
+    signal = _signal(old, new)
+    if not store.cas(_match_key(new["match_id"]), old["v"], new, MATCH_SECONDS, (room.channel, signal) if notify else None):
         return None
+    for visit_id in new["rooms"]:
+        if notify and visit_id != room.visit_id:
+            store.publish(Room(room.tenant_id, room.outlet_id, visit_id).channel, signal)
     if new["status"] == "ENDED":
         history.record(new)
         _live(store, room, remove=new["match_id"])
@@ -165,6 +173,14 @@ def _refuse(refused, view=None):
     return DomainError(refused.code, refused.message, refused.status, details or None)
 
 
+def _side(match, room):
+    return ("A" if room.visit_id == match["rooms"][0] else "B") if match["mode"] == "VERSUS" else None
+
+
+def _view(match, room, player, names, now):
+    return rules.view(match, player, names, now, _side(match, room))
+
+
 def _live(store, room, add=None, remove=None):
     """The outlet's list of live matches: the per-outlet cap, and later the staff panel."""
     now = clock.now()
@@ -193,20 +209,21 @@ def summary(room, offered):
     view = None
     if doc["match_id"]:
         try:
-            view = rules.view(_current(store, room, doc["match_id"], now), me["id"], _nicknames(doc), now)
+            view = _view(_current(store, room, doc["match_id"], now), room, me["id"], _nicknames(doc), now)
         except DomainError as gone:
             if gone.code != "MATCH_ENDED":
                 raise
     return {"enabled": True, "server_now": now, "me": {"player_id": me["id"], "nickname": me["name"]},
             "table": {"players": [{"player_id": each["id"], "nickname": each["name"]} for each in doc["players"].values()]},
-            "catalogue": [{"game": game, **limits} for game, limits in rules.CATALOGUE.items() if game in offered],
+            "catalogue": [{"game": game, **limits} for game, limits in rules.CATALOGUE.items()
+                          if game in offered and game != "QUIZ_DUEL"],
             "match": view, "versus": {"enabled": False, "challenge": None}}
 
 
 def create(room, game, offered, again=None):
     """A new match in LOBBY with the caller in it. One live match a table, forty an outlet."""
     store, now = get_store(), clock.now()
-    if not isinstance(game, str) or game not in rules.CATALOGUE or game not in offered:
+    if not isinstance(game, str) or game not in rules.CATALOGUE or game not in offered or game == "QUIZ_DUEL":
         raise DomainError("ILLEGAL_MOVE", "That game is not offered here.", 422)
     for _ in range(ATTEMPTS):
         doc = _enter(room, store)
@@ -226,7 +243,7 @@ def create(room, game, offered, again=None):
         match = {**rules.new(secrets.token_urlsafe(16), game, room.ref, me["id"], now), "v": 1}
         if previous and previous["players"]:
             match["players"] = list(previous["players"])
-        updated = {**doc, "v": doc["v"] + 1, "match_id": match["match_id"]}
+        updated = {**doc, "v": doc["v"] + 1, "match_id": match["match_id"], "duel_match": False}
         if game == "QUICK_QUIZ":
             seen = set(doc.get("quiz_seen", ()))
             questions = quiz.pick(seen, secrets.token_hex(16))
@@ -246,7 +263,7 @@ def create(room, game, offered, again=None):
     raise _busy()
 
 
-def _change(room, match_id, change):
+def _change(room, match_id, change, *, notify=True):
     """Apply change(match, player_id, now) to the settled match and store it. Join, leave, start
     and tick are retried against a fresh copy when another request got in first."""
     store, now = get_store(), clock.now()
@@ -257,23 +274,23 @@ def _change(room, match_id, change):
         try:
             new = change(match, me, now)
         except rules.Refused as refused:
-            raise _refuse(refused, rules.view(match, me, names, now)) from refused
-        saved = match if new is match else _save(store, room, match, new)
+            raise _refuse(refused, _view(match, room, me, names, now)) from refused
+        saved = match if new is match else _save(store, room, match, new, notify=notify or match["mode"] == "TABLE")
         if saved is not None:
-            return rules.view(saved, me, names, now)
+            return _view(saved, room, me, names, now)
     raise _busy()
 
 
 def read(room, match_id):
     """The caller's view. Asking is being here: a player marked away is back."""
-    return _change(room, match_id, rules.back)
+    return _change(room, match_id, rules.back, notify=False)
 
 
 tick = read   # POST …/tick: the client's countdown reached zero; the server's clock decides what happened
 
 
 def join(room, match_id):
-    return _change(room, match_id, rules.join)
+    return _change(room, match_id, lambda match, member, now: rules.join(match, member, now, _side(match, room)))
 
 
 def leave(room, match_id):
@@ -296,7 +313,7 @@ def change_pause(room, match_id, seq, action):
 
 def _answer_round(match, player, now, seq, choice, round_number):
     state = match["state"]
-    if match["game"] != "QUICK_QUIZ" or state is None:
+    if match["game"] not in {"QUICK_QUIZ", "QUIZ_DUEL"} or state is None:
         raise rules.Refused("ILLEGAL_MOVE", "This game does not accept quiz answers.", 422)
     if seq > match["v"] or type(round_number) is not int or round_number != state["round"] + 1:
         raise rules.Refused("STALE_SEQ", "The game has moved on.")
@@ -312,7 +329,7 @@ def move(room, match_id, seq, move):
     doc = _enter(room, store)
     me, names = _me(doc, room)["id"], _nicknames(doc)
     match = _fetch(store, room, match_id)
-    if match["game"] == "QUICK_QUIZ":
+    if match["game"] in {"QUICK_QUIZ", "QUIZ_DUEL"}:
         raise DomainError("INVALID_REQUEST", "A quiz answer requires the round number.", 400)
 
     def stale():
@@ -349,15 +366,15 @@ def react(room, match_id, emoji):
     store.publish(room.channel, {"t": "react", "m": match_id, "p": me, "e": emoji})
 
 
-def close_room(room, reason, actor_id=None):
+def close_room(room, reason, actor_id=None, *, versus_only=False, document=None):
     """End the room's live match, if it has one: the visit closed, or games were switched off."""
     store, now = get_store(), clock.now()
-    doc = store.get(room.key)
+    doc = document if document is not None else store.get(room.key)
     if doc is None or not doc["match_id"]:
         return False
     for _ in range(ATTEMPTS):
         match = store.get(_match_key(doc["match_id"]))
-        if match is None or match["status"] == "ENDED":
+        if match is None or match["status"] == "ENDED" or (versus_only and match["mode"] != "VERSUS"):
             return False
         if _finish_room_match(store, room, match, reason, now, actor_id):
             return True
@@ -387,9 +404,11 @@ def outlet_matches(tenant_id, outlet_id):
 
 def live_players(match):
     store = get_store()
-    room = Room(match["tenant_id"], match["outlet_id"], match["rooms"][0])
-    doc = store.get(room.key)
-    names = _nicknames(doc) if doc else {}
+    names = {}
+    for visit_id in match["rooms"]:
+        doc = store.get(Room(match["tenant_id"], match["outlet_id"], visit_id).key)
+        if doc:
+            names.update(_nicknames(doc))
     return [names.get(player, "Player") for player in match["players"]]
 
 
@@ -411,8 +430,10 @@ def end_by_staff(tenant_id, outlet_id, match_id, actor_id):
     raise DomainError("MATCH_NOT_FOUND", "This outlet has no live game with that ID.", 404)
 
 
-def is_blocked(room):
+def is_blocked(room, *, end_versus=False):
     doc = get_store().get(room.key)
+    if doc and doc.get("duel_match") and end_versus:
+        close_room(room, "SWITCHED_OFF", versus_only=True, document=doc)
     return bool(doc and doc.get("blocked"))
 
 

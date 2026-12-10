@@ -3,15 +3,28 @@ import { api, apiUrl } from '../../api'
 import { rupees } from '../../money'
 import { METHOD_LABEL } from '../../billing/types'
 import { GroupOverview, HoursReport, ItemsReport, OverviewReport } from './OperatingReports'
+import DetailedReport, { DETAILED_TABS, isDetailed, type ReportRow } from './DetailedReport'
 import TaxReport, { type TaxDocument } from './TaxReport'
 import './reports.css'
 
-const TABS = [['overview', 'Overview'], ['sales', 'Sales'], ['payments', 'Payments'], ['tax', 'Tax'], ['items', 'Items'], ['hours', 'Rush hours']] as const
+const TABS = [
+  ['overview', 'Overview'], ['sales', 'Sales'], ['payments', 'Payments'], ['tax', 'Tax'],
+  ['items', 'Items'], ['hours', 'Rush hours'], ...DETAILED_TABS,
+] as const
 type ReportName = typeof TABS[number][0]
+const GROUP_TABS: ReadonlySet<ReportName> = new Set(['overview', 'sales', 'payments', 'tax', 'items'])
+const GROUP_COLUMNS: Partial<Record<ReportName, string[][]>> = {
+  sales: [['net_sales_paise', 'Sales before tax'], ['billed_paise', 'Billed'], ['collected_paise', 'Collected'],
+    ['outstanding_paise', 'Outstanding']],
+  payments: [['collected_paise', 'Collected'], ['tips_paise', 'Tips']],
+  tax: [['taxable_paise', 'Taxable value'], ['tax_paise', 'Tax'], ['billed_paise', 'Bill value']],
+  items: [['billed_units', 'Billed'], ['net_paise', 'Net value'], ['credited_units', 'Credited'], ['served_units', 'Served']],
+}
 type DateRange = { from: string; to: string; grain: string }
 type Values = Record<string, number>
 type Report = DateRange & {
-  today: string; totals: Values; rows: Record<string, number | string>[]
+  today: string; totals: Values; rows: ReportRow[]
+  adjustment_totals?: Record<string, Values>
   outlets?: Record<string, number | string>[]; comparison?: Values | null; documents?: TaxDocument[]; tax_totals?: Record<string, Values>
 }
 
@@ -37,7 +50,7 @@ export default function Reports({ outletId, tenantId }: { outletId: string; tena
   const [result, setResult] = useState<{ path: string; report: Report } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
-  const path = allOutlets && tenantId ? `/api/v1/staff/tenants/${tenantId}/reports/overview`
+  const path = allOutlets && tenantId ? `/api/v1/staff/tenants/${tenantId}/reports/${name}`
     : `/api/v1/staff/outlets/${outletId}/reports/${name}`
   const params = new URLSearchParams({ grain: range.grain })
   if (range.from) params.set('from', range.from)
@@ -83,16 +96,16 @@ export default function Reports({ outletId, tenantId }: { outletId: string; tena
     {tenantId && <div className="staff-form reports-scope">
       <label>Report scope<select value={allOutlets ? 'all' : 'outlet'} onChange={event => {
         setAllOutlets(event.target.value === 'all')
-        if (event.target.value === 'all') setName('overview')
+        if (event.target.value === 'all' && !GROUP_TABS.has(name)) setName('overview')
       }}>
         <option value="outlet">This outlet</option><option value="all">All outlets</option>
       </select></label>
     </div>}
     <div className="reports-controls">
-      {!allOutlets && <div className="reports-tabs" aria-label="Report">
-        {TABS.map(([key, label]) => <button type="button" className="staff-secondary" key={key}
+      <div className="reports-tabs" role="group" aria-label="Report">
+        {TABS.filter(([key]) => !allOutlets || GROUP_TABS.has(key)).map(([key, label]) => <button type="button" className="staff-secondary" key={key}
           aria-pressed={name === key} onClick={() => setName(key)}>{label}</button>)}
-      </div>}
+      </div>
       <form className="staff-form" onSubmit={apply}>
         <label>From<input type="date" required value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
         <label>To<input type="date" required min={draft.from || undefined} value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
@@ -106,11 +119,16 @@ export default function Reports({ outletId, tenantId }: { outletId: string; tena
     {error && <p className="staff-alert error" role="alert">{error}</p>}
     {report && <>
       {exportLink && <a className="staff-secondary reports-export" href={exportLink} download>Download CSV</a>}
-      {allOutlets ? <GroupOverview outlets={report.outlets || []} totals={report.totals} />
+      {allOutlets && name !== 'overview' && <>
+        <h3>By outlet</h3>
+        <GroupOverview outlets={report.outlets || []} totals={report.totals} columns={GROUP_COLUMNS[name]} title="Report by outlet" />
+      </>}
+      {allOutlets && name === 'overview' ? <GroupOverview outlets={report.outlets || []} totals={report.totals} />
         : name === 'tax' && report.tax_totals ? <TaxReport rows={report.rows} documents={report.documents || []}
         totals={report.tax_totals} net={report.totals} />
         : name === 'overview' ? <OverviewReport rows={report.rows} totals={report.totals} comparison={report.comparison || null} />
         : name === 'items' ? <ItemsReport rows={report.rows} totals={report.totals} />
+        : isDetailed(name) ? <DetailedReport name={name} rows={report.rows} totals={report.totals} adjustmentTotals={report.adjustment_totals} />
         : name === 'hours' ? <HoursReport rows={report.rows} totals={report.totals} /> : <>
         <div className="reports-totals">
           {(name === 'sales' ? [['net_sales_paise', 'Sales before tax'], ['billed_paise', 'Billed'], ['collected_paise', 'Collected'], ['outstanding_paise', 'Outstanding']]

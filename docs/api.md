@@ -191,14 +191,14 @@ Event delivery, guest event scoping, photo storage in a bucket, backups with res
 ### Outlet reports
 
 With reports enabled, an outlet owner or manager can request
-`GET /api/v1/staff/outlets/{outlet_id}/reports/{overview|sales|payments|tax|items|hours}`. Use `from` and
+`GET /api/v1/staff/outlets/{outlet_id}/reports/{overview|sales|payments|tax|items|hours|service|tables|staff|adjustments}`. Use `from` and
 `to` to set an inclusive range of up to 400 business dates. Both default to
 the outlet's current business date. Sales can be grouped by `day`, `week`
 or `month` using `grain`. The response includes integer paise, period rows
 and totals. Tax groups frozen bill figures by GST rate and SAC and lists issued
-and cancelled document numbers. Credit notes use their own business date. Overview includes daily totals and an equal-length prior period when that comparison has data. Items break down quantities and sales by dish. Rush hours groups activity by local hour and business weekday. Adding `/export` downloads the same figures as CSV.
+and cancelled document numbers. Credit notes use their own business date. Overview includes daily totals and an equal-length prior period when that comparison has data. Items break down quantities and sales by dish. Rush hours groups activity by local hour and business weekday. Kitchen and Service reports preparation, pass, and waiter timing. Tables covers visits and turns. Staff attributes work to the employees who performed it. Adjustments breaks down discounts, cancellations, and credits. Adding `/export` downloads the same figures as CSV. Tables accepts up to 92 dates per request.
 
-A tenant-wide owner can use `GET /api/v1/staff/tenants/{tenant_id}/reports/overview` and its `/export` endpoint for group totals and a breakdown by outlet. For omitted dates, the group overview uses the latest current business date across active outlets.
+A tenant-wide owner can use `GET /api/v1/staff/tenants/{tenant_id}/reports/{overview|sales|items|payments|tax}` and the corresponding `/export` endpoints. For omitted dates, the group reports use the latest current business date across active outlets.
 
 ### Table games
 
@@ -209,6 +209,8 @@ for a rematch. Match actions include `join`, `start`, `leave`, `moves`, `tick`,
 `pause`, `resume` and `reactions`. Pauses, resumes and board-game moves require the
 current match sequence number. Quick Quiz answers send `move: {answer, round}` with a one-based round number and lock once per player per round. Opponents' choices and the correct answer are revealed when the round ends. The separate `GET /api/v1/games/stream`
 sends signals to reload the view for the current visit.
+
+Quiz Duel requires both the outlet's table-against-table switch and the Quiz Duel game setting. `GET /api/v1/games/lobby` lists the outlet's active challenges for the current visit. `POST /api/v1/games/challenges` creates an open challenge, and `DELETE /api/v1/games/challenges/mine` withdraws it. `POST /api/v1/games/challenges/{challenge_id}/accept` opens a ready room for both visits. `/hide` at the same path hides that table's challenges for the current visit. Players use the match `join` action to mark themselves ready. During play the other table sees the generated team name and aggregate progress. Individual votes stay within the voter's team, and each team's majority answer is shown in the reveal.
 
 Outlet owners and managers can read games settings at
 `GET /api/v1/staff/outlets/{outlet_id}/games` and change them using

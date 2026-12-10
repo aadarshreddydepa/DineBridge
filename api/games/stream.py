@@ -49,7 +49,7 @@ def signal_frame(message):
     return _frame(body)
 
 
-async def game_stream(store, channel, check, *, lifetime=None, heartbeat=None, on_close=None):
+async def game_stream(store, channel, check, *, lobby_channel=None, lifetime=None, heartbeat=None, on_close=None):
     """Async generator of SSE frames for one player.
 
     check(): awaitable; None while the viewer may still watch, otherwise why not (an end reason).
@@ -63,7 +63,7 @@ async def game_stream(store, channel, check, *, lifetime=None, heartbeat=None, o
     subscription = None
     try:
         try:
-            subscription = await store.subscribe(channel)
+            subscription = await store.subscribe(channel, *([lobby_channel] if lobby_channel else []))
         except Exception as exc:
             logger.info("game stream: signals unavailable (%s: %s)", type(exc).__name__, exc)
             yield f"retry: {RETRY_AFTER_FAILURE_MS}\n\n"

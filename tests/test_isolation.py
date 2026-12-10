@@ -1,12 +1,15 @@
 import uuid
 
+import psycopg
 import pytest
+from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.test import Client
 
 from api import services, staff
 from api.db import all_rows, execute, one
 from api.errors import DomainError
+from db.migrate import connection_options
 from tests import billing
 from tests.factory import make_staff, make_table, post, scan_and_order, set_ctx
 
@@ -22,6 +25,7 @@ TENANT_TABLES = (
     "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
     "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
     "outlet_event_mutex", "outlet_games_settings", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
+    "report_activity_day", "report_item_activity_day", "report_order_hour_day", "report_progress_activity_day",
     "service_request", "staff_membership", "tax_category", "tip", "tip_share", "visit_adjustment",
 )
 
@@ -137,15 +141,36 @@ def _seed_every_tenant_table(r):
         "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})
     # A second visit, on a second table: one row or more in every billing table, by SQL alone.
     _, qr_raw = make_table(r, "S2")
-    bill_id = billing.raw_settled_bill(r, billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"])
+    bill_visit = billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"]
+    with transaction.atomic():
+        bill_id = billing.raw_settled_bill(r, bill_visit)
     receipt = one("""SELECT reserve_bill_email(a.id, %s, sha256('isolation test'::bytea), 'v1') AS id
                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
                      WHERE b.id = %s""", [bill_id, bill_id])
     assert receipt and receipt["id"]
 
 
+def _seed_rollup_tables(restaurant):
+    # The API role can read snapshots. Use the same role as the backfill command to seed them.
+    with psycopg.connect(**connection_options(settings.DATABASES["default"]["NAME"])) as owner:
+        day, = owner.execute("SELECT outlet_business_date(%s, now()) - 1", [restaurant.outlet_id]).fetchone()
+        scope = (restaurant.tenant_id, restaurant.outlet_id, day)
+        owner.execute("""INSERT INTO report_activity_day(tenant_id, outlet_id, business_date, timezone, day_start, computed_at)
+                         VALUES (%s, %s, %s, 'Asia/Kolkata', '04:00', now())""", scope)
+        owner.execute("""INSERT INTO report_item_activity_day(tenant_id, outlet_id, business_date,
+                                                               offering_id, served_units, cancelled_units)
+                         VALUES (%s, %s, %s, %s, 2, 0)""", (*scope, restaurant.offering_id))
+        owner.execute("""INSERT INTO report_order_hour_day(tenant_id, outlet_id, business_date, hour, orders, ordered_units)
+                         VALUES (%s, %s, %s, 12, 1, 2)""", scope)
+        owner.execute("""INSERT INTO report_progress_activity_day(tenant_id, outlet_id, business_date, actor_id, kind,
+                                                                   bucket, samples, averaged_samples, sum_seconds)
+                         VALUES (%s, %s, %s, %s, 'SERVED', -1, 2, 0, 0)""", (*scope, restaurant.owner_id))
+
+
+@pytest.mark.django_db(transaction=True)
 def test_rows_of_another_tenant_are_invisible(alpha, beta):
     _seed_every_tenant_table(beta)
+    _seed_rollup_tables(beta)
     assert set(_tenant_tables()) - set(TENANT_TABLES) == set(), "seed the new table in _seed_every_tenant_table"
     set_ctx(beta.tenant_id, beta.owner_id)
     for table in TENANT_TABLES:

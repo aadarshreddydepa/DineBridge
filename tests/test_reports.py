@@ -156,7 +156,7 @@ def test_overview_matches_paid_ledger_and_order_totals(alpha, settings):
         assert report["totals"][field] == sales[field]
 
 
-def test_tenant_overview_is_owner_only_and_sums_sibling_outlets(alpha, beta, settings):
+def test_group_reports_are_owner_only_and_reconcile_across_sibling_outlets(alpha, beta, settings):
     from dataclasses import replace
 
     from api.db import execute
@@ -167,6 +167,12 @@ def test_tenant_overview_is_owner_only_and_sums_sibling_outlets(alpha, beta, set
     _, first = billing.billed_visit(alpha)
     billing.pay(alpha, first)
     set_ctx(alpha.tenant_id, alpha.owner_id)
+    day = one("SELECT outlet_business_date(%s, now()) AS day", [alpha.outlet_id])["day"]
+    billing.insert("tip", {
+        "tenant_id": alpha.tenant_id, "outlet_id": alpha.outlet_id, "bill_id": first,
+        "amount_paise": 750, "method": "CASH", "recorded_by_id": alpha.owner_id,
+        "business_date": day, "idempotency_key": "group-tips-report",
+    })
     sibling_id = make_outlet_row(alpha.tenant_id, alpha.brand_id, "sibling")
     offering = one("""INSERT INTO outlet_offering(tenant_id, brand_id, outlet_id, variant_id, price_paise)
                       VALUES (%s, %s, %s, %s, 29900) RETURNING id""",
@@ -180,20 +186,40 @@ def test_tenant_overview_is_owner_only_and_sums_sibling_outlets(alpha, beta, set
 
     owner = Client()
     login(owner, alpha.owner_email)
-    root = f"/api/v1/staff/tenants/{alpha.tenant_id}/reports/overview"
-    response = owner.get(root)
+    root = f"/api/v1/staff/tenants/{alpha.tenant_id}/reports"
+    response = owner.get(f"{root}/overview")
     assert response.status_code == 200, response.content
     report = response.json()
     assert {row["outlet_id"] for row in report["outlets"]} == {str(alpha.outlet_id), str(sibling_id)}
     assert report["totals"]["bills"] == 2
     assert report["totals"]["net_sales_paise"] == 2 * billing.BASE["taxable_paise"]
     assert report["totals"]["collected_paise"] == report["totals"]["outstanding_paise"] == billing.BASE["total_paise"]
-    assert owner.get(f"{root}/export").status_code == 200
-    assert owner.get(f"/api/v1/staff/tenants/{beta.tenant_id}/reports/overview").status_code == 403
+    assert owner.get(f"{root}/overview/export").status_code == 200
+    group_reports = {}
+    for name in ("sales", "items", "payments", "tax"):
+        response = owner.get(f"{root}/{name}")
+        assert response.status_code == 200, response.content
+        grouped = group_reports[name] = response.json()
+        assert {row["outlet_id"] for row in grouped["outlets"]} == {str(alpha.outlet_id), str(sibling_id)}
+        exported = owner.get(f"{root}/{name}/export")
+        assert exported.status_code == 200, exported.content
+        assert exported["Content-Disposition"].startswith(f'attachment; filename="all-outlets_{name}_')
+        assert owner.get(f"/api/v1/staff/tenants/{beta.tenant_id}/reports/{name}").status_code == 403
+    assert group_reports["sales"]["totals"]["billed_paise"] == report["totals"]["billed_paise"]
+    assert group_reports["sales"]["rows"][0]["bills"] == 2
+    assert len(group_reports["items"]["rows"]) == 1
+    assert group_reports["items"]["rows"][0]["billed_units"] == 4
+    assert group_reports["items"]["rows"][0]["variant_id"] == str(alpha.variant_id)
+    assert group_reports["payments"]["totals"] == {"collected_paise": billing.BASE["total_paise"], "tips_paise": 750}
+    assert group_reports["tax"]["totals"]["tax_paise"] == 2 * (billing.BASE["cgst_paise"] + billing.BASE["sgst_paise"])
+    assert sorted(row["issued"] for row in group_reports["tax"]["documents"]) == [1, 1]
+    assert all(row["outlet_name"] for row in group_reports["tax"]["documents"])
+    assert owner.get(f"{root}/staff").status_code == 404
 
     user_id, _ = make_staff(alpha, "MANAGER", "outlet-only@alpha.invalid")
     set_ctx(alpha.tenant_id, alpha.owner_id)
     execute("UPDATE staff_membership SET role = 'OWNER' WHERE user_id = %s", [user_id])
     outlet_owner = Client()
     login(outlet_owner, "outlet-only@alpha.invalid")
-    assert outlet_owner.get(root).status_code == 403
+    for name in ("overview", "sales", "items", "payments", "tax"):
+        assert outlet_owner.get(f"{root}/{name}").status_code == 403

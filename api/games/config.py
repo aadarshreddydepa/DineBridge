@@ -95,6 +95,10 @@ def public(outlet_id):
     return {"enabled": playable, "versus": playable and found["versus_enabled"]}
 
 
+def versus(found):
+    return found["versus_enabled"] and "QUIZ_DUEL" in found["games"]
+
+
 MESSAGES = {
     "NO_VISIT": "Games open once your table has ordered.",
     "DISABLED": "Games are not available here right now.",
@@ -130,6 +134,6 @@ def gate(access):
         except StoreUnavailable:
             pass
         raise games_off(reason)
-    if service.is_blocked(room):
+    if service.is_blocked(room, end_versus=not versus(found)):
         raise games_off("TABLE_BLOCKED")
     return room, found

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, billByApi, closeAll, enableBilling, expectNoProblems, guestPage, openView, orderByApi, payByApi, seedTenant, serveEverything, staffPage } from '../support/world'
+import { PHONE, billByApi, call, closeAll, enableBilling, expectNoProblems, expectNoSidewaysScroll, guestPage, openView, orderByApi, payByApi, seedTenant, serveEverything, staffPage } from '../support/world'
 
 test.skip(process.env.E2E_REPORTS !== '1', 'Requires an API started with REPORTS_ENABLED=1.')
 test.afterEach(() => expectNoProblems())
@@ -18,6 +18,7 @@ test('a manager sees sales and payments from a posted bill and can export them',
   await payByApi(manager, bill)
 
   await openView(manager, 'Reports')
+  const reports = manager.getByRole('group', { name: 'Report', exact: true })
   await expect(manager.getByRole('region', { name: 'Daily activity' })).toContainText('₹320.00')
   await manager.getByRole('button', { name: 'Sales', exact: true }).click()
   await expect(manager.getByRole('region', { name: 'Sales breakdown' })).toContainText('₹336.00')
@@ -43,7 +44,38 @@ test('a manager sees sales and payments from a posted bill and can export them',
   await expect(manager.getByText('Busiest hour', { exact: true })).toBeVisible()
   await expect(manager.getByLabel('Report scope')).toHaveCount(0)
 
+  await manager.getByRole('button', { name: 'Kitchen and service' }).click()
+  await expect(manager.getByRole('region', { name: 'Service timings' })).toContainText('Order to table')
+  await reports.getByRole('button', { name: 'Tables', exact: true }).click()
+  const tables = manager.getByRole('region', { name: 'Table performance' })
+  await expect(tables.getByRole('row', { name: /^T1/ })).toContainText('₹320.00')
+  await manager.getByRole('button', { name: 'Staff', exact: true }).click()
+  const staff = manager.getByRole('region', { name: 'Staff activity' })
+  await expect(staff).toContainText(tenant.staff.manager.full_name)
+  await expectNoSidewaysScroll(manager)
+
+  const otherGuest = await guestPage(browser, tenant, 'T2')
+  const cancelledOrder = await orderByApi(otherGuest, tenant, { dish: 'Paneer Tikka', quantity: 1 })
+  await serveEverything(manager, cancelledOrder)
+  const cancelledBill = await billByApi(manager, cancelledOrder.visit_id)
+  const reason = 'Duplicate printed bill'
+  expect((await call(manager, 'POST', `/api/v1/staff/bills/${cancelledBill.id}/void`, { reason })).status()).toBe(200)
+  await otherGuest.close()
+  await manager.getByRole('button', { name: 'Discounts and cancellations' }).click()
+  const details = manager.getByRole('region', { name: 'Adjustment and cancellation details' })
+  await expect(details.getByRole('row', { name: new RegExp(cancelledBill.invoice_number) })).toContainText(reason)
+  const detailsDownload = manager.waitForEvent('download')
+  await manager.getByRole('link', { name: 'Download CSV' }).click()
+  expect((await detailsDownload).suggestedFilename()).toMatch(/^adjustments_.*\.csv$/)
+
   await openView(owner, 'Reports')
   await owner.getByLabel('Report scope').selectOption('all')
   await expect(owner.getByRole('region', { name: 'All outlets overview' })).toContainText('₹336.00')
+  await owner.getByRole('button', { name: 'Sales', exact: true }).click()
+  await expect(owner.getByRole('region', { name: 'Report by outlet' })).toContainText('₹336.00')
+  await expect(owner.getByRole('region', { name: 'Sales breakdown' })).toContainText('₹336.00')
+  await owner.getByRole('button', { name: 'Tax', exact: true }).click()
+  const series = owner.getByRole('region', { name: 'Document numbers' })
+  await expect(series).toContainText(bill.invoice_number)
+  await expect(series.getByRole('columnheader', { name: 'Outlet' })).toBeVisible()
 })

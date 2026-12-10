@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from api.db import one
 from api.errors import DomainError
-from api.games import config, match as rules, service, stream
+from api.games import config, lobby, match as rules, service, stream
 from api.games.store import StoreUnavailable, get_store
 from api.security import limits
 from api.security.context import TenantContext
@@ -22,7 +22,7 @@ def _unavailable():
     return DomainError("GAMES_UNAVAILABLE", "Games are taking a break. Ordering is not affected.", 503)
 
 
-def game_route(methods, *, limit=None, stream=False):
+def game_route(methods, *, limit=None, stream=False, versus=False):
     """guest_route, then the gate. View signature: view(request, principal, room, offered, **url_kwargs)."""
 
     def decorate(view):
@@ -30,6 +30,10 @@ def game_route(methods, *, limit=None, stream=False):
         def handler(request, principal, **kwargs):
             try:
                 room, found = config.gate(principal.access)
+                if versus:
+                    if not config.versus(found):
+                        raise DomainError("NOT_FOUND", "Not found.", 404)
+                    return view(request, principal, room, found["version"], **kwargs)
                 return view(request, principal, room, found["games"], **kwargs)
             except StoreUnavailable as exc:
                 raise _unavailable() from exc
@@ -52,7 +56,10 @@ def games(request, principal):
     """The Play tab's snapshot. 200 also when games are off for this guest, so the screen can say why."""
     try:
         room, found = config.gate(principal.access)
-        return Response(service.summary(room, found["games"]))
+        result = service.summary(room, found["games"])
+        if config.versus(found):
+            result["versus"] = lobby.read(room, found["version"], available=not result["match"] or result["match"]["status"] == "ENDED")
+        return Response(result)
     except DomainError as off:
         if off.code != "GAMES_OFF":
             raise
@@ -77,6 +84,39 @@ def matches(request, principal, room, offered):
     if again is not None and (not isinstance(again, str) or len(again) > 32):
         raise DomainError("INVALID_REQUEST", "Choose a previous game to play again.", 400)
     return Response(service.create(room, game, offered, again), status=201)
+
+
+@game_route(["GET"], versus=True)
+def game_lobby(request, principal, room, generation):
+    return Response(lobby.read(room, generation))
+
+
+@game_route(["POST"], versus=True)
+def challenges(request, principal, room, generation):
+    (game,) = _body(request, "game")
+    if game not in (None, "QUIZ_DUEL"):
+        raise DomainError("INVALID_REQUEST", "Choose Quiz Duel for a challenge.", 400)
+    limits.GAME_CHALLENGE.hit(room.visit_id)
+    return Response(lobby.create(room, generation), status=201)
+
+
+@game_route(["DELETE"], limit=limits.GAME_MOVE, versus=True)
+def cancel_challenge(request, principal, room, generation):
+    lobby.cancel(room, generation)
+    return Response(status=204)
+
+
+@game_route(["POST"], limit=limits.GAME_MOVE, versus=True)
+def accept_challenge(request, principal, room, generation, challenge_id):
+    _body(request)
+    return Response(lobby.accept(room, generation, challenge_id), status=201)
+
+
+@game_route(["POST"], limit=limits.GAME_MOVE, versus=True)
+def hide_challenge(request, principal, room, generation, challenge_id):
+    _body(request)
+    lobby.hide(room, generation, challenge_id)
+    return Response(status=204)
 
 
 @game_route(["GET"])
@@ -191,4 +231,5 @@ def games_stream(request, principal, room, offered):
         release()
         raise
     check = sync_to_async(partial(_still_playing, access["tenant_id"], access["id"], room), thread_sensitive=True)
-    return stream.sse_response(stream.game_stream(store, room.channel, check, on_close=release))
+    return stream.sse_response(stream.game_stream(store, room.channel, check, on_close=release,
+        lobby_channel=room.lobby_channel if "QUIZ_DUEL" in offered else None))

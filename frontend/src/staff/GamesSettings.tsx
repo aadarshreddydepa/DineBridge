@@ -3,10 +3,10 @@ import { api, ApiError } from '../api'
 import './games-settings.css'
 
 type QuietHours = { days: number[]; from: string; to: string }
-type Settings = { enabled: boolean; games: string[]; quiet_hours: QuietHours[]; paused_until: string | null; version: number }
+type Settings = { enabled: boolean; versus_enabled: boolean; games: string[]; quiet_hours: QuietHours[]; paused_until: string | null; version: number }
 type GamesResponse = { settings: Settings; available: { enabled: boolean; reason: string | null } }
 
-const GAMES = [['PAIRS', 'Pairs'], ['FOUR_IN_A_ROW', 'Four in a Row'], ['QUICK_QUIZ', 'Quick Quiz']]
+const GAMES = [['PAIRS', 'Pairs'], ['FOUR_IN_A_ROW', 'Four in a Row'], ['QUICK_QUIZ', 'Quick Quiz'], ['QUIZ_DUEL', 'Quiz Duel']]
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 export default function GamesSettings({ outletId }: { outletId: string }) {
@@ -69,12 +69,17 @@ export default function GamesSettings({ outletId }: { outletId: string }) {
         setFeedback('Choose at least one day and two different times for each quiet period.')
         return
       }
-      void save({ enabled: form.enabled, games: form.games, quiet_hours: form.quiet_hours })
+      void save({ enabled: form.enabled, versus_enabled: form.enabled && form.versus_enabled, games: form.games, quiet_hours: form.quiet_hours })
     }}>
       <fieldset disabled={busy}>
         <label className="games-settings-check">
           <input type="checkbox" checked={form.enabled} onChange={event => setForm({ ...form, enabled: event.target.checked })} />
           Enable table games
+        </label>
+        <label className="games-settings-check">
+          <input type="checkbox" checked={form.enabled && form.versus_enabled} disabled={!form.enabled}
+            onChange={event => setForm({ ...form, versus_enabled: event.target.checked })} />
+          Allow table against table
         </label>
         {GAMES.map(([key, label]) => <label className="games-settings-check" key={key}>
           <input type="checkbox" checked={form.games.includes(key)} onChange={event => setForm({

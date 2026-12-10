@@ -92,6 +92,7 @@ GAMES_CONFIG = Limit("games_config", 30, 3600)  # changes to an outlet's games s
 # Table games, all keyed on the guest access. Game requests also count against GUEST_DEFAULT.
 GAME_MOVE = Limit("game_move", 90, 60)          # moves, ticks, join, leave, start
 GAME_CREATE = Limit("game_create", 6, 600)      # new matches
+GAME_CHALLENGE = Limit("game_challenge", 3, 600) # per visit
 GAME_REACT = Limit("game_react", 20, 60)
 GAME_REACT_GAP = Limit("game_react_gap", 1, 2)  # and at most one reaction in two seconds
 GAME_NICK = Limit("game_nick", 5, 600)

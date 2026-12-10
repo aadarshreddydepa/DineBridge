@@ -42,3 +42,8 @@
 .quiz-options { display: grid; gap: 8px; margin: 10px 0; }
 .quiz-options button { text-align: start; white-space: normal; }
 .quiz-options [aria-pressed="true"] { border: 2px solid var(--brand); }
+.games-duel-lobby { display: grid; gap: .75rem; margin-top: 1rem; }
+.games-duel-challenge { padding-block: .75rem; border-top: 1px solid var(--border, #e2e2e2); }
+.games-duel-challenge p { margin: 0 0 .5rem; }
+.quiz-question .games-scores small { display: block; margin-top: .2rem; }
+.quiz-team-answers { margin: .25rem 0; padding-inline-start: 1.25rem; }

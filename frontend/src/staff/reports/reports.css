@@ -22,3 +22,5 @@
 .reports-hours [data-intensity="4"] { background: #87bc93; }
 .reports-scope { max-width: 240px; margin-bottom: 12px; }
 .reports-scope select { min-height: 44px; }
+.reports-detail h3 { margin: 18px 0 8px; }
+.reports-detail-table td[data-field="reason"] { min-width: 12rem; max-width: 24rem; white-space: normal; overflow-wrap: anywhere; text-align: left; }

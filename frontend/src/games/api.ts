@@ -13,7 +13,7 @@ const token = () => csrf ??= fetch(`${base}/api/v1/csrf`, { credentials: 'includ
   .then(response => response.json()).then((data: { csrf_token: string }) => data.csrf_token)
   .catch(error => { csrf = null; throw error })
 
-async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, retried = false): Promise<T> {
+async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, retried = false): Promise<T> {
   let response: Response
   try {
     const headers: Record<string, string> = method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CSRFToken': await token() }
@@ -38,4 +38,8 @@ export const games = {
   act: (id: string, action: 'join' | 'leave' | 'start' | 'tick' | 'pause' | 'resume', seq: number) => call<MatchView>('POST', `/matches/${id}/${action}`, { seq }),
   move: (id: string, seq: number, move: { flip: number } | { drop: number } | { answer: number; round: number }) => call<MatchView>('POST', `/matches/${id}/moves`, { seq, move }),
   react: (id: string, emoji: string) => call<void>('POST', `/matches/${id}/reactions`, { emoji }),
+  challenge: () => call('POST', '/challenges', { game: 'QUIZ_DUEL' }),
+  cancelChallenge: () => call('DELETE', '/challenges/mine'),
+  acceptChallenge: (id: string) => call<MatchView>('POST', `/challenges/${id}/accept`),
+  hideChallenge: (id: string) => call('POST', `/challenges/${id}/hide`),
 }

@@ -8,7 +8,7 @@ from django.db import OperationalError, transaction
 from django.http import HttpResponse
 from rest_framework.response import Response
 
-from api import operating_reports, tax_report
+from api import detailed_reports, group_reports, operating_reports, tax_report
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security import limits
@@ -80,7 +80,7 @@ SALES_FIELDS = (
     "credited_tax_paise", "net_sales_paise", "collected_paise", "outstanding_paise",
 )
 QUERIES = {"sales": SALES, "payments": PAYMENTS}
-REPORTS = frozenset((*QUERIES, *operating_reports.READERS, "tax"))
+REPORTS = frozenset((*QUERIES, *operating_reports.READERS, *detailed_reports.READERS, "tax"))
 REPORT_LIMIT = limits.Limit("report", 60, 60)
 TENANT_LIMIT = limits.Limit("report_tenant", 20, 60)
 EXPORT_LIMIT = limits.Limit("report_export", 20, 3600)
@@ -102,15 +102,18 @@ def _date_range(request, today):
             raise ValueError
     except ValueError as exc:
         raise DomainError("RANGE_INVALID", "Choose a valid report range and grouping.", 422) from exc
-    if (end - start).days >= 400:
-        raise DomainError("RANGE_TOO_LONG", "Choose a range of up to 400 days.", 422)
-
     return {"from": start, "to": end, "today": today, "grain": grain}
+
+
+def _limit_range(dates, days=400):
+    if (dates["to"] - dates["from"]).days >= days:
+        raise DomainError("RANGE_TOO_LONG", f"Choose a range of up to {days} days.", 422)
 
 
 def _report(request, outlet_id, report):
     today = one("SELECT outlet_business_date(%s, now()) AS day", [outlet_id])["day"]
     dates = _date_range(request, today)
+    _limit_range(dates, 92 if report == "tables" else 400)
     start, end, grain = dates["from"], dates["to"], dates["grain"]
     parameters = {"outlet": outlet_id, "start": start, "end": end, "grain": grain}
     try:
@@ -120,6 +123,8 @@ def _report(request, outlet_id, report):
                 return {**dates, **tax_report.read(parameters)}
             if report in operating_reports.READERS:
                 return {**dates, **operating_reports.READERS[report](parameters)}
+            if report in detailed_reports.READERS:
+                return {**dates, **detailed_reports.READERS[report](parameters)}
             raw = all_rows(QUERIES[report], parameters)
     except OperationalError as exc:
         if getattr(exc.__cause__, "sqlstate", None) != "57014":
@@ -152,13 +157,7 @@ def outlet_report(request, principal, target, outlet_id, report):
     return response
 
 
-@staff_route(["GET"], entity="outlet", roles=MANAGERS)
-def outlet_export(request, principal, target, outlet_id, report):
-    _check(report)
-    EXPORT_LIMIT.hit(principal.id)
-    result = _report(request, outlet_id, report)
-    buffer = StringIO(newline="")
-    writer = csv.writer(buffer)
+def _write_csv(writer, report, result):
     if report == "sales":
         writer.writerow(("period", *SALES_FIELDS))
         writer.writerows([row["period"], *(row[field] for field in SALES_FIELDS)] for row in result["rows"])
@@ -167,28 +166,54 @@ def outlet_export(request, principal, target, outlet_id, report):
         tax_report.write_csv(writer, result)
     elif report in operating_reports.READERS:
         operating_reports.write_csv(writer, report, result)
+    elif report in detailed_reports.READERS:
+        detailed_reports.write_csv(writer, report, result)
     else:
         writer.writerow(("method", "kind", "entries", "amount_paise"))
         writer.writerows((row["method"], row["kind"], row["entries"], row["amount_paise"]) for row in result["rows"])
         writer.writerow(("Total", "COLLECTED", "", result["totals"]["collected_paise"]))
         writer.writerow(("Total", "TIP", "", result["totals"]["tips_paise"]))
-    start, end = result["from"], result["to"]
-    audit(target.tenant_id, outlet_id, principal.id, "report.exported", "outlet", outlet_id,
-          after={"report": report, "from": start.isoformat(), "to": end.isoformat(), "grain": result["grain"]})
+
+
+def _csv_response(buffer, filename):
     response = HttpResponse("\ufeff" + buffer.getvalue(), content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = f'attachment; filename="{report}_{start}_{end}.csv"'
+    response["Content-Disposition"] = f'attachment; filename="{filename}.csv"'
     response["Cache-Control"] = "private, no-store"
     return response
 
 
-def _group_overview(request, tenant_id):
+@staff_route(["GET"], entity="outlet", roles=MANAGERS)
+def outlet_export(request, principal, target, outlet_id, report):
+    _check(report)
+    EXPORT_LIMIT.hit(principal.id)
+    result = _report(request, outlet_id, report)
+    buffer = StringIO(newline="")
+    _write_csv(csv.writer(buffer), report, result)
+    start, end = result["from"], result["to"]
+    audit(target.tenant_id, outlet_id, principal.id, "report.exported", "outlet", outlet_id,
+          after={"report": report, "from": start.isoformat(), "to": end.isoformat(), "grain": result["grain"]})
+    return _csv_response(buffer, f"{report}_{start}_{end}")
+
+
+GROUP_READERS = {
+    "overview": lambda params: operating_reports.tenant_overview(params["tenant"], params["start"], params["end"]),
+    "sales": lambda params: group_reports.sales(SALES, SALES_FIELDS, params),
+    "items": group_reports.items,
+    "payments": lambda params: group_reports.payments(PAYMENTS, params),
+    "tax": group_reports.tax,
+}
+
+
+def _group_report(request, tenant_id, report):
     today = one("""SELECT coalesce(max(outlet_business_date(id, now())), now()::date) AS day
                    FROM outlet WHERE tenant_id = %s AND active""", [tenant_id])["day"]
     dates = _date_range(request, today)
+    _limit_range(dates)
+    parameters = {"tenant": tenant_id, "start": dates["from"], "end": dates["to"], "grain": dates["grain"]}
     try:
         with transaction.atomic():
             execute("SET LOCAL statement_timeout = '3s'")
-            result = operating_reports.tenant_overview(tenant_id, dates["from"], dates["to"])
+            result = GROUP_READERS[report](parameters)
     except OperationalError as exc:
         if getattr(exc.__cause__, "sqlstate", None) != "57014":
             raise
@@ -196,31 +221,38 @@ def _group_overview(request, tenant_id):
     return {**dates, **result}
 
 
+def _check_group(report):
+    if report not in GROUP_READERS:
+        raise DomainError("NOT_FOUND", "Report not found.", 404)
+    _check(report)
+
+
 @staff_route(["GET"], entity="tenant", scope="tenant", roles={"OWNER"})
-def tenant_overview(request, principal, target, tenant_id):
-    _check("overview")
+def tenant_report(request, principal, target, tenant_id, report):
+    _check_group(report)
     TENANT_LIMIT.hit(principal.id)
-    response = Response(_group_overview(request, tenant_id))
+    response = Response(_group_report(request, tenant_id, report))
     response["Cache-Control"] = "private, no-store"
     return response
 
 
 @staff_route(["GET"], entity="tenant", scope="tenant", roles={"OWNER"})
-def tenant_overview_export(request, principal, target, tenant_id):
-    _check("overview")
+def tenant_report_export(request, principal, target, tenant_id, report):
+    _check_group(report)
     EXPORT_LIMIT.hit(principal.id)
-    result = _group_overview(request, tenant_id)
+    result = _group_report(request, tenant_id, report)
     buffer = StringIO(newline="")
     writer = csv.writer(buffer)
-    fields = operating_reports.OVERVIEW_FIELDS
+    if report != "overview":
+        _write_csv(writer, report, result)
+        writer.writerow([])
+    fields = tuple(result["totals"])
     writer.writerow(("outlet", *fields))
     writer.writerows((operating_reports.csv_text(row["outlet_name"]), *(row[field] for field in fields))
                      for row in result["outlets"])
     writer.writerow(("Total", *(result["totals"][field] for field in fields)))
     start, end = result["from"], result["to"]
     audit(target.tenant_id, None, principal.id, "report.exported", "tenant", tenant_id,
-          after={"report": "overview", "from": start.isoformat(), "to": end.isoformat()})
-    response = HttpResponse("\ufeff" + buffer.getvalue(), content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = f'attachment; filename="all-outlets_{start}_{end}.csv"'
-    response["Cache-Control"] = "private, no-store"
-    return response
+          after={"report": report, "from": start.isoformat(), "to": end.isoformat(), "grain": result["grain"]})
+    prefix = "all-outlets" if report == "overview" else f"all-outlets_{report}"
+    return _csv_response(buffer, f"{prefix}_{start}_{end}")

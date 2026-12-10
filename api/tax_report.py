@@ -1,5 +1,6 @@
 """Tax from frozen bill groups, with credits dated by the credit note."""
 from api.db import one
+from api.operating_reports import csv_text
 
 MONEY_FIELDS = ("taxable_paise", "cgst_paise", "sgst_paise", "utgst_paise", "tax_paise")
 TOTAL_FIELDS = MONEY_FIELDS + ("round_off_paise", "billed_paise")
@@ -68,7 +69,10 @@ SELECT coalesce((SELECT jsonb_agg(b ORDER BY kind, registration_type, rate_bp, h
 
 
 def read(parameters):
-    report = one(QUERY, parameters)
+    return with_totals(one(QUERY, parameters))
+
+
+def with_totals(report):
     totals = report["tax_totals"]
     bills = totals.setdefault("BILL", dict.fromkeys(TOTAL_FIELDS, 0))
     credits = totals.setdefault("CREDIT_NOTE", dict.fromkeys(TOTAL_FIELDS, 0))
@@ -85,5 +89,6 @@ def write_csv(writer, result):
         writer.writerow((key, *(result["tax_totals"][key][field] for field in TOTAL_FIELDS)))
     writer.writerow(("NET", *(result["totals"][field] for field in TOTAL_FIELDS)))
     writer.writerow([])
-    writer.writerow(DOCUMENT_FIELDS)
-    writer.writerows([row[field] for field in DOCUMENT_FIELDS] for row in result["documents"])
+    fields = ("outlet_name", *DOCUMENT_FIELDS) if "outlets" in result else DOCUMENT_FIELDS
+    writer.writerow(fields)
+    writer.writerows([csv_text(row[field]) for field in fields] for row in result["documents"])

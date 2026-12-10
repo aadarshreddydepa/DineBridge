@@ -4,10 +4,10 @@ import { useGameStream } from './useGameStream'
 import Pairs from './Pairs'
 import FourInARow from './FourInARow'
 import QuickQuiz from './QuickQuiz'
-import { REACTIONS, type GamesSummary, type MatchView, type Signal } from './types'
+import { REACTIONS, type GamesSummary, type MatchView, type Side, type Signal } from './types'
 import './games.css'
 
-const GAME_NAMES: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz' }
+const GAME_NAMES: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz', QUIZ_DUEL: 'Quiz Duel' }
 const ENDINGS: Record<string, string> = {
   FINISHED: '', ABANDONED: 'Everyone left the game.', EXPIRED: 'The game ran out of time.',
   VISIT_CLOSED: 'Thanks for playing!', SWITCHED_OFF: 'Games are taking a break.', STAFF_ENDED: 'The restaurant has ended this game.',
@@ -54,7 +54,7 @@ export default function GamesTab() {
   }, [load, show])
 
   const onSignal = useCallback((signal: Signal) => {
-    if (signal.t === 'open' || signal.t === 'table' || signal.t === 'end') void load()
+    if (signal.t === 'open' || signal.t === 'table' || signal.t === 'end' || signal.t === 'lobby') void load()
     else if (signal.t === 'match') { if (!viewRef.current || viewRef.current.match_id !== signal.m || signal.seq > viewRef.current.seq) void refetch(signal.m) }
     else if (signal.t === 'react') {
       const picture = REACTIONS.find(each => each.code === signal.e)?.picture
@@ -66,6 +66,8 @@ export default function GamesTab() {
   const enabled = summary?.enabled === true
   const streamStatus = useGameStream(enabled ? '/api/v1/games/stream' : null, onSignal)
   const live = streamStatus === 'live'
+  const duelAvailable = summary?.enabled === true && summary.versus.enabled
+  const duelId = view?.game === 'QUIZ_DUEL' && view.status === 'PLAYING' ? view.match_id : null
 
   useEffect(() => { void load() }, [load])
   // While the stream is live the screen does not poll. Without it (or while games are off, to see
@@ -75,6 +77,15 @@ export default function GamesTab() {
     const timer = window.setInterval(() => { if (!document.hidden) void load() }, enabled ? 5000 : 20000)
     return () => window.clearInterval(timer)
   }, [live, enabled, load])
+  useEffect(() => {
+    if (!duelAvailable) return
+    const timer = window.setInterval(() => {
+      if (document.hidden) return
+      if (duelId) void refetch(duelId)
+      else if (!viewRef.current || viewRef.current.status === 'ENDED') void load()
+    }, 10_000)
+    return () => clearInterval(timer)
+  }, [duelAvailable, duelId, load, refetch])
 
   // The countdown: the server's deadline and the offset measured when the view arrived. This
   // phone's clock decides nothing; when the countdown ends it asks the server once (tick).
@@ -112,6 +123,15 @@ export default function GamesTab() {
     }
   }
 
+  async function lobbyAction(action: () => Promise<unknown>) {
+    if (busy) return
+    setBusy(true); setNotice('')
+    try { await action(); await load() } catch (failure) {
+      setNotice((failure as GameError).message)
+      await load()
+    } finally { setBusy(false) }
+  }
+
   if (error) return <section className="games-page" data-testid="games-tab"><p className="games-off" role="status">{error}</p></section>
   if (!summary) return <section className="games-page" data-testid="games-tab"><p className="games-off">Loading games…</p></section>
   if (!summary.enabled) return <section className="games-page" data-testid="games-tab"><h1>Play</h1><p className="games-off" role="status" data-testid="games-off">{summary.message}</p></section>
@@ -121,6 +141,7 @@ export default function GamesTab() {
   const shown = view && view.match_id !== dismissed ? view : null
   const turnName = shown?.turn ? (shown.turn === me.player_id ? 'Your turn' : `${names[shown.turn] || 'Someone'}'s turn`) : ''
   const winners = shown?.result?.winners || []
+  const duel = shown?.game === 'QUIZ_DUEL'
 
   return <section className="games-page" data-testid="games-tab">
     <h1>Play</h1>
@@ -141,8 +162,22 @@ export default function GamesTab() {
     {!shown && <div className="games-lobby">
       <h2>At your table</h2>
       <ul className="games-players" data-testid="table-players">{summary.table.players.map(player => <li key={player.player_id}>{player.nickname}{player.player_id === me.player_id ? ' (you)' : ''}</li>)}</ul>
-      {summary.catalogue.length === 0 && <p className="games-off">No games are on offer right now.</p>}
+      {summary.catalogue.length === 0 && !duelAvailable && <p className="games-off">No games are on offer right now.</p>}
       {summary.catalogue.map(entry => <button type="button" key={entry.game} className="games-button primary wide" data-testid={`start-${entry.game}`} disabled={busy} onClick={() => { setDismissed(''); void run(() => games.create(entry.game)) }}>Play {GAME_NAMES[entry.game] || entry.game}</button>)}
+      {duelAvailable && <section aria-label="Quiz Duel challenges" className="games-duel-lobby">
+        <h3>Quiz Duel</h3>
+        {summary.versus.challenge ? <div className="games-row">
+          <p role="status">Waiting for another table to accept.</p>
+          <button type="button" className="games-button" disabled={busy} onClick={() => void lobbyAction(games.cancelChallenge)}>Cancel challenge</button>
+        </div> : <button type="button" className="games-button primary" disabled={busy} onClick={() => void lobbyAction(games.challenge)}>Challenge another table</button>}
+        {(summary.versus.challenges ?? []).map(challenge => <div key={challenge.id} className="games-duel-challenge">
+          <p>{challenge.team_name} wants a Quiz Duel · {challenge.players} {challenge.players === 1 ? 'player' : 'players'}</p>
+          <div className="games-row">
+            <button type="button" className="games-button primary" disabled={busy} onClick={() => void lobbyAction(async () => show(await games.acceptChallenge(challenge.id)))}>Accept</button>
+            <button type="button" className="games-button" disabled={busy} onClick={() => void lobbyAction(() => games.hideChallenge(challenge.id))}>Not now</button>
+          </div>
+        </div>)}
+      </section>}
     </div>}
 
     {shown && <div className="games-match" data-testid="match" data-status={shown.status} data-seq={shown.seq}>
@@ -150,17 +185,18 @@ export default function GamesTab() {
       <ul className="games-scores" data-testid="scores">{shown.players.map(player => <li key={player.player_id} className={shown.turn === player.player_id ? 'turn' : ''}>
         <span>{player.nickname}{player.player_id === me.player_id ? ' (you)' : ''}{player.away ? ' · away' : ''}</span>
         {reactions[player.player_id] && <span className="games-reaction" aria-label="reaction">{reactions[player.player_id]}</span>}
-        {shown.game !== 'FOUR_IN_A_ROW' && shown.status !== 'LOBBY' && <strong>{player.score}</strong>}
+        {shown.game !== 'FOUR_IN_A_ROW' && !duel && shown.status !== 'LOBBY' && <strong>{player.score}</strong>}
       </li>)}</ul>
 
       {shown.status === 'LOBBY' && <div className="games-row">
-        {!shown.you.joined && <button type="button" className="games-button primary" data-testid="join" disabled={busy} onClick={() => void run(() => games.act(shown.match_id, 'join', shown.seq))}>Join</button>}
-        {shown.you.joined && <button type="button" className="games-button primary" data-testid="start" disabled={busy || shown.players.length < shown.limits.min} onClick={() => void run(() => games.act(shown.match_id, 'start', shown.seq))}>Start</button>}
+        {duel && <p role="status">{(['A', 'B'] as Side[]).map(team => `${shown.team_names?.[team]} · ${shown.ready_counts?.[team]} ready`).join(' vs ')}{seconds != null && ` · ${seconds}s`}</p>}
+        {!shown.you.joined && <button type="button" className="games-button primary" data-testid="join" disabled={busy} onClick={() => void run(() => games.act(shown.match_id, 'join', shown.seq))}>{duel ? 'I’m in' : 'Join'}</button>}
+        {shown.you.joined && !duel && <button type="button" className="games-button primary" data-testid="start" disabled={busy || shown.players.length < shown.limits.min} onClick={() => void run(() => games.act(shown.match_id, 'start', shown.seq))}>Start</button>}
         {shown.you.joined && <button type="button" className="games-button" disabled={busy} onClick={() => void run(() => games.act(shown.match_id, 'leave', shown.seq))}>Leave</button>}
       </div>}
 
       {shown.status === 'PLAYING' && <>
-        {shown.game === 'QUICK_QUIZ'
+        {shown.game === 'QUICK_QUIZ' || duel
           ? <QuickQuiz view={shown} seconds={seconds} busy={busy} onAnswer={(answer, round) =>
             void run(() => games.move(shown.match_id, shown.seq, { answer, round }))} />
           : <>
@@ -191,15 +227,17 @@ export default function GamesTab() {
       {shown.status === 'ENDED' && shown.game === 'FOUR_IN_A_ROW' && shown.grid &&
         <FourInARow view={shown} busy onDrop={() => {}} />}
       {shown.status === 'ENDED' && <div className="games-result" role="status" data-testid="result">
-        {['FINISHED', 'FORFEIT'].includes(shown.result?.reason || '') && shown.result
+        {duel && ['FINISHED', 'FORFEIT'].includes(shown.result?.reason || '')
+          ? <p><strong>{shown.result?.reason === 'FORFEIT' && shown.result.winning_team === shown.your_team ? 'The other team had to go. Your team wins!' : !shown.result?.winning_team ? 'Draw' : shown.result.winning_team === shown.your_team ? 'Your team wins!' : `${shown.team_names?.[shown.result.winning_team]} wins!`}</strong></p>
+          : ['FINISHED', 'FORFEIT'].includes(shown.result?.reason || '') && shown.result
           ? <p><strong>{shown.game === 'PAIRS' && shown.players.length === 1 ? `Done in ${shown.result.turns} turns!` : shown.game === 'QUICK_QUIZ' && shown.players.length === 1 ? `You scored ${shown.players[0].score} points!` : winners.length === 0 ? 'Draw' : winners.length > 1 ? `${winners.map(id => names[id] || 'Someone').join(' and ')} share the win!` : `${winners[0] === me.player_id ? 'You win' : `${names[winners[0]] || 'Someone'} wins`}!`}</strong></p>
           : <p>{ENDINGS[shown.result?.reason || ''] || 'The game has ended.'}</p>}
         <div className="games-row">
-          <button type="button" className="games-button primary" data-testid="play-again" disabled={busy} onClick={() => void run(() => games.create(shown.game, shown.match_id))}>Play again</button>
+          {!duel && <button type="button" className="games-button primary" data-testid="play-again" disabled={busy} onClick={() => void run(() => games.create(shown.game, shown.match_id))}>Play again</button>}
           <button type="button" className="games-button" onClick={() => setDismissed(shown.match_id)}>Done</button>
         </div>
       </div>}
-      {notice && <p className="games-error" role="alert" data-testid="games-notice">{notice}</p>}
     </div>}
+    {notice && <p className="games-error" role="alert" data-testid="games-notice">{notice}</p>}
   </section>
 }

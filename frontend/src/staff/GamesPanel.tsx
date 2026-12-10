@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import './games-panel.css'
 
-const LABELS: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz' }
+const LABELS: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz', QUIZ_DUEL: 'Quiz Duel' }
 
 type Match = {
   match_id: string; game: string; status: string; tables: string[]; players: string[]
-  table_id: string; started_at: string | null
+  table_id: string; table_ids?: string[]; started_at: string | null
 }
 type State = { live?: Match[]; live_count?: number | null; live_available?: boolean; counts_30d?: Record<string, number> }
 
@@ -60,9 +60,10 @@ export default function GamesPanel({ outletId, canManage, eventVersion }: {
           <button type="button" className="staff-secondary" disabled={busy} onClick={() => void moderate(
             `${path}/matches/${match.match_id}/end`, 'End this game?',
           )}>End game</button>
-          <button type="button" className="staff-secondary" disabled={busy} onClick={() => void moderate(
-            `/api/v1/staff/tables/${match.table_id}/games/block`, 'Remove this table from games for the rest of its visit?',
-          )}>Remove table from games</button>
+          {(match.table_ids || [match.table_id]).map((table, index) => <button type="button" key={table}
+            className="staff-secondary" disabled={busy} onClick={() => void moderate(
+              `/api/v1/staff/tables/${table}/games/block`, `Remove ${match.tables[index]} from games for the rest of its visit?`,
+            )}>{match.tables.length === 1 ? 'Remove table from games' : `Remove ${match.tables[index]} from games`}</button>)}
         </div>
       </li>)}
     </ul> : <p className="staff-muted">No live games.</p>)}

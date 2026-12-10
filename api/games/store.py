@@ -41,8 +41,8 @@ def _encode(doc):
 
 
 class _MemorySubscription:
-    def __init__(self, store, channel):
-        self._store, self._channel, self._queue = store, channel, queue.SimpleQueue()
+    def __init__(self, store, channels):
+        self._store, self._channels, self._queue = store, channels, queue.SimpleQueue()
 
     def put(self, message):
         self._queue.put(message)
@@ -58,7 +58,8 @@ class _MemorySubscription:
             await asyncio.sleep(min(0.02, max(0.0, deadline - loop.time())))
 
     async def close(self):
-        self._store._leave(self._channel, self)
+        for channel in self._channels:
+            self._store._leave(channel, self)
 
 
 class MemoryStore:
@@ -98,6 +99,18 @@ class MemoryStore:
         with self._lock:
             self._docs.pop(key, None)
 
+    def swap(self, changes):
+        """Compare every version before setting any document."""
+        prepared = [(key, version, _encode(doc), ttl) for key, version, doc, ttl in changes]
+        with self._lock:
+            for key, version, _, _ in prepared:
+                current = self._text(key)
+                if (json.loads(current)["v"] if current else None) != version:
+                    return False
+            for key, _, encoded, ttl in prepared:
+                self._docs[key] = (clock.now() + ttl, encoded)
+            return True
+
     def _send(self, channel, message):
         text = json.dumps(message, separators=(",", ":"))
         for listener in list(self._listeners.get(channel, ())):
@@ -107,10 +120,11 @@ class MemoryStore:
         with self._lock:
             self._send(channel, message)
 
-    async def subscribe(self, channel):
-        subscription = _MemorySubscription(self, channel)
+    async def subscribe(self, channel, *extra):
+        subscription = _MemorySubscription(self, (channel, *extra))
         with self._lock:
-            self._listeners.setdefault(channel, set()).add(subscription)
+            for name in (channel, *extra):
+                self._listeners.setdefault(name, set()).add(subscription)
         return subscription
 
     def _leave(self, channel, subscription):
@@ -131,6 +145,21 @@ else
 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
 if ARGV[4] ~= '' then redis.call('PUBLISH', ARGV[4], ARGV[5]) end
+return 1
+"""
+
+_SWAP = """
+for i, key in ipairs(KEYS) do
+  local current = redis.call('GET', key)
+  local expected = ARGV[i * 3 - 2]
+  if current then
+    local ok, doc = pcall(cjson.decode, current)
+    if not ok or tostring(doc['v']) ~= expected then return 0 end
+  elseif expected ~= '' then return 0 end
+end
+for i, key in ipairs(KEYS) do
+  redis.call('SET', key, ARGV[i * 3 - 1], 'EX', tonumber(ARGV[i * 3]))
+end
 return 1
 """
 
@@ -178,6 +207,7 @@ class RedisStore:
         self._client = redis.Redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5,
                                             decode_responses=True)
         self._cas = self._client.register_script(_CAS)
+        self._swap = self._client.register_script(_SWAP)
 
     @_guarded
     def get(self, key):
@@ -195,14 +225,21 @@ class RedisStore:
         self._client.delete(key)
 
     @_guarded
+    def swap(self, changes):
+        return self._swap(keys=[key for key, _, _, _ in changes], args=[
+            value for _, version, doc, ttl in changes
+            for value in ("" if version is None else str(version), _encode(doc), int(ttl))
+        ]) == 1
+
+    @_guarded
     def publish(self, channel, message):
         self._client.publish(channel, json.dumps(message, separators=(",", ":")))
 
-    async def subscribe(self, channel):
+    async def subscribe(self, channel, *extra):
         client = redis.asyncio.Redis.from_url(self.url, socket_connect_timeout=1)
         pubsub = client.pubsub()
         try:
-            await pubsub.subscribe(channel)
+            await pubsub.subscribe(channel, *extra)
         except Exception as exc:
             await _RedisSubscription(client, pubsub).close()
             raise StoreUnavailable(str(exc)) from exc

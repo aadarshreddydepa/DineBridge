@@ -8,6 +8,7 @@ export type TaxDocument = {
   last_number: string
   issued: number
   cancelled: number
+  outlet_name?: string
 }
 
 const TAX_COLUMNS = [
@@ -18,11 +19,12 @@ const TOTAL_COLUMNS = [...TAX_COLUMNS, ['round_off_paise', 'Round-off'], ['bille
 const REGISTRATION: Record<string, string> = { COMPOSITION: 'Composition', UNREGISTERED: 'Unregistered' }
 
 export default function TaxReport({ rows, documents, totals, net }: {
-  rows: Record<string, string | number>[]
+  rows: Record<string, string | number | null>[]
   documents: TaxDocument[]
   totals: Record<string, Money>
   net: Money
 }) {
+  const group = documents.some(document => document.outlet_name != null)
   return <div className="reports-tax">
     <p className="staff-muted">For your accountant. This report is not a tax return.</p>
     {rows.length > 0 ? <>
@@ -45,7 +47,7 @@ export default function TaxReport({ rows, documents, totals, net }: {
             const registered = row.registration_type === 'REGULAR'
             return <tr key={`${row.kind}:${row.registration_type}:${row.rate_bp}:${row.hsn_sac}`}>
               <th scope="row">{row.kind === 'BILL' ? 'Bills' : 'Credit notes'}</th>
-              <td>{registered ? percent(Number(row.rate_bp)) : REGISTRATION[row.registration_type]}</td>
+              <td>{registered ? percent(Number(row.rate_bp)) : REGISTRATION[String(row.registration_type)]}</td>
               <td>{row.hsn_sac || '—'}</td>
               {TAX_COLUMNS.map(([key]) => <td key={key}>{registered || key === 'taxable_paise' ? rupees(Number(row[key])) : '—'}</td>)}
             </tr>
@@ -57,10 +59,11 @@ export default function TaxReport({ rows, documents, totals, net }: {
       <h3>Document numbers</h3>
       <div className="reports-table" tabIndex={0} role="region" aria-label="Document numbers">
         <table>
-          <thead><tr>{['Document', 'First number', 'Last number', 'Issued', 'Cancelled'].map(label =>
+          <thead><tr>{['Document', ...(group ? ['Outlet'] : []), 'First number', 'Last number', 'Issued', 'Cancelled'].map(label =>
             <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{documents.map((row, index) => <tr key={`${row.document_type}:${row.first_number}:${index}`}>
             <th scope="row">{row.document_type === 'CREDIT_NOTE' ? 'Credit note' : DOCUMENT_TITLE[row.document_type as keyof typeof DOCUMENT_TITLE]}</th>
+            {group && <td>{row.outlet_name}</td>}
             <td>{row.first_number}</td><td>{row.last_number}</td><td>{row.issued}</td><td>{row.cancelled}</td>
           </tr>)}</tbody>
         </table>

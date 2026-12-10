@@ -11,10 +11,11 @@ logger = logging.getLogger(__name__)
 
 
 def record(match):
-    if match["started_at"] is None or len(match["rooms"]) != 1:
+    if match["started_at"] is None:
         return
     try:
         visit_id = UUID(match["rooms"][0])
+        opponent = UUID(match["rooms"][1]) if match["mode"] == "VERSUS" else None
     except ValueError:
         return
     state = match["state"] or {}
@@ -23,20 +24,28 @@ def record(match):
     for side, rotation in state.get("rotation", {}).items():
         if winners and winners <= set(rotation["players"]):
             outcome = side
+    if opponent and (state.get("outcome") or {}).get("team"):
+        outcome = state["outcome"]["team"]
     try:
         # A failed history insert must leave an existing request transaction usable.
         with transaction.atomic():
             execute("""
                 INSERT INTO game_match(id, tenant_id, outlet_id, game, mode, table_id, visit_id,
+                                       opponent_table_id, opponent_visit_id, opponent_players,
                                        players, started_at, ended_at, end_reason, ended_by_id, outcome)
-                SELECT %s, tenant_id, outlet_id, %s, 'TABLE', table_id, id, %s, %s, %s, %s, %s, %s
-                FROM dining_visit WHERE tenant_id = %s AND outlet_id = %s AND id = %s
+                SELECT %s, v.tenant_id, v.outlet_id, %s, %s, v.table_id, v.id,
+                       opponent.table_id, opponent.id, %s, %s, %s, %s, %s, %s, %s
+                FROM dining_visit v LEFT JOIN dining_visit opponent ON opponent.id = %s
+                    AND opponent.tenant_id = v.tenant_id AND opponent.outlet_id = v.outlet_id
+                WHERE v.tenant_id = %s AND v.outlet_id = %s AND v.id = %s
+                  AND (%s::uuid IS NULL OR opponent.id IS NOT NULL)
                 ON CONFLICT (id) DO NOTHING
                 """, [uuid5(NAMESPACE_URL, f"dinebridge/game/{match['match_id']}"), match["game"],
+                      match["mode"], match.get("opponent_players_at_start"),
                       match.get("players_at_start", len(match["players"])),
                       datetime.fromtimestamp(match["started_at"], UTC), datetime.fromtimestamp(match["ended_at"], UTC),
                       match["end_reason"], match.get("ended_by_id"), outcome,
-                      match["tenant_id"], match["outlet_id"], visit_id])
+                      opponent, match["tenant_id"], match["outlet_id"], visit_id, opponent])
     except DatabaseError as exc:
         logger.warning("Could not record game history (%s)", type(exc).__name__)
 
