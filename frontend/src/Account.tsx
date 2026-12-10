@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from './api'
+import { rupees } from './money'
 import './account.css'
 
 type Member = { id: string; user_id: string; email: string; full_name: string; role: string; active: boolean; outlet_id: string | null; last_login: string | null; pending_setup: boolean }
@@ -21,6 +22,18 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
   const [busy, setBusy] = useState(false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
+  const [tipDate, setTipDate] = useState('')
+  const [myTips, setMyTips] = useState<{ amount_paise: number; date: string } | null>(null)
+  const [tipError, setTipError] = useState('')
+  useEffect(() => {
+    let alive = true
+    setMyTips(null); setTipError('')
+    const query = tipDate ? `?date=${encodeURIComponent(tipDate)}` : ''
+    api.get<{ amount_paise: number; date: string }>(`/api/v1/staff/outlets/${outletId}/my-tips${query}`)
+      .then(found => { if (alive) setMyTips(found) })
+      .catch(failure => { if (alive) setTipError((failure as Error).message) })
+    return () => { alive = false }
+  }, [outletId, tipDate])
   // The outlet currently on screen; answers for an outlet the manager has left are dropped.
   const shownOutlet = useRef(outletId)
 
@@ -89,6 +102,13 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
   const signOutEverywhere = () => run(async () => { await api.delete('/api/v1/staff/sessions'); window.location.assign('/staff') })
 
   return <div className="account-grid">
+    <section className="staff-panel" aria-label="My tips">
+      <div className="staff-panel-head"><h2>My tips</h2></div>
+      <div className="staff-form"><label>Business date<input type="date" value={tipDate || myTips?.date || ''}
+        onChange={event => setTipDate(event.target.value)} /></label></div>
+      {myTips && <p role="status">{rupees(myTips.amount_paise)}</p>}
+      {tipError && <p role="alert" className="staff-alert error">{tipError}</p>}
+    </section>
     {canManage && <section className="staff-panel">
       <div className="staff-panel-head"><div><span className="staff-kicker">YOUR PEOPLE</span><h2>Team</h2></div><span className="staff-muted">{members.filter(member => member.active).length} active</span></div>
       <form className="account-form" onSubmit={add}>

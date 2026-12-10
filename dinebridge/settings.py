@@ -44,6 +44,9 @@ EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DineBridge <staff@localhost>")
 
 GUEST_EMAIL_RECEIPTS = os.environ.get("GUEST_EMAIL_RECEIPTS") == "1"
+ONLINE_PAYMENTS_ENABLED = os.environ.get("ONLINE_PAYMENTS_ENABLED") == "1"
+ALLOW_TEST_GATEWAY = DEBUG and os.environ.get("ALLOW_TEST_GATEWAY") == "1"
+SECRETS_KEYS = os.environ.get("SECRETS_KEYS", "")
 RECEIPT_HASH_KEY = os.environ.get("RECEIPT_HASH_KEY", "")
 if GUEST_EMAIL_RECEIPTS and len(RECEIPT_HASH_KEY.encode()) < 32:
     raise ImproperlyConfigured("Guest email receipts require a separate RECEIPT_HASH_KEY of at least 32 bytes")

@@ -1,16 +1,15 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { ChevronDown, Download } from 'lucide-react'
 import { apiUrl } from './api'
 import GuestEmailReceipt from './billing/GuestEmailReceipt'
 import BillView from './billing/BillView'
 import type { GuestBill } from './billing/types'
 import { rupees } from './money'
+const GuestCheckout = lazy(() => import('./billing/GuestCheckout'))
 
 // "View bill" on the guest's "Our table" page: the estimate for the whole table while the visit
-// runs, the issued bill with its number and PDF afterwards. There is no pay button: the guest
-// pays the restaurant, and this page shows what was recorded. Only what GET /api/v1/bill
-// answered is drawn; the PDF is the server's.
-export default function GuestBillSection({ data }: { data: GuestBill | null }) {
+// runs, the issued bill with its number and PDF afterwards.
+export default function GuestBillSection({ data, onPaymentChange }: { data: GuestBill | null; onPaymentChange: () => void }) {
   const [opened, setOpened] = useState(false)
   if (!data || data.mode !== 'DINEBRIDGE') return null
   const figures = data.bill || data.estimate
@@ -25,6 +24,9 @@ export default function GuestBillSection({ data }: { data: GuestBill | null }) {
       {data.bill ? <BillView figures={data.bill} bill={data.bill} /> : <BillView figures={figures} estimate />}
       {!data.bill && <p className="bill-note" data-testid="estimate-note">Final bill is issued by the restaurant.</p>}
       {data.bill && <a className="secondary-button guest-bill-download" href={apiUrl('/api/v1/bill/pdf')} target="_blank" rel="noreferrer" data-testid="guest-download-bill"><Download size={17} /> Download PDF</a>}
+      {data.bill && data.online_payment && <Suspense fallback={null}>
+        <GuestCheckout key={data.bill.id} restaurant={data.bill.seller.trade_name} onChanged={onPaymentChange} />
+      </Suspense>}
       {data.bill && data.receipt_email && <GuestEmailReceipt key={data.bill.id}
         consentVersion={data.receipt_email.consent_version} restaurant={data.bill.seller.trade_name} />}
     </>}

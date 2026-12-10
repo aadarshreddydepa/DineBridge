@@ -83,6 +83,9 @@ services:
       COOKIE_SAMESITE: ${COOKIE_SAMESITE:-Lax}
       ASSET_BASE_URL: ${ASSET_BASE_URL:-}
       GUEST_EMAIL_RECEIPTS: ${GUEST_EMAIL_RECEIPTS:-0}
+      ONLINE_PAYMENTS_ENABLED: ${ONLINE_PAYMENTS_ENABLED:-0}
+      ALLOW_TEST_GATEWAY: ${ALLOW_TEST_GATEWAY:-0}
+      SECRETS_KEYS: ${SECRETS_KEYS:-}
       RECEIPT_HASH_KEY: ${RECEIPT_HASH_KEY:-}
       STAFF_LINK_DELIVERY: ${STAFF_LINK_DELIVERY:-manual}
       EMAIL_HOST: ${EMAIL_HOST:-localhost}
@@ -136,6 +139,23 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  payment-jobs:
+    profiles: [payments]
+    image: dinebridge-app
+    command: ["python", "manage.py", "run_payment_jobs"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *django
+      DJANGO_SECRET_KEY: unused-by-payment-worker
+      APP_DB_USER: dinebridge_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?}
+      SECRETS_KEYS: ${SECRETS_KEYS:-}
 
   # One-off tasks that need the database owner: migrations, set_app_password.py, manage.py commands.
   #   docker compose run --rm ops python db/migrate.py

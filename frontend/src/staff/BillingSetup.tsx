@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import BillingSettingsPanel from './BillingSettings'
 import LegalProfilePanel from './LegalProfile'
+import OnlinePaymentSettings from './OnlinePaymentSettings'
 import type { Outlet } from './types'
 import './billing-setup.css'
 
@@ -14,5 +15,6 @@ export default function BillingSetup({ outlet, outlets, onChanged, onNotify }: {
   return <>
     <LegalProfilePanel key={`profile-${outlet.id}`} outlet={outlet} outlets={outlets} canEdit={canEdit} onNotify={onNotify} onSaved={() => { setReloadKey(value => value + 1); onChanged() }} />
     <BillingSettingsPanel key={`settings-${outlet.id}`} outletId={outlet.id} canEdit={canEdit} reloadKey={reloadKey} onChanged={onChanged} onNotify={onNotify} />
+    <OnlinePaymentSettings key={`online-${outlet.id}`} outletId={outlet.id} canEdit={canEdit} reloadKey={reloadKey} />
   </>
 }

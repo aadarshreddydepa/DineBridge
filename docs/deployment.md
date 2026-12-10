@@ -417,6 +417,14 @@ Playwright suite exercises both features when their environment flags are set.
 
 Apply migrations 034–039, then run `docker compose run --rm ops python manage.py backfill_stats` to prepare historical report activity. Run the same command periodically to fill newly closed or corrected business dates. Use `--outlet`, `--from`, and `--to` to scope a backfill. The reports read live activity for dates with missing or stale snapshots and read financial figures directly from the ledger.
 
+### Razorpay payments
+
+Apply migrations 040–043 before enabling checkout. Set `ONLINE_PAYMENTS_ENABLED=1` and provide `SECRETS_KEYS` to the API and the payment jobs service. The value is a comma-separated list of versioned AES keys such as `1:<URL-safe-base64-encoded-32-byte-key>`. Store it in the deployment's secret store and keep previous versions while any merchant credentials are encrypted with them. Keep `ALLOW_TEST_GATEWAY=1` limited to a disposable debug stack.
+
+Start the reconciliation service with `docker compose --profile payments up -d payment-jobs`. Use the equivalent AWS Compose manifest on that deployment. The service enumerates due work through the worker database role and processes only the selected tenant through the restricted app role. Leave the service running after disabling new checkout so it can reconcile older attempts and returns.
+
+In **Settings → Online payments**, connect the outlet's account. Register the displayed webhook URL and one-time secret in Razorpay, subscribing to `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed`, and `refund.failed`. Leave old webhook URLs configured while their attempts can still reconcile. Enable guest checkout after checking the merchant account, capture settings, and an end-to-end payment and refund in the merchant's sandbox. [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/)
+
 ### Guest email receipts
 
 After applying migration 033, set `GUEST_EMAIL_RECEIPTS=1` on the API and

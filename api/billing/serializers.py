@@ -181,6 +181,7 @@ class ReasonInput(serializers.Serializer):
 
 class CreditNoteInput(serializers.Serializer):
     reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+    via = serializers.ChoiceField(["COUNTER", "GATEWAY"], required=False, default="COUNTER")
     refunds = TenderInput(many=True, required=False, default=list)
 
     def validate_refunds(self, value):

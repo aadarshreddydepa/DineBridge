@@ -222,12 +222,13 @@ When `STAFF_LINK_DELIVERY=email`, the team setup and reset endpoints return
 is `SENT` after acceptance by the mail server or `FAILED` if it could not be
 sent. Managers can request a fresh link after a failed delivery.
 
-The Razorpay provider adapter lives in `api/gateway/razorpay.py`. Its contract
-tests use a mock transport for order recovery, capture, refunds and signed
-webhooks. The adapter is available for the payment attempt workflow once that
-workflow is connected to billing. See the provider references for
-[webhook validation](https://razorpay.com/docs/webhooks/validate-test) and
-[idempotent refunds](https://razorpay.com/docs/api/refunds/create-normal).
+### Online payments
+
+An owner can connect a Razorpay account through `POST /api/v1/staff/outlets/{outlet_id}/gateway-accounts`, rotate the webhook secret at the same path with `/webhook-secret` appended, and enable checkout through `PATCH /api/v1/staff/outlets/{outlet_id}/payment-settings`. The key secret is encrypted and the webhook secret is returned only on creation or rotation. Settings writes use `expected_version`.
+
+Guests with table access use `GET /api/v1/bill/pay` to see the available balance. `POST /api/v1/bill/pay/attempts` reserves an amount and optional tip using an `Idempotency-Key`. The returned provider order opens Razorpay Checkout. `GET /api/v1/bill/pay/attempts/{id}` reads the current state. `POST` actions at `/confirm`, `/recheck`, and `/cancel` belong to the browser access that started the attempt. A verified capture settles the bill when the balance reaches zero. A late capture that exceeds the remaining balance is queued for a return.
+
+Razorpay sends signed events to `POST /api/v1/hooks/pay/{hook_slug}`. DineBridge validates the signature against the request body and deduplicates verified events. No raw payment payload is stored. Staff can view, recheck, or cancel an attempt through the outlet's `online-payments` routes. A credit note created with `via: "GATEWAY"` queues the bill's online tenders for return. Send only the offline portion in `refunds`. The note is issued after the online returns clear. Managers can return an online tip at `POST /api/v1/staff/bills/{bill_id}/tips/{tip_id}/refund`. Staff can read their own tip shares at `GET /api/v1/staff/outlets/{outlet_id}/my-tips?date=YYYY-MM-DD`. [Razorpay webhook validation](https://razorpay.com/docs/webhooks/validate-test)
 
 Guest email receipts use `POST /api/v1/bill/receipt` with `email`,
 `consent: true`, and the `receipt_email.consent_version` from the paid

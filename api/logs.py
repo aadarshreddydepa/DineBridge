@@ -25,9 +25,9 @@ _context = contextvars.ContextVar("dinebridge_log_context", default=None)
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")  # used with fullmatch: `$` allows a trailing newline
 # Applied to text before it is JSON-encoded. A path is logged percent-decoded, so a token can hold
 # any character; _safe() below covers the ones this pattern stops at.
-_QR_PATH = re.compile(r"(/q/|/shared-bills/)[^\s?#]+")
+_QR_PATH = re.compile(r"(/q/|/shared-bills/|/hooks/pay/)[^\s?#]+")
 # Paths whose last segment is a secret: the table token, and the token of a shared bill.
-_SECRET_PREFIXES = ("/q/", "/api/v1/shared-bills/")
+_SECRET_PREFIXES = ("/q/", "/api/v1/shared-bills/", "/api/v1/hooks/pay/")
 # "request" is the request object on django.request records: its text form is the full path with
 # the query string.
 _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "request"}
@@ -36,7 +36,7 @@ _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"mess
 _PG_DETAIL = re.compile(r"^DETAIL:.*?(?=\n+(?:Traceback \(most recent call last\)|The above exception was"
                         r"|During handling of the above exception)|\Z)", re.MULTILINE | re.DOTALL)
 # Referer: a page URL can carry /staff/setup?token=...
-_SECRET_HEADERS = {"cookie", "authorization", "x-csrftoken", "idempotency-key", "referer"}
+_SECRET_HEADERS = {"cookie", "authorization", "x-csrftoken", "idempotency-key", "referer", "x-razorpay-signature"}
 _QUIET_ROUTES = {"healthz", "readyz"}
 
 

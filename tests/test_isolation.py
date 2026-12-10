@@ -22,6 +22,7 @@ TENANT_TABLES = (
     "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group", "brand",
     "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
     "domain_event", "domain_mapping", "floor_duty", "game_match", "invoice_series", "item_variant", "line_modifier",
+    "gateway_account", "gateway_event", "gateway_refund", "outlet_payment_settings", "payment_attempt", "refund_request",
     "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
     "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
     "outlet_event_mutex", "outlet_games_settings", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
@@ -165,6 +166,29 @@ def _seed_rollup_tables(restaurant):
         owner.execute("""INSERT INTO report_progress_activity_day(tenant_id, outlet_id, business_date, actor_id, kind,
                                                                    bucket, samples, averaged_samples, sum_seconds)
                          VALUES (%s, %s, %s, %s, 'SERVED', -1, 2, 0, 0)""", (*scope, restaurant.owner_id))
+        _seed_gateway_tables(owner, restaurant)
+
+
+def _seed_gateway_tables(owner, restaurant):
+    merchant_id = uuid.uuid4()
+    scope = (restaurant.tenant_id, restaurant.outlet_id)
+    owner.execute("""INSERT INTO gateway_account(id, tenant_id, outlet_id, label, mode, public_key_id,
+                     api_secret_cipher, webhook_secret_cipher, hook_slug, created_by_id)
+                     VALUES (%s,%s,%s,'Fixture','TEST','rzp_test_fixture',%s,%s,%s,%s)""",
+                  [merchant_id, *scope, uuid.uuid4().bytes * 3, uuid.uuid4().bytes * 3, uuid.uuid4().hex, restaurant.owner_id])
+    bill_id, access_id = owner.execute("""SELECT b.id, a.id FROM bill b JOIN browser_access a ON a.visit_id = b.visit_id
+                                           WHERE b.outlet_id = %s LIMIT 1""", [restaurant.outlet_id]).fetchone()
+    attempt_id, = owner.execute("""INSERT INTO payment_attempt(tenant_id, outlet_id, bill_id, gateway_account_id,
+                          browser_access_id, amount_paise, idempotency_key)
+                          VALUES (%s,%s,%s,%s,%s,100,'isolation-payment') RETURNING id""",
+                                [*scope, bill_id, merchant_id, access_id]).fetchone()
+    owner.execute("""INSERT INTO gateway_event(tenant_id, outlet_id, gateway_account_id, body_sha256, kind)
+                     VALUES (%s,%s,%s,sha256(%s),'IGNORED')""", [*scope, merchant_id, uuid.uuid4().bytes])
+    request_id, = owner.execute("""INSERT INTO refund_request(tenant_id, outlet_id, kind, reason, idempotency_key)
+                                VALUES (%s,%s,'UNAPPLIED','Isolation fixture','isolation-refund') RETURNING id""", scope).fetchone()
+    owner.execute("""INSERT INTO gateway_refund(tenant_id, outlet_id, refund_request_id, attempt_id, gateway_account_id,
+                     automatic, provider_payment_id, amount_paise) VALUES (%s,%s,%s,%s,%s,true,'pay_fixture',100)""",
+                  [*scope, request_id, attempt_id, merchant_id])
 
 
 @pytest.mark.django_db(transaction=True)

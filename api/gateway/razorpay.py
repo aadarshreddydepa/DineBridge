@@ -135,13 +135,22 @@ class RazorpayGateway:
         except GatewayError as exc:
             if exc.code not in {"NETWORK", "PROVIDER_UNAVAILABLE", "PROVIDER_REJECTED", "PROVIDER_CONFLICT"}:
                 raise
-            matches = [row for row in _items(self._request("GET", "orders", params={"receipt": receipt, "count": 2}))
-                       if row.get("receipt") == receipt]
-            if not matches:
+            recovered = self.lookup_order(receipt=receipt, amount_paise=amount_paise)
+            if recovered is None:
                 raise exc from None
-            if len(matches) != 1:
-                raise GatewayError("AMBIGUOUS_PROVIDER_ORDER") from None
-            entity = matches[0]
+            return recovered
+        return self._order_handle(entity, receipt, amount_paise)
+
+    def lookup_order(self, *, receipt, amount_paise):
+        if not RECEIPT.fullmatch(receipt):
+            raise ValueError("Use a valid receipt")
+        matches = [row for row in _items(self._request("GET", "orders", params={"receipt": receipt, "count": 2}))
+                   if row.get("receipt") == receipt]
+        if len(matches) > 1:
+            raise GatewayError("AMBIGUOUS_PROVIDER_ORDER")
+        return self._order_handle(matches[0], receipt, amount_paise) if matches else None
+
+    def _order_handle(self, entity, receipt, amount_paise):
         if entity.get("receipt") != receipt or _amount(entity) != amount_paise or entity.get("currency") != "INR":
             raise GatewayError("ORDER_MISMATCH")
         return OrderHandle(_id(entity.get("id"), "order"), self.key_id, amount_paise, "INR")

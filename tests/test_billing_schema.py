@@ -185,11 +185,14 @@ def policies(table):
 def test_every_billing_table_has_exactly_the_policies_it_should():
     """r: SELECT, a: INSERT, w: UPDATE, *: every command. No table has a DELETE policy."""
     read_staff_write = {"tenant_read": "r", "staff_insert": "a", "staff_update": "w"}
+    gateway = {"bill": {"gateway_bill_update": "w"}, "payment": {"gateway_payment_insert": "a"},
+               "tip": {"gateway_tip_read": "r", "gateway_tip_insert": "a"},
+               "tip_share": {"gateway_tip_share_read": "r", "gateway_tip_share_insert": "a"}}
     for table in ("tax_category", "outlet_legal_profile", "outlet_billing_settings", "visit_adjustment", "bill",
                   "bill_line", "bill_tax_group", "bill_adjustment", "credit_note", "payment"):
-        assert policies(table) == read_staff_write, table
+        assert policies(table) == {**read_staff_write, **gateway.get(table, {})}, table
     for table in STAFF_ONLY:
-        assert policies(table) == {"staff_only": "*"}, table
+        assert policies(table) == {"staff_only": "*", **gateway.get(table, {})}, table
     assert policies("gst_state") == {"read_all": "r"}
 
 

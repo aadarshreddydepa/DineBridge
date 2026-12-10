@@ -1,0 +1,8 @@
+.guest-checkout { padding: 1rem; display: grid; gap: .65rem; }
+.guest-checkout form, .guest-checkout label { display: grid; gap: .5rem; }
+.guest-checkout input { width: min(100%, 15rem); padding: .55rem; font: inherit; }
+.guest-checkout p { margin: 0; }
+.guest-checkout fieldset { padding: 0; border: 0; margin: .25rem 0; min-width: 0; }
+.guest-checkout legend { margin-bottom: .4rem; }
+.guest-checkout-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.guest-checkout-buttons button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }

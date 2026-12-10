@@ -170,7 +170,8 @@ def staff_me(request, principal, target):
     )
     return Response({"id": principal.id, "email": principal.email, "full_name": principal.full_name,
                      "memberships": memberships, "games_enabled": settings.GAMES_ENABLED,
-                     "reports_enabled": settings.REPORTS_ENABLED})
+                     "reports_enabled": settings.REPORTS_ENABLED,
+                     "payments_enabled": settings.ONLINE_PAYMENTS_ENABLED})
 
 
 @staff_route(["GET"])
