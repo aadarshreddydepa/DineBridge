@@ -40,10 +40,19 @@ OWNER_MODE = os.environ.get("DINEBRIDGE_DB_OWNER") == "1"
 ALLOW_OWNER_DB_ROLE = os.environ.get("ALLOW_OWNER_DB_ROLE") == "1"
 
 
+# No persistent connections. The API runs under ASGI, where every request gets a thread of its own:
+# a connection kept open after the request belongs to a thread that is already gone, can never be
+# reused, and stays open until the garbage collector finds it. A busy minute then uses up every
+# connection PostgreSQL has (seen in the browser suite: "remaining connection slots are reserved").
+# Django's documentation asks for the same under ASGI. If connection set-up ever costs too much,
+# put a pooler (PgBouncer, or the provider's) in front of PostgreSQL rather than raising this.
+DB_CONN_MAX_AGE = 0
+
+
 def _database():
     url = (os.environ.get("OWNER_DATABASE_URL") if OWNER_MODE else None) or os.environ.get("DATABASE_URL")
     if url:
-        return dj_database_url.parse(url, conn_max_age=60)
+        return dj_database_url.parse(url, conn_max_age=DB_CONN_MAX_AGE)
     app_user = None if OWNER_MODE else os.environ.get("APP_DB_USER")
     return {
         "ENGINE": "django.db.backends.postgresql",
@@ -52,7 +61,7 @@ def _database():
         "PASSWORD": os.environ.get("APP_DB_PASSWORD", "") if app_user else os.environ.get("POSTGRES_PASSWORD", ""),
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
+        "CONN_MAX_AGE": DB_CONN_MAX_AGE,
     }
 
 
@@ -147,6 +156,23 @@ else:
 # /readyz: age of the oldest undelivered outbox entry. "degraded" still answers 200.
 OUTBOX_LAG_WARN_SECONDS = float(os.environ.get("OUTBOX_LAG_WARN_SECONDS") or 10)
 OUTBOX_LAG_FAIL_SECONDS = float(os.environ.get("OUTBOX_LAG_FAIL_SECONDS") or 60)
+
+# Service flow. One set of values for every restaurant. /staff/outlets/{id}/tasks returns them, so
+# the screens colour and unlock things exactly when the server does.
+SERVICE_TIMINGS = {
+    "CALL_WARN_SECONDS": 60,           # an unanswered call turns amber
+    "CALL_ESCALATE_SECONDS": 120,      # red, on the manager's list; another waiter may take it
+    "DELIVERY_WARN_SECONDS": 120,      # food standing at the pass turns amber
+    "DELIVERY_ESCALATE_SECONDS": 240,  # red, on the manager's list; another waiter may take it
+    "PENDING_WARN_SECONDS": 120,       # a table waiting to be confirmed turns amber
+    "UNDO_OWN_SECONDS": 120,           # undo your own tap, no reason asked
+    "UNDO_MANAGER_SECONDS": 900,       # a manager undoes anyone's tap, with a reason
+    # Duty lasts this long from the moment it is switched on, and never past the end of the session
+    # it was switched on from. It ends earlier when the person's last session ends (sign-out, new
+    # password); a session that merely runs out leaves the duty to run out by itself.
+    "DUTY_HOURS": 12,
+    "MAX_HELD_ORDERS": 5,              # orders a table may send before staff confirm it
+}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},

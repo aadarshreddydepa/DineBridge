@@ -29,7 +29,14 @@ class TenantContext:
 
 
 def tenant_context_middleware(get_response):
-    """Connections are reused between requests, so a context must never outlive its request."""
+    """A context must never outlive its request, so it is cleared before and after each one.
+
+    With `DB_CONN_MAX_AGE = 0` (dinebridge/settings.py) a connection is closed when its request
+    ends and none is carried into the next. The clearing does not rely on that: the variables are
+    set for the session, not the transaction, so wherever one connection serves more than one
+    request (a persistent connection, a pooler in session mode, the test client) the next request
+    would otherwise start with the previous one's tenant and staff.
+    """
 
     def middleware(request):
         TenantContext.clear()

@@ -117,7 +117,7 @@ sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml run --rm ops \
   --owner-email you@example.com
 ```
 
-Sign in at `/staff`. Add a category and dish under **Menu**, enable **Accept new orders** under **Settings**, and add a table under **Tables**. Print or save its QR before closing the dialog. Scan that QR on a phone, place an order, and verify it appears in **Kitchen**. The local demo credentials are not copied to AWS and will not work there.
+Sign in at `/staff`. Add a category and dish under **Menu**, enable **Accept new orders** under **Settings**, and add a table under **Tables**. Print or save its QR before closing the dialog. Scan that QR on a phone and place an order. A new outlet starts with the visit gate "Confirm the first order", so the order is held: open **Floor**, where the table shows "Waiting for confirmation", accept it, and verify the order then appears in **Kitchen**. (Settings → "Starting a table" changes that behaviour.) The local demo credentials are not copied to AWS and will not work there.
 
 To enable **Polish with AI**, create an API key in the Groq console, then enter it directly on EC2 without putting the key in your shell command history:
 
@@ -135,7 +135,7 @@ The key stays in the ignored `deploy/aws.env` file on EC2 and is passed only to 
 
 ## 6. Operate or stop the trial
 
-From `~/dinebridge` on EC2, inspect logs with `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml logs --tail=100 api worker backup web`. To deploy code changes, commit and push on your Mac, then run these commands on EC2. For a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning. Run migrations from the newly built image before starting the updated API. If this deployment was created before the phase 2 release (its `deploy/aws.env` has no `WORKER_DB_PASSWORD`), do not use the commands below for that one update; follow "Upgrading an existing deployment to the phase 2 release" in [deployment.md](deployment.md) instead. That procedure requires the phase 1 upgrade to be finished first.
+From `~/dinebridge` on EC2, inspect logs with `sudo docker compose --env-file deploy/aws.env -f compose.aws.yaml logs --tail=100 api worker backup web`. To deploy code changes, commit and push on your Mac, then run these commands on EC2. For a private repository, prefix `git pull` with the same `GIT_SSH_COMMAND` used for cloning. Run migrations from the newly built image before starting the updated API. If this deployment was created before the phase 2 release (its `deploy/aws.env` has no `WORKER_DB_PASSWORD`), do not use the commands below for that one update; follow "Upgrading an existing deployment to the phase 2 release" in [deployment.md](deployment.md) instead. That procedure requires the phase 1 upgrade to be finished first. Likewise, for the one update that brings a phase 2 deployment to the phase 3 release (the checkout gains `db/migrations/015_visit_gate_and_states.sql`), follow "Upgrading an existing deployment to the phase 3 release" in [deployment.md](deployment.md): it uses the same commands, but takes a dump first and applies the migrations and starts the new code in one step.
 
 ```sh
 cd ~/dinebridge

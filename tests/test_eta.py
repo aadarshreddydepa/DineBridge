@@ -6,7 +6,7 @@ from django.test import Client
 
 from api import eta, services, staff
 from api.db import execute, one
-from tests.factory import login, patch, scan_and_order, set_ctx
+from tests.factory import login, make_table, patch, scan_and_order, set_ctx, set_gate
 
 BILL = {"external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "cash"}
 
@@ -41,6 +41,22 @@ def test_default_pace_is_three_at_once_and_eight_minutes(alpha):
     order = scan_and_order(Client(), alpha)  # two units, alone in the queue: ceil(2 / 3) * 8
     set_ctx(alpha.tenant_id)
     assert eta.line_estimates(alpha.outlet_id)[line_of(order)] - placed_at(order) == minutes(8)
+
+
+def test_a_held_order_at_one_table_adds_no_load_to_another_tables_estimate(alpha):
+    _, second_qr = make_table(alpha, "T2")
+    set_gate(alpha, "ACCEPT_FIRST_ORDER")
+    held = scan_and_order(Client(), alpha, key="held-at-table-two", qr_raw=second_qr)
+    assert held["held"] is True
+    set_gate(alpha, "NONE")
+    order = scan_and_order(Client(), alpha, key="open-at-table-one")
+    assert order["held"] is False
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    # The held order was sent first: if it counted, its two units would stand ahead of this one's.
+    execute("UPDATE orders SET placed_at = placed_at - interval '5 minutes' WHERE id = %s", [held["id"]])
+    set_pace(alpha, 1, 10)
+    assert eta.line_estimates(alpha.outlet_id) == {line_of(order): placed_at(order) + minutes(20)}
+    assert [line["line_id"] for line in staff.kitchen_queue(alpha.outlet_id)] == [line_of(order)]
 
 
 def test_units_ahead_in_the_queue_push_the_estimate_later(alpha):

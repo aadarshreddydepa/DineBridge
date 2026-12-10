@@ -1,3 +1,5 @@
+import uuid
+
 from rest_framework import serializers
 
 
@@ -26,6 +28,12 @@ class OrderInput(serializers.Serializer):
 
 class ServiceRequestInput(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["WAITER", "BILL"])
+    reasons = serializers.ListField(child=serializers.ChoiceField(choices=["WATER", "CUTLERY", "OTHER"]),
+                                    required=False, default=list, max_length=3)
+    note = serializers.CharField(max_length=120, allow_blank=True, required=False, default="")
+
+    def validate_reasons(self, value):
+        return list(dict.fromkeys(value))  # each reason once, in the order given
 
 
 class StaffLoginInput(serializers.Serializer):
@@ -71,6 +79,7 @@ class OutletBrandInput(BrandUpdateInput):
 class OutletOrderingInput(serializers.Serializer):
     ordering_enabled = serializers.BooleanField(required=False)
     delay_message = serializers.CharField(max_length=300, allow_blank=True, allow_null=True, required=False)
+    visit_gate = serializers.ChoiceField(choices=["NONE", "ACCEPT_FIRST_ORDER", "STAFF_OPENS"], required=False)
     kitchen_parallelism = serializers.IntegerField(min_value=1, max_value=20, allow_null=True, required=False)
     avg_unit_minutes = serializers.IntegerField(min_value=1, max_value=120, allow_null=True, required=False)
 
@@ -175,3 +184,43 @@ class MembershipUpdateInput(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError("Provide role or active.")
         return attrs
+
+
+class VoidInput(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+
+
+class DutyInput(serializers.Serializer):
+    on_duty = serializers.BooleanField()
+    user_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class AssignInput(serializers.Serializer):
+    """Who gets a table or a task. null means nobody."""
+    user_id = serializers.UUIDField(allow_null=True)
+
+
+class OrderProgressInput(serializers.Serializer):
+    to_state = serializers.ChoiceField(choices=["PREPARING", "READY"])
+
+
+class UndoInput(serializers.Serializer):
+    expected_revision = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+
+
+class MoveInput(serializers.Serializer):
+    to_table_id = serializers.UUIDField()
+
+
+class ServedInput(serializers.Serializer):
+    """What the waiter's screen listed when they tapped "Served": {line_id: ready units}."""
+    lines = serializers.DictField(child=serializers.IntegerField(min_value=1, max_value=20), allow_empty=False)
+
+    def validate_lines(self, value):
+        if len(value) > 200:
+            raise serializers.ValidationError("At most 200 lines.")
+        try:
+            return {uuid.UUID(line_id): quantity for line_id, quantity in value.items()}
+        except ValueError as exc:
+            raise serializers.ValidationError("Each key must be a line ID.") from exc

@@ -5,14 +5,13 @@ from urllib.parse import urlencode
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.response import Response
 
-from api import admin_views, catalog, eta, outbox, services, staff, streams
+from api import admin_views, catalog, dispatch, eta, outbox, services, staff, streams
 from api import health as readiness_checks
 from api.db import all_rows, execute, one
 from api.errors import DomainError
@@ -94,22 +93,24 @@ def qr_bootstrap(request, token):
 def orders(request, principal):
     access = principal.access
     if request.method == "GET":
-        owned = all_rows("SELECT id FROM orders WHERE browser_access_id = %s ORDER BY placed_at, id", [access["id"]])
-        estimates = eta.line_estimates(access["outlet_id"])
-        return Response({"orders": [services.order_snapshot(row["id"], estimates) for row in owned]})
+        # The whole table's orders: a table is one bill.
+        return Response({"orders": services.guest_orders(access, services.guest_visit(access))})
     serializer = OrderInput(data=request.data)
     serializer.is_valid(raise_exception=True)
     order_id, created = services.place_order(access, serializer.validated_data,
                                               request.headers.get("Idempotency-Key", ""))
-    return Response(services.order_snapshot(order_id), status=201 if created else 200)
+    return Response(services.order_snapshot(order_id, for_access=access["id"]), status=201 if created else 200)
 
 
 @guest_route(["GET"])
 def order_detail(request, principal, order_id):
-    owned = one("SELECT id FROM orders WHERE id = %s AND browser_access_id = %s", [order_id, principal.id])
-    if not owned:
-        raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
-    return Response(services.order_snapshot(order_id))
+    return Response(services.guest_order(principal.access, order_id))
+
+
+@guest_route(["GET"])
+def guest_table(request, principal):
+    """The one snapshot the guest app refetches on events: table, visit, orders, calls."""
+    return Response(services.table_snapshot(principal.access))
 
 
 @guest_route(["POST"], limit=limits.SERVICE_REQUEST)
@@ -117,30 +118,10 @@ def service_requests(request, principal):
     access = principal.access
     serializer = ServiceRequestInput(data=request.data)
     serializer.is_valid(raise_exception=True)
-    kind = serializer.validated_data["kind"]
-    with transaction.atomic():
-        one("SELECT id FROM dining_table WHERE id = %s FOR UPDATE", [access["table_id"]])
-        current = one("SELECT * FROM browser_access WHERE id = %s FOR UPDATE", [access["id"]])
-        if current["revoked_at"] or not current["visit_id"]:
-            raise DomainError("NO_ACTIVE_VISIT", "Place an order before requesting service.", 409)
-        visit = one("SELECT status FROM dining_visit WHERE id = %s", [current["visit_id"]])
-        if visit["status"] == "CLOSED":
-            raise DomainError("VISIT_CLOSED", "Scan the QR code again.", 409)
-        existing = one(
-            """SELECT id, kind, status, requested_at FROM service_request
-               WHERE browser_access_id = %s AND kind = %s AND status = 'OPEN'""",
-            [access["id"], kind],
-        )
-        if existing:
-            return Response(existing, status=200)
-        saved = one(
-            """INSERT INTO service_request(tenant_id, outlet_id, visit_id, browser_access_id, kind)
-               VALUES (%s, %s, %s, %s, %s) RETURNING id, kind, status, requested_at""",
-            [access["tenant_id"], access["outlet_id"], current["visit_id"], access["id"], kind],
-        )
-        services.append_event(access["tenant_id"], access["outlet_id"], "service_request.opened",
-                              {"request_id": str(saved["id"]), "kind": kind}, current["visit_id"])
-        return Response(saved, status=201)
+    data = serializer.validated_data
+    limits.SERVICE_REQUEST_TABLE.hit(access["table_id"])
+    saved, created = dispatch.request_service(access, data["kind"], data["reasons"], data["note"])
+    return Response(saved, status=201 if created else 200)
 
 
 @public_route(["POST"], limit=limits.LOGIN_IP)
@@ -170,6 +151,10 @@ def staff_logout(request):
     if principal:
         TenantContext.set(staff_id=principal.id)
         SessionStore.revoke(principal.session_id)
+        # Duty ends with the person's last session: signing out of the laptop while the phone is
+        # still signed in leaves them on the floor.
+        if not SessionStore.active_for(principal.id):
+            dispatch.off_duty_after_sign_out(principal.id)
     response = Response({"status": "logged_out"})
     response.delete_cookie(SessionStore.COOKIE, path="/")
     return response
@@ -262,10 +247,11 @@ def staff_queue(request, principal, target, outlet_id):
 @staff_route(["GET"], entity="outlet")
 def staff_requests(request, principal, target, outlet_id):
     rows = all_rows(
-        """SELECT sr.id, sr.visit_id, sr.kind, sr.requested_at, dt.label AS table_label
+        """SELECT sr.id, sr.visit_id, sr.kind, sr.status, sr.reasons, sr.note, sr.requested_at,
+                  sr.assigned_to_id, dt.label AS table_label
            FROM service_request sr JOIN dining_visit dv ON dv.id = sr.visit_id
            JOIN dining_table dt ON dt.id = dv.table_id
-           WHERE sr.outlet_id = %s AND sr.status = 'OPEN' ORDER BY sr.requested_at""",
+           WHERE sr.outlet_id = %s AND sr.status <> 'RESOLVED' ORDER BY sr.requested_at""",
         [outlet_id],
     )
     return Response({"outlet_id": outlet_id, "requests": rows})
@@ -319,7 +305,7 @@ def staff_complete_billing(request, principal, target, visit_id):
 
 @staff_route(["POST"], entity="request", roles={"OWNER", "MANAGER", "WAITER", "CASHIER"})
 def staff_resolve_request(request, principal, target, request_id):
-    return Response(staff.resolve_request(request_id, principal.id))
+    return Response(dispatch.resolve_request(request_id, principal.id, target.roles))
 
 
 @staff_route(["GET"], entity="outlet")
@@ -398,9 +384,14 @@ def staff_event_stream(request, principal, target, outlet_id):
 def guest_event_stream(request, principal):
     """Only this guest's visit and menu changes, as event type and id; see streams.guest_frame."""
     access = principal.access
+    # The table's visit, not the one this access is bound to: a guest who has not ordered or called
+    # is bound to none and must still hear about the table's orders. Read once, when the stream
+    # opens; the app reopens its stream when a visit appears.
+    visit = services.guest_visit(access)
+    visit_id = visit["id"] if visit else None
     scope = streams.Scope(tenant_id=access["tenant_id"], outlet_id=access["outlet_id"],
-                          guest=True, visit_id=access["visit_id"],
+                          guest=True, visit_id=visit_id,
                           still_allowed=partial(guest_still_allowed, access["id"]))
-    return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=access["visit_id"]),
+    return _open_stream(scope, _event_cursor(request), partial(streams.guest_frame, visit_id=visit_id),
                         [(limits.GUEST_STREAMS, principal.id),
                          (limits.GUEST_ADDRESS_STREAMS, limits.client_ip(request))])

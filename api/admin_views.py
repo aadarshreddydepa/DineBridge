@@ -15,6 +15,7 @@ from api.serializers import (BrandUpdateInput, CategoryInput, ItemInput, QuickIt
                              OfferingInput, OfferingUpdateInput,
                              OutletBrandInput, OutletOrderingInput,
                              TableInput, VariantInput)
+from api import services
 from api.services import append_event, audit
 from api.table_qr import table_qr_token, table_qr_url
 
@@ -104,12 +105,13 @@ def outlet_ordering_update(request, principal, target, outlet_id):
     serializer = OutletOrderingInput(data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    fields = _changes(data, ("ordering_enabled", "delay_message", "kitchen_parallelism", "avg_unit_minutes"))
+    fields = _changes(data, ("ordering_enabled", "delay_message", "kitchen_parallelism", "avg_unit_minutes",
+                             "visit_gate"))
     with transaction.atomic():
         assignments = ", ".join(f"{field} = %s" for field in fields)
         updated = one(f"""UPDATE outlet SET {assignments}, menu_version = menu_version + 1,
                          updated_at = now() WHERE id = %s RETURNING id, ordering_enabled,
-                         delay_message, menu_version, kitchen_parallelism, avg_unit_minutes""",
+                         delay_message, menu_version, kitchen_parallelism, avg_unit_minutes, visit_gate""",
                       [*(data[field] for field in fields), outlet_id])
         audit(outlet["tenant_id"], outlet_id, principal.id, "outlet.ordering_updated", "outlet", outlet_id)
         append_event(outlet["tenant_id"], outlet_id, "outlet.ordering_updated", {"outlet_id": str(outlet_id)})
@@ -408,7 +410,7 @@ def table_delete(request, principal, target, table_id):
         raise DomainError("TABLE_NOT_FOUND", "Table not found.", 404)
     with transaction.atomic():
         one("SELECT id FROM dining_table WHERE id = %s FOR UPDATE", [table_id])
-        active_visit = one("SELECT id FROM dining_visit WHERE table_id = %s AND status IN ('OPEN','CHECKOUT')", [table_id])
+        active_visit = services.active_visit(table_id)
         if active_visit:
             raise DomainError("TABLE_IN_USE", "Finish the active visit before removing this table.", 409)
         execute("UPDATE dining_table SET active = false, updated_at = now() WHERE id = %s", [table_id])

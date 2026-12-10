@@ -1,17 +1,28 @@
+from django.conf import settings
 from django.db import transaction
 
-from api import eta
+from api import dispatch, eta, lines
 from api.db import all_rows, execute, one
 from api.errors import DomainError
-from api.services import append_event, audit
+from api.security.policy import MANAGERS
+from api.services import ACTIVE_VISIT, append_event, audit, emit
+
+KITCHEN_MOVES = frozenset({"OWNER", "MANAGER", "KITCHEN"})
+SERVING_MOVES = frozenset({"OWNER", "MANAGER", "WAITER"})
+# Who may make, and so undo, a move into each state.
+MAY_MOVE_TO = {"PREPARING": KITCHEN_MOVES, "READY": KITCHEN_MOVES, "SERVED": SERVING_MOVES}
 
 
-def _locked_visit(visit_id):
+def locked_visit(visit_id):
+    """Lock the visit's table row, then the visit. Returns (target, table, visit)."""
     target = one("SELECT tenant_id, outlet_id, table_id FROM dining_visit WHERE id = %s", [visit_id])
     if not target:
         raise DomainError("VISIT_NOT_FOUND", "Visit not found.", 404)
     table = one("SELECT id, next_visit_number FROM dining_table WHERE id = %s FOR UPDATE", [target["table_id"]])
     visit = one("SELECT * FROM dining_visit WHERE id = %s FOR UPDATE", [visit_id])
+    if visit["table_id"] != target["table_id"]:
+        # The visit moved to another table between the unlocked read and the lock.
+        raise DomainError("REVISION_CONFLICT", "This visit has just moved to another table. Refresh and try again.", 409)
     return target, table, visit
 
 
@@ -21,74 +32,89 @@ def tables_snapshot(outlet_id):
                   coalesce((
                     SELECT jsonb_agg(to_jsonb(t) ORDER BY t.label)
                     FROM (
-                      SELECT dt.id, dt.label, dt.seating_capacity, dt.active, dv.id AS visit_id, dv.status,
-                             dv.started_at, dv.checkout_at,
-                             count(DISTINCT o.id) FILTER (WHERE o.seen_at IS NULL) AS unseen_orders,
-                             count(DISTINCT sr.id) FILTER (WHERE sr.status = 'OPEN') AS open_requests
+                      SELECT dt.id, dt.label, dt.seating_capacity, dt.active, dt.waiter_id,
+                             dv.id AS visit_id, dv.status, dv.started_at, dv.confirmed_at, dv.checkout_at,
+                             (SELECT count(*) FROM orders o WHERE o.visit_id = dv.id) AS order_count,
+                             -- Held orders are not counted: nobody is asked to look at them before the table is accepted.
+                             (SELECT count(*) FROM orders o WHERE o.visit_id = dv.id AND o.seen_at IS NULL
+                                AND dv.status <> 'PENDING') AS unseen_orders,
+                             (SELECT count(*) FROM service_request sr
+                              WHERE sr.visit_id = dv.id AND sr.status <> 'RESOLVED') AS open_requests,
+                             (SELECT count(*) FROM service_request sr
+                              WHERE sr.visit_id = dv.id AND sr.status <> 'RESOLVED' AND sr.kind = 'BILL') AS bill_requests,
+                             (SELECT coalesce(sum(ol.ready_qty), 0) FROM order_line ol
+                              JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = dv.id) AS ready_units,
+                             (SELECT min(sr.requested_at) FROM service_request sr
+                              WHERE sr.visit_id = dv.id AND sr.status <> 'RESOLVED') AS waiting_since
                       FROM dining_table dt
-                      LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status IN ('OPEN','CHECKOUT')
-                      LEFT JOIN orders o ON o.visit_id = dv.id
-                      LEFT JOIN service_request sr ON sr.visit_id = dv.id
-                      WHERE dt.outlet_id = %s AND dt.active GROUP BY dt.id, dv.id
+                      LEFT JOIN dining_visit dv ON dv.table_id = dt.id AND dv.status = ANY(%s)
+                      WHERE dt.outlet_id = %s AND dt.active
                     ) t
                   ), '[]'::jsonb) AS tables""",
-        [outlet_id, outlet_id],
+        [outlet_id, ACTIVE_VISIT, outlet_id],
     )
     return {"outlet_id": outlet_id, **snapshot}
 
 
 def kitchen_queue(outlet_id):
-    lines = all_rows(
+    # released_at: when the kitchen could first see the order (a held order is released when staff
+    # accept its table). Same order as eta.ESTIMATES.
+    rows = all_rows(
         """SELECT dt.id AS table_id, dt.label AS table_label,
-                  dv.id AS visit_id, o.id AS order_id, o.display_ref, o.placed_at,
+                  dv.id AS visit_id, o.id AS order_id, o.display_ref, o.placed_at, o.source, o.seen_at,
+                  greatest(o.placed_at, dv.confirmed_at) AS released_at,
                   ol.id AS line_id, ol.item_name_snapshot AS item_name,
                   ol.variant_name_snapshot AS variant_name,
                   ol.notes, ol.quantity, ol.queued_qty, ol.preparing_qty,
-                  ol.ready_qty, ol.served_qty, ol.cancelled_qty, ol.revision
+                  ol.ready_qty, ol.served_qty, ol.cancelled_qty, ol.revision,
+                  ol.estimate_max_minutes_snapshot AS estimate_max_minutes
            FROM order_line ol JOIN orders o ON o.id = ol.order_id
            JOIN dining_visit dv ON dv.id = o.visit_id
            JOIN dining_table dt ON dt.id = dv.table_id
            WHERE o.outlet_id = %s AND dv.status IN ('OPEN','CHECKOUT')
              AND (ol.queued_qty + ol.preparing_qty + ol.ready_qty) > 0
-           ORDER BY o.placed_at, o.id, ol.created_at, ol.id""",
+           ORDER BY greatest(o.placed_at, dv.confirmed_at), o.placed_at, o.id, ol.created_at, ol.id""",
         [outlet_id],
     )
-    line_ids = [row["line_id"] for row in lines]
+    line_ids = [row["line_id"] for row in rows]
     modifiers = all_rows(
         """SELECT line_id, group_name_snapshot AS group_name,
                   option_name_snapshot AS option_name FROM line_modifier
            WHERE line_id = ANY(%s) ORDER BY line_id, id""",
         [line_ids],
     ) if line_ids else []
-    by_line = {row["line_id"]: row for row in lines}
-    for row in lines:
+    by_line = {row["line_id"]: row for row in rows}
+    for row in rows:
         row["modifiers"] = []
     for modifier in modifiers:
         by_line[modifier.pop("line_id")]["modifiers"].append(modifier)
     estimates = eta.line_estimates(outlet_id)
-    for row in lines:
+    for row in rows:
         row["expected_ready_at"] = estimates.get(row["line_id"])
-    return lines
+    return rows
 
 
-def _see(order_id, actor_id):
-    """Lock the order and, unless it already is, mark it seen by actor_id. Call inside a transaction."""
-    order = one("SELECT id, tenant_id, outlet_id, visit_id, seen_at FROM orders WHERE id = %s FOR UPDATE", [order_id])
-    if order and order["seen_at"] is None:
-        execute("UPDATE orders SET seen_at = now(), seen_by_id = %s WHERE id = %s", [actor_id, order_id])
-        audit(order["tenant_id"], order["outlet_id"], actor_id, "order.seen", "order", order_id)
-    return order
+def _require_serving(status):
+    """Kitchen work and checkout need a confirmed visit that has not ended."""
+    if status == "PENDING":
+        raise DomainError("VISIT_PENDING", "Accept this table before working on its orders.", 409)
+    if status not in ("OPEN", "CHECKOUT"):
+        raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
 
 
 def mark_seen(order_id, actor_id):
+    """Acknowledge an order. Not a held one: it reaches the kitchen, as new, when its table is accepted."""
     with transaction.atomic():
-        order = _see(order_id, actor_id)
+        order = one("""SELECT o.outlet_id, dv.status FROM orders o JOIN dining_visit dv ON dv.id = o.visit_id
+                       WHERE o.id = %s""", [order_id])
         if not order:
             raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
+        _require_serving(order["status"])
+        lines.see_order(order_id, actor_id)
         return order["outlet_id"]
 
 
-def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reason, from_state=None):
+def _line_target(line_id):
     target = one(
         """SELECT ol.tenant_id, ol.outlet_id, ol.order_id, o.visit_id, dv.table_id
            FROM order_line ol JOIN orders o ON o.id = ol.order_id
@@ -97,63 +123,127 @@ def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reas
     )
     if not target:
         raise DomainError("LINE_NOT_FOUND", "Order line not found.", 404)
+    return target
+
+
+def _lock_table_of(target):
+    """The table row first: every change to a visit's lines takes that lock. Then the visit's state."""
+    one("SELECT id FROM dining_table WHERE id = %s FOR UPDATE", [target["table_id"]])
+    visit = one("SELECT status, table_id FROM dining_visit WHERE id = %s", [target["visit_id"]])
+    if visit["table_id"] != target["table_id"]:
+        raise DomainError("REVISION_CONFLICT", "This visit has just moved to another table. Refresh and try again.", 409)
+    _require_serving(visit["status"])
+
+
+def _locked_line(line_id, expected_revision):
+    line = one("SELECT * FROM order_line WHERE id = %s FOR UPDATE", [line_id])
+    if line["revision"] != expected_revision:
+        raise DomainError("REVISION_CONFLICT", "Refresh the line and try again.", 409, {"revision": line["revision"]})
+    return line
+
+
+def _line_buckets(line_id):
+    return one("""SELECT queued_qty, preparing_qty, ready_qty, served_qty, cancelled_qty, revision
+                  FROM order_line WHERE id = %s""", [line_id])
+
+
+def progress_line(line_id, actor_id, to_state, quantity, expected_revision, reason, from_state=None):
+    target = _line_target(line_id)
     with transaction.atomic():
-        one("SELECT id FROM dining_table WHERE id = %s FOR UPDATE", [target["table_id"]])
-        visit = one("SELECT status FROM dining_visit WHERE id = %s", [target["visit_id"]])
-        if visit["status"] == "CLOSED":
-            raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
-        line = one("SELECT * FROM order_line WHERE id = %s FOR UPDATE", [line_id])
-        if line["revision"] != expected_revision:
-            raise DomainError("REVISION_CONFLICT", "Refresh the line and try again.", 409, {"revision": line["revision"]})
-        transition = {
-            "PREPARING": ("QUEUED", "queued_qty", "preparing_qty"),
-            "READY": ("PREPARING", "preparing_qty", "ready_qty"),
-            "SERVED": ("READY", "ready_qty", "served_qty"),
-        }
+        _lock_table_of(target)
+        line = _locked_line(line_id, expected_revision)
         if to_state == "CANCELLED":
-            if not reason.strip():
+            if not (reason or "").strip():
                 raise DomainError("REASON_REQUIRED", "Cancellation requires a reason.", 422)
-            source = from_state
-            if source not in {"QUEUED", "PREPARING", "READY"}:
+            if from_state not in {"QUEUED", "PREPARING", "READY"}:
                 raise DomainError("INVALID_PROGRESS", "Choose the state to cancel from.", 422)
-            from_col = source.lower() + "_qty"
-            to_col = "cancelled_qty"
+            source = from_state
         else:
-            source, from_col, to_col = transition[to_state]
-        if line[from_col] < quantity:
-            raise DomainError("INVALID_PROGRESS", "Not enough units in the source state.", 409)
+            source = lines.FORWARD[to_state]
+        lines.apply_move(line, actor_id, source, to_state, quantity, reason)
         if to_state != "CANCELLED":
             # Staff who cook or serve an order have seen it, whether or not anyone acknowledged it.
             # Table, then line, then order: mark_seen takes the order lock alone, so no cycle.
-            _see(target["order_id"], actor_id)
-        # Column names come exclusively from the fixed transition map above.
-        execute(
-            f"""UPDATE order_line SET {from_col} = {from_col} - %s,
-                    {to_col} = {to_col} + %s, revision = revision + 1,
-                    ready_at = CASE WHEN %s = 'READY' AND ready_at IS NULL THEN now() ELSE ready_at END,
-                    served_at = CASE WHEN %s = 'SERVED' AND served_at IS NULL THEN now() ELSE served_at END,
-                    updated_at = now() WHERE id = %s""",
-            [quantity, quantity, to_state, to_state, line_id],
+            lines.see_order(target["order_id"], actor_id)
+        events = [lines.progress_event(line_id, to_state, quantity)] + dispatch.sync_delivery(target["visit_id"], actor_id, to_state)
+        emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
+    return _line_buckets(line_id)
+
+
+def progress_order(order_id, actor_id, to_state):
+    """The kitchen's ticket button: every queued unit of the order to preparing ("Start all"), or
+    every unit being prepared to ready ("All ready"). One ledger row and one event per line."""
+    target = one(
+        """SELECT o.tenant_id, o.outlet_id, o.visit_id, dv.table_id
+           FROM orders o JOIN dining_visit dv ON dv.id = o.visit_id WHERE o.id = %s""",
+        [order_id],
+    )
+    if not target:
+        raise DomainError("ORDER_NOT_FOUND", "Order not found.", 404)
+    source = lines.FORWARD[to_state]
+    column = lines.COLUMN[source]  # a fixed name, never from the request
+    with transaction.atomic():
+        _lock_table_of(target)
+        rows = all_rows(f"SELECT * FROM order_line WHERE order_id = %s AND {column} > 0 ORDER BY id FOR UPDATE",
+                        [order_id])
+        if not rows:
+            raise DomainError("INVALID_PROGRESS", "Nothing on this order is waiting for that step.", 409)
+        lines.see_order(order_id, actor_id)
+        moved, events = [], []
+        for line in rows:
+            revision = lines.apply_move(line, actor_id, source, to_state, line[column])
+            moved.append({"line_id": line["id"], "quantity": line[column], "revision": revision})
+            events.append(lines.progress_event(line["id"], to_state, line[column]))
+        events += dispatch.sync_delivery(target["visit_id"], actor_id, to_state)
+        emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
+    return {"order_id": order_id, "to_state": to_state, "moved": moved}
+
+
+def undo_line(line_id, actor_id, roles, expected_revision, reason):
+    """Take back the latest move of a line. Nothing is updated or deleted in the ledger: the undo is
+    a new line_progress_event row that points at the one it reverses."""
+    target = _line_target(line_id)
+    timings = settings.SERVICE_TIMINGS
+    with transaction.atomic():
+        _lock_table_of(target)
+        line = _locked_line(line_id, expected_revision)
+        last = one(
+            """SELECT id, from_state, to_state, quantity, line_revision, actor_id, reverses_id,
+                      extract(epoch FROM now() - occurred_at) AS age_seconds
+               FROM line_progress_event WHERE line_id = %s ORDER BY id DESC LIMIT 1""",
+            [line_id],
         )
-        execute(
-            """INSERT INTO line_progress_event(tenant_id, outlet_id, line_id, from_state,
-                                               to_state, quantity, line_revision, actor_id, reason)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            [target["tenant_id"], target["outlet_id"], line_id, source, to_state,
-             quantity, line["revision"] + 1, actor_id, reason or None],
-        )
-        audit(target["tenant_id"], target["outlet_id"], actor_id, "line.progress", "order_line", line_id,
-              reason=reason or None, before={"revision": line["revision"]}, after={"revision": line["revision"] + 1, "to_state": to_state, "quantity": quantity})
-        append_event(target["tenant_id"], target["outlet_id"], "line.progress",
-                     {"line_id": str(line_id), "to_state": to_state, "quantity": quantity}, target["visit_id"])
-    return one("SELECT queued_qty, preparing_qty, ready_qty, served_qty, cancelled_qty, revision FROM order_line WHERE id = %s", [line_id])
+        if not last or last["line_revision"] != line["revision"] or last["reverses_id"] is not None:
+            raise DomainError("UNDO_NOT_LATEST", "Only the latest move of a line can be undone, and only once.", 409)
+        if last["to_state"] == "CANCELLED":
+            raise DomainError("UNDO_NOT_ALLOWED", "A cancellation cannot be undone. Order the dish again.", 409)
+        if not roles & MAY_MOVE_TO[last["to_state"]]:
+            raise DomainError("FORBIDDEN", "No permitted role for this outlet.", 403)
+        own = last["actor_id"] == actor_id
+        manager = bool(roles & MANAGERS)
+        if own and last["age_seconds"] <= timings["UNDO_OWN_SECONDS"]:
+            reason = "Undo"
+        elif manager and last["age_seconds"] <= timings["UNDO_MANAGER_SECONDS"]:
+            reason = (reason or "").strip()
+            if not reason:
+                raise DomainError("REASON_REQUIRED", "Say why this move is being undone.", 422)
+        elif own or manager:
+            raise DomainError("UNDO_EXPIRED", "It is too late to undo this move.", 409)
+        else:
+            raise DomainError("FORBIDDEN", "Only the person who made this move, or a manager, can undo it.", 403)
+        lines.apply_move(line, actor_id, last["to_state"], last["from_state"], last["quantity"], reason,
+                         reverses_id=last["id"])
+        reverted = ("line.reverted", {"line_id": str(line_id), "from_state": last["to_state"],
+                                      "to_state": last["from_state"], "quantity": last["quantity"]})
+        events = [reverted] + dispatch.sync_delivery(target["visit_id"], actor_id, "UNDO")
+        emit(target["tenant_id"], target["outlet_id"], events, target["visit_id"])
+    return _line_buckets(line_id)
 
 
 def start_checkout(visit_id, actor_id):
     with transaction.atomic():
-        target, table, visit = _locked_visit(visit_id)
-        if visit["status"] == "CLOSED":
-            raise DomainError("VISIT_CLOSED", "This visit is closed.", 409)
+        target, table, visit = locked_visit(visit_id)
+        _require_serving(visit["status"])
         if visit["status"] == "OPEN":
             execute("UPDATE dining_visit SET status = 'CHECKOUT', checkout_at = now(), revision = revision + 1 WHERE id = %s", [visit_id])
             audit(target["tenant_id"], target["outlet_id"], actor_id, "visit.checkout", "dining_visit", visit_id)
@@ -163,7 +253,7 @@ def start_checkout(visit_id, actor_id):
 
 def cancel_checkout(visit_id, actor_id):
     with transaction.atomic():
-        target, table, visit = _locked_visit(visit_id)
+        target, table, visit = locked_visit(visit_id)
         if visit["status"] != "CHECKOUT":
             raise DomainError("INVALID_VISIT_STATE", "Only checkout visits can return to ordering.", 409)
         execute("UPDATE dining_visit SET status = 'OPEN', checkout_at = NULL, revision = revision + 1 WHERE id = %s", [visit_id])
@@ -189,7 +279,7 @@ def reconciliation(visit_id):
     )
     outstanding = one(
         """SELECT coalesce(sum(ol.queued_qty + ol.preparing_qty + ol.ready_qty), 0) AS units,
-                  (SELECT count(*) FROM service_request WHERE visit_id = %s AND status = 'OPEN') AS requests
+                  (SELECT count(*) FROM service_request WHERE visit_id = %s AND status <> 'RESOLVED') AS requests
            FROM order_line ol JOIN orders o ON o.id = ol.order_id WHERE o.visit_id = %s""",
         [visit_id, visit_id],
     )
@@ -199,7 +289,7 @@ def reconciliation(visit_id):
 
 def complete_billing(visit_id, actor_id, billing):
     with transaction.atomic():
-        target, table, visit = _locked_visit(visit_id)
+        target, table, visit = locked_visit(visit_id)
         if visit["status"] == "CLOSED":
             closure = one("SELECT * FROM closure_record WHERE visit_id = %s", [visit_id])
             return closure, False
@@ -231,14 +321,5 @@ def complete_billing(visit_id, actor_id, billing):
 
 
 def resolve_request(request_id, actor_id):
-    with transaction.atomic():
-        request = one("SELECT * FROM service_request WHERE id = %s FOR UPDATE", [request_id])
-        if not request:
-            raise DomainError("REQUEST_NOT_FOUND", "Service request not found.", 404)
-        if request["status"] == "OPEN":
-            execute("UPDATE service_request SET status = 'RESOLVED', resolved_at = now(), resolved_by_id = %s WHERE id = %s",
-                    [actor_id, request_id])
-            audit(request["tenant_id"], request["outlet_id"], actor_id, "service_request.resolved", "service_request", request_id)
-            append_event(request["tenant_id"], request["outlet_id"], "service_request.resolved",
-                         {"request_id": str(request_id)}, request["visit_id"])
-        return {"id": request_id, "status": "RESOLVED"}
+    """Resolve a call with a manager's authority. Routes use dispatch.resolve_request with the caller's roles."""
+    return dispatch.resolve_request(request_id, actor_id, MANAGERS)
