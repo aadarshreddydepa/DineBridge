@@ -16,7 +16,7 @@ LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
-    "audit_event", "bill", "bill_adjustment", "bill_line", "bill_share_link", "bill_tax_group", "brand",
+    "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group", "brand",
     "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
     "domain_event", "domain_mapping", "floor_duty", "game_match", "invoice_series", "item_variant", "line_modifier",
     "line_progress_event", "media_asset", "menu_category", "menu_item", "menu_item_image", "modifier_group",
@@ -137,7 +137,11 @@ def _seed_every_tenant_table(r):
         "external_bill_ref": "B-1", "external_total_paise": 59800, "payment_method_label": "Cash"})
     # A second visit, on a second table: one row or more in every billing table, by SQL alone.
     _, qr_raw = make_table(r, "S2")
-    billing.raw_settled_bill(r, billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"])
+    bill_id = billing.raw_settled_bill(r, billing.served_visit(r, qr_raw=qr_raw, key="seed-bill-order")["visit_id"])
+    receipt = one("""SELECT reserve_bill_email(a.id, %s, sha256('isolation test'::bytea), 'v1') AS id
+                     FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
+                     WHERE b.id = %s""", [bill_id, bill_id])
+    assert receipt and receipt["id"]
 
 
 def test_rows_of_another_tenant_are_invisible(alpha, beta):

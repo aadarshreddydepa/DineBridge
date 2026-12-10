@@ -86,6 +86,8 @@ BILL_WRITE = Limit("bill_write", 120, 60)           # issue, void, payments, tip
 BILL_PDF_STAFF = Limit("bill_pdf_staff", 120, 60)   # counted inside the view: a PDF route is a GET
 BILL_PDF_GUEST = Limit("bill_pdf_guest", 10, 60)    # keyed on the guest access
 BILL_SHARE = Limit("bill_share", 30, 60)            # the public shared-bill route; keyed on the client address
+RECEIPT_GUEST = Limit("receipt_guest", 3, 600, fail_closed=True)
+RECEIPT_IP = Limit("receipt_ip", 20, 3600, fail_closed=True)
 GAMES_CONFIG = Limit("games_config", 30, 3600)  # changes to an outlet's games settings; keyed on the staff user
 # Table games, all keyed on the guest access. Game requests also count against GUEST_DEFAULT.
 GAME_MOVE = Limit("game_move", 90, 60)          # moves, ticks, join, leave, start

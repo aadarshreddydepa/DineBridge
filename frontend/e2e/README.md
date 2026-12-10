@@ -89,3 +89,7 @@ To include the feature-flagged Pairs and reports cases, start the API with
 When the API runs on a different local port, start Vite with
 `DINEBRIDGE_DEV_API_URL=http://127.0.0.1:<api-port>`; for a different Vite origin, include that
 origin in the API's `CSRF_TRUSTED_ORIGINS` and set `E2E_BASE_URL` to the same origin.
+
+The receipt browser check also requires `E2E_GUEST_EMAIL_RECEIPTS=1`,
+`GUEST_EMAIL_RECEIPTS=1`, a test `RECEIPT_HASH_KEY`, and a **local mail
+catcher**. Use the isolated test stack for this case.

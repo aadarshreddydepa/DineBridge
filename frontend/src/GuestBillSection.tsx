@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, Download } from 'lucide-react'
 import { apiUrl } from './api'
+import GuestEmailReceipt from './billing/GuestEmailReceipt'
 import BillView from './billing/BillView'
 import type { GuestBill } from './billing/types'
 import { rupees } from './money'
@@ -24,6 +25,8 @@ export default function GuestBillSection({ data }: { data: GuestBill | null }) {
       {data.bill ? <BillView figures={data.bill} bill={data.bill} /> : <BillView figures={figures} estimate />}
       {!data.bill && <p className="bill-note" data-testid="estimate-note">Final bill is issued by the restaurant.</p>}
       {data.bill && <a className="secondary-button guest-bill-download" href={apiUrl('/api/v1/bill/pdf')} target="_blank" rel="noreferrer" data-testid="guest-download-bill"><Download size={17} /> Download PDF</a>}
+      {data.bill && data.receipt_email && <GuestEmailReceipt key={data.bill.id}
+        consentVersion={data.receipt_email.consent_version} restaurant={data.bill.seller.trade_name} />}
     </>}
   </section>
 }

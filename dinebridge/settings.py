@@ -43,6 +43,11 @@ EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DineBridge <staff@localhost>")
 
+GUEST_EMAIL_RECEIPTS = os.environ.get("GUEST_EMAIL_RECEIPTS") == "1"
+RECEIPT_HASH_KEY = os.environ.get("RECEIPT_HASH_KEY", "")
+if GUEST_EMAIL_RECEIPTS and len(RECEIPT_HASH_KEY.encode()) < 32:
+    raise ImproperlyConfigured("Guest email receipts require a separate RECEIPT_HASH_KEY of at least 32 bytes")
+
 # The web process connects as the restricted role. manage.py sets DINEBRIDGE_DB_OWNER=1 so
 # management commands (bootstrap_tenant, seed_local_demo, staff_reset_link) connect as the owner.
 OWNER_MODE = os.environ.get("DINEBRIDGE_DB_OWNER") == "1"

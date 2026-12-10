@@ -21,6 +21,7 @@ urlpatterns = [
     path("api/v1/service-requests", views.service_requests),
     path("api/v1/table", views.guest_table),
     path("api/v1/bill", billing_views.guest_bill),
+    path("api/v1/bill/receipt", billing_views.guest_bill_receipt),
     path("api/v1/bill/pdf", billing_views.guest_bill_pdf),
     path("api/v1/shared-bills/<str:token>", billing_views.shared_bill),
     path("api/v1/events/stream", views.guest_event_stream),

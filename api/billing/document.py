@@ -12,6 +12,7 @@ the order of a hundred milliseconds: call it outside any database transaction.
 WeasyPrint is imported where it is used, not at the top: it loads Pango and HarfBuzz from the
 system, and a machine without them must still be able to import this module, and so the API.
 """
+import atexit
 import base64
 import threading
 from datetime import timezone as dt_timezone
@@ -287,6 +288,14 @@ def _stylesheet(version, template):
     configuration, _ = _fonts()
     return CSS(filename=str(HERE / "templates" / "billing" / f"v{version}" / name),
                font_config=configuration, url_fetcher=_fetcher())
+
+
+@atexit.register
+def _clear_render_caches():
+    # WeasyPrint removes its temporary font files when this configuration is released.
+    # Clear the caches while the font module's cleanup functions are still available.
+    _stylesheet.cache_clear()
+    _fonts.cache_clear()
 
 
 def render_data(data, template="A4", logo=None, *, uncompressed=False):
