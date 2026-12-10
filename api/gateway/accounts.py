@@ -72,6 +72,11 @@ def note_webhook(account_id):
     execute("SELECT note_payment_hook(%s)", [account_id])
 
 
+def sandbox_enabled():
+    """Merchant tests can run on staging without enabling test keys for guest bills."""
+    return settings.RAZORPAY_SANDBOX_ENABLED or settings.ALLOW_TEST_GATEWAY
+
+
 def checkout_settings(outlet_id):
     if not settings.ONLINE_PAYMENTS_ENABLED:
         return None
@@ -109,8 +114,8 @@ def connect(target, outlet_id, actor, data):
         result = adapter.verify_credentials()
     if not result.ok:
         raise DomainError("GATEWAY_NOT_VERIFIED", "Razorpay could not verify those credentials.", 422)
-    if result.mode == "TEST" and not settings.ALLOW_TEST_GATEWAY:
-        raise DomainError("TEST_MODE_ACCOUNT", "Test credentials are only allowed on a development stack.", 422)
+    if result.mode == "TEST" and not sandbox_enabled():
+        raise DomainError("TEST_MODE_ACCOUNT", "Razorpay sandbox credentials are not enabled here.", 422)
     account = {"id": uuid4(), "tenant_id": target.tenant_id, "outlet_id": outlet_id}
     with transaction.atomic():
         _check_version(outlet_id, data["expected_version"])

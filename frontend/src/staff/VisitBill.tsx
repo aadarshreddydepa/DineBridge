@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CreditCard, Download, Printer, Share2 } from 'lucide-react'
 import { api, apiUrl } from '../api'
 import BillView from '../billing/BillView'
+import WhatsAppReceipt from '../billing/WhatsAppReceipt'
 import { METHOD_LABEL, type BillDetail, type BillTemplate, type Blocker, type Payment, type VisitAdjustment, type VisitBill as VisitBillData } from '../billing/types'
 import { percent, rupees } from '../money'
 import { AdjustmentDialog, CreditNoteDialog, KIND_LABEL, ReverseDialog, ShareDialog, TipDialog, VoidDialog, kindsFor } from './BillDialogs'
@@ -145,6 +146,8 @@ export default function VisitBill({ visitId, me, canBill, canManage, tick, busy,
         {bill.status === 'ISSUED' && canManage && <button type="button" className="staff-secondary vb-action danger" disabled={busy} onClick={() => show({ kind: 'void' })} data-testid="void-bill">Cancel bill</button>}
         {bill.status === 'PAID' && canManage && !bill.credit_note && <button type="button" className="staff-secondary vb-action danger" disabled={busy} onClick={() => show({ kind: 'credit' })} data-testid="credit-note">Credit note</button>}
       </div>
+      {canBill && bill.status === 'PAID' && data.receipt_whatsapp && <WhatsAppReceipt key={bill.id}
+        staffBillId={bill.id} consentVersion={data.receipt_whatsapp.consent_version} restaurant={bill.seller.trade_name} />}
       {canManage && !bill.credit_note && standing.length > 0 && <ul className="vb-adjustments" data-testid="tenders">{standing.map(payment => <li key={payment.id}>
         <span><strong>{METHOD_LABEL[payment.method] || payment.method} · {rupees(payment.amount_paise)}</strong><small>{payment.reference || new Date(payment.received_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span>
         {!payment.method.endsWith('_ONLINE') && <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => show({ kind: 'reverse', payment })} data-testid="reverse-payment">Reverse</button>}

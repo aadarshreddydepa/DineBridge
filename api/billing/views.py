@@ -1,7 +1,7 @@
 """Staff, guest and public routes of billing."""
 from rest_framework.response import Response
 
-from api.billing import config, document, links, receipts, service
+from api.billing import config, document, links, receipts, service, whatsapp
 from api.billing.payments import PaymentService
 from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, CreditNoteInput,
                                      IssueInput, LegalProfileInput, PaymentInput, ReasonInput, ReverseInput,
@@ -67,7 +67,7 @@ def visit_bill(request, principal, target, visit_id):
         _, created = service.issue(visit_id, principal.id, data["expected_total_paise"], {
             "name": data["buyer_name"].strip(), "gstin": data["buyer_gstin"], "address": data["buyer_address"].strip()})
         status = 201 if created else 200
-    return Response(service.visit_bill(visit_id), status=status)
+    return Response(_staff_whatsapp(service.visit_bill(visit_id), target), status=status)
 
 
 @staff_route(["POST"], entity="visit", roles=TILL)
@@ -93,7 +93,13 @@ def outlet_bills(request, principal, target, outlet_id):
 
 @staff_route(["GET"], entity="bill")
 def bill_detail(request, principal, target, bill_id):
-    return Response(service.bill_detail(bill_id))
+    return Response(_staff_whatsapp(service.bill_detail(bill_id), target))
+
+
+def _staff_whatsapp(data, target):
+    if target.roles & TILL and whatsapp.available(data.get("bill")):
+        data["receipt_whatsapp"] = {"consent_version": whatsapp.CONSENT_VERSION}
+    return data
 
 
 def _key(request):
@@ -198,6 +204,8 @@ def guest_bill(request, principal):
             data["online_payment"] = True
     if receipts.available(data["bill"]):
         data["receipt_email"] = {"consent_version": receipts.CONSENT_VERSION}
+    if whatsapp.available(data["bill"]):
+        data["receipt_whatsapp"] = {"consent_version": whatsapp.CONSENT_VERSION}
     return Response(data)
 
 

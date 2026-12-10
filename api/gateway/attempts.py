@@ -8,7 +8,7 @@ from django.utils import timezone
 from api.billing import payments, service
 from api.db import all_rows, execute, one
 from api.errors import DomainError
-from api.gateway import accounts, refunds
+from api.gateway import accounts, merchant_tests, refunds
 from api.gateway.provider import GatewayError
 from api.services import _check_key, audit, emit
 
@@ -164,10 +164,12 @@ def create_order(attempt):
     return get(claimed["id"])
 
 
-def apply_capture(attempt_id, captured):
+def apply_capture(attempt_id, captured, *, from_webhook=False):
     if captured.status != "CAPTURED":
         return
     initial = get(attempt_id)
+    if initial["purpose"] == "TEST":
+        return merchant_tests.apply_capture(attempt_id, captured, from_webhook=from_webhook)
     with _locked_bill(initial["bill_id"]) as (_, _, visit, bill):
         attempt = one("SELECT * FROM payment_attempt WHERE id = %s FOR UPDATE", [attempt_id])
         if attempt["provider_order_id"] != captured.provider_order_id:
@@ -234,6 +236,9 @@ def confirm(attempt, order_id, payment_id, signature):
         if attempt["provider_order_id"] != order_id or not gateway.verify_callback(
                 provider_order_id=order_id, provider_payment_id=payment_id, signature=signature):
             raise DomainError("INVALID_SIGNATURE", "The payment confirmation could not be verified.", 400)
+        if attempt["purpose"] == "TEST":
+            merchant_tests.note_browser_confirmation(attempt)
+            attempt = get(attempt["id"])
         return _reconcile(attempt, gateway)[0]
 
 
@@ -267,7 +272,7 @@ def receive_event(account, event):
         if not attempt:
             return
         if event.kind == "PAYMENT_CAPTURED":
-            apply_capture(attempt["id"], event.payment)
+            apply_capture(attempt["id"], event.payment, from_webhook=True)
         elif event.kind == "PAYMENT_FAILED":
             execute("""UPDATE payment_attempt SET failure_code = 'DECLINED'
                        WHERE id = %s AND status = 'PENDING'""", [attempt["id"]])

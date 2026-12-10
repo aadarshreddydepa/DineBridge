@@ -27,14 +27,14 @@ export default function GuestEmailReceipt({ consentVersion, restaurant }: { cons
     }
   }
 
-  return <div className="guest-email-receipt">
+  return <div className="bill-receipt">
     <h3>Email a copy</h3>
     {sent ? <p role="status">Request received. Check your inbox or download the PDF above.</p> :
       <form onSubmit={event => void submit(event)}>
         <fieldset disabled={busy}>
           <label>Email address<input type="email" maxLength={254} autoComplete="email" required
             value={email} onChange={event => setEmail(event.target.value)} /></label>
-          <label className="guest-email-consent">
+          <label className="bill-receipt-consent">
             <input type="checkbox" required checked={consent} onChange={event => setConsent(event.target.checked)} />
             <span>I agree that {restaurant} and DineBridge may use this address to send this bill.</span>
           </label>

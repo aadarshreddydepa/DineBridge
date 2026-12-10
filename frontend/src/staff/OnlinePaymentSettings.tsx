@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, apiUrl } from '../api'
 import { paiseFrom } from '../money'
+import MerchantTestPayment from './MerchantTestPayment'
 
-type Account = { label: string; mode: 'TEST' | 'LIVE'; webhook_path: string; last_webhook_at: string | null }
+type Account = { id: string; label: string; mode: 'TEST' | 'LIVE'; webhook_path: string; last_webhook_at: string | null }
 type Config = { enabled: boolean; account: Account | null; online_payments: 'OFF' | 'ON'; billing_mode: string
   allow_part_payment: boolean; tip_presets_bp: number[]; tip_max_paise: number; version: number; webhook_secret?: string }
 
@@ -65,6 +66,7 @@ export default function OnlinePaymentSettings({ outletId, canEdit, reloadKey }: 
         <button className="staff-primary" disabled={busy}>{account ? 'Replace credentials' : 'Connect Razorpay'}</button>
       </form>
     </details>}
+    {canEdit && account && <MerchantTestPayment key={account.id} mode={account.mode} path={`${root}/gateway-accounts/test-payment`} />}
     {hook && <>
       <div className="staff-form">
         <label>Webhook URL<input readOnly value={hook} /></label>

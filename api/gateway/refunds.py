@@ -21,14 +21,22 @@ def _insert(request_id, attempt, payment_id, amount, *, automatic):
                 automatic, payment_id, amount])["id"]
 
 
-def enqueue_unapplied(attempt, captured):
+def _enqueue_automatic(attempt, captured, kind, reason):
     key = f"return:{attempt['gateway_account_id']}:{captured.provider_payment_id}"
     request = one("""INSERT INTO refund_request(tenant_id, outlet_id, kind, reason, idempotency_key)
-                     VALUES (%s,%s,'UNAPPLIED','Captured payment could not be applied',%s)
+                     VALUES (%s,%s,%s,%s,%s)
                      ON CONFLICT (outlet_id, idempotency_key) DO NOTHING RETURNING id""",
-                  [attempt["tenant_id"], attempt["outlet_id"], key])
+                  [attempt["tenant_id"], attempt["outlet_id"], kind, reason, key])
     if request:
         _insert(request["id"], attempt, captured.provider_payment_id, captured.amount_paise, automatic=True)
+
+
+def enqueue_unapplied(attempt, captured):
+    _enqueue_automatic(attempt, captured, "UNAPPLIED", "Captured payment could not be applied")
+
+
+def enqueue_test_return(attempt, captured):
+    _enqueue_automatic(attempt, captured, "TEST", "Automatic return of the live merchant test payment")
 
 
 def begin_credit(bill_id, actor_id, reason, offline, key):

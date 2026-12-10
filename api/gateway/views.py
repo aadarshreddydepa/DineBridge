@@ -100,7 +100,7 @@ def _staff_action(operation, **kwargs):
     @staff_route(["POST"], entity="outlet", roles=TILL, limit=ACTION)
     def view(request, principal, target, outlet_id, attempt_id):
         row = attempts.get(attempt_id)
-        if row["outlet_id"] != outlet_id:
+        if row["outlet_id"] != outlet_id or row["purpose"] != "BILL":
             raise DomainError("ATTEMPT_NOT_FOUND", "Payment attempt not found.", 404)
         row = _action(operation, row, **kwargs)
         return _response({"id": row["id"], "status": row["status"], "failure_code": row["failure_code"]})

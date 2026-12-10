@@ -87,6 +87,7 @@ export type Blocker = 'BILLING_MODE_EXTERNAL' | 'LEGAL_PROFILE_MISSING' | 'TAX_S
 export type VisitBill = {
   visit_id: string; visit_status: 'PENDING' | 'OPEN' | 'CHECKOUT' | 'CLOSED' | 'VOID'; table_label: string; mode: BillingMode
   preview: Figures | null; bill: Bill | null
+  receipt_whatsapp?: { consent_version: string }
   adjustments: VisitAdjustment[]; payments: Payment[]; tips: Tip[]; online_pending_paise?: number
   previous_bills: { id: string; invoice_number: string; total_paise: number; issued_at: string; voided_at: string; void_reason: string | null }[]
   blockers: Blocker[]; buyer_details_required: boolean
@@ -104,6 +105,7 @@ export type BillSummary = {
 export type GuestBill = {
   online_payment?: boolean
   receipt_email?: { consent_version: string }
+  receipt_whatsapp?: { consent_version: string }
   mode: BillingMode; table_label: string; visit_status: 'OPEN' | 'CHECKOUT' | 'CLOSED' | null
   estimate: Figures | null; bill: Bill | null
 }

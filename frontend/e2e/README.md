@@ -99,3 +99,9 @@ same ASGI worker and host options as the normal suite, substituting `tests.payme
 for `dinebridge.asgi:application`. Set `DJANGO_DEBUG=1 ONLINE_PAYMENTS_ENABLED=1 ALLOW_TEST_GATEWAY=1
 E2E_ONLINE_PAYMENTS=1` and a disposable versioned `SECRETS_KEYS` value on that API process. Set
 `E2E_ONLINE_PAYMENTS=1` on Playwright. The fixture rejects live keys and blocks outbound provider requests.
+
+The same ASGI fixture can simulate Meta Cloud API. Set `E2E_GUEST_WHATSAPP_RECEIPTS=1` and an
+absolute, new temporary `E2E_WHATSAPP_SEND_LOG` path on both the API and Playwright. On the API,
+also enable `GUEST_WHATSAPP_RECEIPTS=1` and provide disposable WhatsApp config and
+`RECEIPT_HASH_KEY` values. The fixture records the template and invoice number after checking the
+PDF upload. It performs no external delivery.

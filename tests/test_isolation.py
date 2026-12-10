@@ -14,12 +14,14 @@ from tests import billing
 from tests.factory import make_staff, make_table, post, scan_and_order, set_ctx
 
 # Tables protected by RLS that have no tenant_id column of their own.
-NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry", "gst_state"}
+NON_TENANT_RLS = {"tenant", "staff_user", "staff_session", "staff_credential_token", "outbox_entry", "gst_state",
+                  "whatsapp_receipt_suppression"}
 LEDGERS = ("audit_event", "domain_event", "line_progress_event")
 # Every table with a tenant_id column. test_rows_of_another_tenant_are_invisible gives tenant B
 # a row in each one first, so "tenant A sees nothing" is never true merely because nothing exists.
 TENANT_TABLES = (
-    "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group", "brand",
+    "audit_event", "bill", "bill_adjustment", "bill_email_receipt", "bill_line", "bill_share_link", "bill_tax_group",
+    "bill_whatsapp_receipt", "brand",
     "browser_access", "closure_record", "credit_note", "delivery_task", "dining_table", "dining_visit",
     "domain_event", "domain_mapping", "floor_duty", "game_match", "invoice_series", "item_variant", "line_modifier",
     "gateway_account", "gateway_event", "gateway_refund", "outlet_payment_settings", "payment_attempt", "refund_request",
@@ -90,8 +92,9 @@ def test_every_table_is_protected():
     expected = set(_tenant_tables()) | NON_TENANT_RLS
     assert set(tables) - expected == {"schema_migration"}
     assert [name for name in sorted(expected) if not tables[name]["relrowsecurity"]] == []
-    # staff_credential_token has no policy on purpose: only definer functions reach it.
-    assert [name for name in sorted(expected - {"staff_credential_token"}) if tables[name]["policies"] == 0] == []
+    # These two tables have no policy on purpose: only definer functions reach them.
+    definer_only = {"staff_credential_token", "whatsapp_receipt_suppression"}
+    assert [name for name in sorted(expected - definer_only) if tables[name]["policies"] == 0] == []
 
 
 def _seed_every_tenant_table(r):
@@ -149,6 +152,9 @@ def _seed_every_tenant_table(r):
                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
                      WHERE b.id = %s""", [bill_id, bill_id])
     assert receipt and receipt["id"]
+    whatsapp = one("""SELECT reserve_bill_whatsapp(a.id, b.id, sha256('whatsapp isolation test'::bytea), 'v1') AS id
+                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id WHERE b.id = %s""", [bill_id])
+    assert whatsapp and whatsapp["id"]
 
 
 def _seed_rollup_tables(restaurant):
