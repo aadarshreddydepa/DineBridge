@@ -43,6 +43,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fontconfig
       - run: uv sync
+      - name: Check Docker requirements match the lockfile
+        run: |
+          uv export --locked --offline --no-hashes --format requirements-txt -o requirements.txt
+          git diff --exit-code -- requirements.txt
       - run: uv run pytest -q
       - name: Billing integrity of the database the tests wrote
         # The concurrency suites commit real bills to dinebridge_test. manage.py connects as the owner.
@@ -89,3 +93,41 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DJANGO_DEBUG: '1'
+      REPORTS_ENABLED: '1'
+      GAMES_ENABLED: '1'
+      E2E_GAMES: '1'
+      E2E_REPORTS: '1'
+      FRONTEND_URL: http://127.0.0.1:5173
+      CSRF_TRUSTED_ORIGINS: http://127.0.0.1:5173
+      POSTGRES_USER: dinebridge
+      POSTGRES_DB: dinebridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start disposable browser stack
+        run: |
+          for key in DJANGO_SECRET_KEY POSTGRES_PASSWORD APP_DB_PASSWORD WORKER_DB_PASSWORD QR_SIGNING_KEY; do
+            echo "$key=$(openssl rand -hex 32)" >> .env
+          done
+          docker compose build api
+          docker compose up -d --wait db redis
+          docker compose run --rm -T ops python db/migrate.py
+          docker compose run --rm -T ops python db/set_app_password.py
+          docker compose up -d --wait api worker
+      - name: Run Chromium journeys
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend/e2e ci
+          npm --prefix frontend run dev -- --strictPort &
+          cd frontend/e2e
+          npx playwright install --with-deps chromium
+          curl --retry 15 --retry-connrefused --fail http://127.0.0.1:5173/
+          npm test

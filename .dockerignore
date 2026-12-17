@@ -8,3 +8,9 @@ db/tests
 docs
 node_modules
 dist
+.env.*
+.local-demo-credentials.json
+.local-backups
+deploy/aws.env
+frontend/e2e/test-results
+frontend/e2e/playwright-report
