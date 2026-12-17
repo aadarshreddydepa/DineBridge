@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { beeps, tickets, closeAll, expectNoProblems, guestPage, allowOn, blankPage, openView, seedTenant, staffPage, type Tenant } from '../support/world'
+import { tableOf, beeps, tickets, closeAll, expectNoProblems, guestPage, allowOn, blankPage, openView, seedTenant, staffPage, type Tenant } from '../support/world'
 
 // What already worked before the service flow: sign-in through the form, a guest's order through
 // the real menu, and the kitchen hearing about it at once. Later tasks must keep this green.
@@ -33,7 +33,7 @@ test('a guest orders from the menu and the kitchen sees and hears it within seco
   await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()
-  const placed = guest.waitForResponse(response => response.url().endsWith('/api/v1/orders') && response.request().method() === 'POST')
+  const placed = guest.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/v1/orders') && response.request().method() === 'POST')
   await guest.locator('.cart-sheet .checkout-button').click()
   expect((await placed).status()).toBe(201)
   await expect(guest.locator('.order-card')).toHaveCount(1)
@@ -42,4 +42,37 @@ test('a guest orders from the menu and the kitchen sees and hears it within seco
   await expect(tickets(kitchen)).toHaveCount(1, { timeout: 5_000 })  // pushed, not polled: polling is every 10 s
   await expect(tickets(kitchen)).toContainText('Paneer Tikka')
   await expect.poll(() => beeps(kitchen)).toBeGreaterThanOrEqual(2)  // one alert is two tones
+})
+
+test('a later QR scan cannot redirect an open basket to a different table', async ({ browser }) => {
+  const guest = await guestPage(browser, tenant, 'T3')
+  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
+  await guest.locator('.item-sheet .sheet-action .primary-button').click()
+  await guest.locator('.floating-cart button').click()
+  allowOn(guest, /^409 (POST|GET) \/api\/v1\/(orders|table|events\/stream)$/)
+  const scan = await guest.request.get(tableOf(tenant, 'T4').qr_path, { maxRedirects: 0 })
+  const next = new URL(scan.headers().location)
+  await guest.locator('.cart-sheet .checkout-button').click()
+  await expect(guest.locator('.cart-sheet')).toContainText('Another table was scanned')
+  await guest.goto(next.pathname + next.search)
+  await expect(guest.locator('.table-pill')).toContainText('T4')
+  await expect(guest.locator('.cart-badge')).toHaveCount(0)
+  expect((await (await guest.request.get('/api/v1/table')).json()).orders).toHaveLength(0)
+})
+
+test('a submitted basket cannot change while waiting for the server', async ({ browser }) => {
+  const guest = await guestPage(browser, tenant, 'T5')
+  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
+  await guest.locator('.item-sheet .sheet-action .primary-button').click()
+  await guest.locator('.floating-cart button').click()
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await guest.route('**/api/v1/orders?*', async route => { await gate; await route.continue() })
+  const sheet = guest.locator('.cart-sheet')
+  await sheet.locator('.checkout-button').click()
+  try {
+    await expect(sheet.getByRole('button', { name: 'Add one Paneer Tikka' })).toBeDisabled()
+    await expect(sheet.getByRole('button', { name: 'Remove one Paneer Tikka' })).toBeDisabled()
+  } finally { release() }
+  await expect(guest.locator('.order-card')).toHaveCount(1)
 })

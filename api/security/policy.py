@@ -111,6 +111,9 @@ def authenticate_guest(request, *, allow_revoked=False):
     )
     if not access or access["expires_at"] <= timezone.now() or (access["revoked_at"] and not allow_revoked):
         raise expired
+    expected = request.GET.get("expected_access")
+    if expected is not None and expected != str(access["id"]):
+        raise DomainError("ACCESS_CHANGED", "Another table was scanned. Scan your table again to continue.", 409)
     return GuestPrincipal(access)
 
 

@@ -282,7 +282,7 @@ export async function orderOnScreen(guest: Page, dish: string, expectStatus = 20
   await guest.locator('.dish-card', { hasText: dish }).locator('.dish-bottom button').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()
-  const placed = guest.waitForResponse(response => response.url().endsWith('/api/v1/orders') && response.request().method() === 'POST')
+  const placed = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/orders' && response.request().method() === 'POST')
   await guest.locator('.cart-sheet .checkout-button').click()
   const response = await placed
   expect(response.status(), 'order placed on screen').toBe(expectStatus)
