@@ -290,7 +290,7 @@ class PaymentService:
         return bill_id, True
 
     @staticmethod
-    def credit_note(bill_id, actor_id, reason, refunds, idempotency_key, *, gateway_request_id=None):
+    def credit_note(bill_id, actor_id, reason, refunds, idempotency_key, *, gateway_request_id=None, recovery_requester=None):
         """Reverse a PAID bill in full: a credit note in its own number series and, in the same
         transaction, the refund tenders as negative payments that add up to the bill's total.
         The bill stays PAID and the visit stays closed."""
@@ -305,7 +305,7 @@ class PaymentService:
             if gateway_request_id:
                 request = one("""SELECT id FROM refund_request WHERE id = %s AND bill_id = %s
                                  AND requested_by_id = %s AND status IN ('OPEN','NEEDS_ATTENTION') FOR UPDATE""",
-                              [gateway_request_id, bill_id, actor_id])
+                              [gateway_request_id, bill_id, recovery_requester or actor_id])
                 if not request:
                     raise DomainError("REFUND_NOT_FOUND", "Refund request not found.", 404)
             elif one("SELECT 1 AS found FROM payment WHERE bill_id = %s AND attempt_id IS NOT NULL LIMIT 1", [bill_id]):

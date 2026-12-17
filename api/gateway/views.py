@@ -93,7 +93,22 @@ cancel = _guest_action(attempts.cancel)
 
 @staff_route(["GET"], entity="outlet", roles=TILL)
 def history(request, principal, target, outlet_id):
-    return _response({"attempts": attempts.staff_history(outlet_id)})
+    class Filters(serializers.Serializer):
+        page = serializers.IntegerField(min_value=1, max_value=1000000, default=1)
+        search = serializers.CharField(max_length=100, allow_blank=True, required=False)
+        day = serializers.DateField(required=False)
+        refund = serializers.ChoiceField(choices=["OPEN", "NEEDS_ATTENTION", "COMPLETED"], required=False)
+
+    filters = Filters(data=request.query_params)
+    filters.is_valid(raise_exception=True)
+    rows = attempts.staff_history(outlet_id, **filters.validated_data)
+    return _response({"attempts": rows[:50], "more": len(rows) > 50})
+
+
+@staff_route(["POST"], entity="outlet", roles=MANAGERS, limit=ACTION)
+def recover(request, principal, target, outlet_id, request_id):
+    refunds.recover(outlet_id, request_id, principal.id)
+    return _response({"status": "COMPLETED"})
 
 
 def _staff_action(operation, **kwargs):

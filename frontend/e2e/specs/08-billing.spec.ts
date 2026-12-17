@@ -153,7 +153,15 @@ test('a manager cancels an issued bill and the cashier issues the next number', 
   await expect(till.getByTestId('take-payment')).toBeVisible()
   await expect(till.getByTestId('void-bill')).toHaveCount(0)            // a cashier cannot cancel a bill; the manager's page offers it
   await expect(manager.getByTestId('visit-bill').getByTestId('void-bill')).toBeVisible()
-  await expect(cashier.getByTestId('bill-row').filter({ hasText: '000002' })).toContainText('Cancelled')
+  const cancelled = cashier.getByTestId('bill-row').filter({ hasText: '000002' })
+  await expect(cancelled).toContainText('Cancelled')
+  await cancelled.click()
+  const dialog = cashier.getByRole('dialog')
+  await expect(dialog.getByRole('link', { name: 'Download cancelled invoice' })).toHaveAttribute('href', new RegExp(issued.id))
+  await expect(dialog.getByTestId('take-payment')).toHaveCount(0)
+  await dialog.getByRole('button', { name: /Open replacement .*000003/ }).click()
+  await expect(dialog.getByTestId('bill-number')).toHaveText(/000003$/)
+  await dialog.getByRole('button', { name: 'Close dialog' }).click()
 })
 
 test('a discount and a voluntary service charge change the estimate, and can be taken off again', async ({ browser }) => {
