@@ -65,7 +65,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
   return <section className="floor" data-testid="floor-view">
     <header className="floor-head">
       <h2>Service overview</h2>
-      <label className="duty-switch"><span>Accept new orders</span><button type="button" className={`staff-setting-toggle big ${config?.ordering_enabled ? 'on' : ''}`} role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
+      <label className="duty-switch"><span>Accept new orders</span><button type="button" className="staff-setting-toggle" role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
     </header>
       <div className="floor-counts">
         <div className="occupancy">

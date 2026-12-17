@@ -96,7 +96,7 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
   return <section className="staff-panel bs-panel" id="settings-billing" data-testid="billing-settings">
     <div className="staff-panel-head"><div><span className="staff-kicker">GST AND BILLS</span><h2>Tax and billing</h2></div></div>
     <div className="setting-row"><span><strong>Bill from DineBridge</strong><small>{dinebridge ? 'DineBridge issues this outlet\'s bills and numbers them.' : 'Off: staff close a table with the reference of a bill made on your own system.'}</small></span>
-      <div className="setting-actions"><button type="button" className={`staff-setting-toggle bs-toggle ${dinebridge ? 'on' : ''}`} role="switch" aria-checked={dinebridge} aria-label="Bill from DineBridge" disabled={!canEdit || busy || stale || (!dinebridge && loaded.missing.length > 0)} onClick={switchMode} data-testid="billing-mode-switch"><span /></button></div></div>
+      <div className="setting-actions"><button type="button" className="staff-setting-toggle" role="switch" aria-checked={dinebridge} aria-label="Bill from DineBridge" disabled={!canEdit || busy || stale || (!dinebridge && loaded.missing.length > 0)} onClick={switchMode} data-testid="billing-mode-switch"><span /></button></div></div>
     {!dinebridge && loaded.missing.length > 0 && <ul className="bs-missing" data-testid="billing-missing">{loaded.missing.map(code => <li key={code}>{MISSING[code] || code}</li>)}</ul>}
     <form className="staff-form bs-form" onSubmit={save}><fieldset disabled={!canEdit || busy}>
       {!canEdit && <p className="bs-note">Only an owner can change these settings.</p>}
