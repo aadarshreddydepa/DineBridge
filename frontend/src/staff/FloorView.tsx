@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Armchair, BellRing, Clock3, Hourglass, LayoutGrid, UserRoundSearch } from 'lucide-react'
+import { Armchair, BellRing, Clock3, Hourglass, List, Search, UserRoundSearch, Users } from 'lucide-react'
 import { api } from '../api'
 import type { Config } from '../types'
 import StaffModal from '../StaffModal'
@@ -14,6 +14,17 @@ const filters = ['All', 'In use', 'Free'] as const
 const initials = (name: string) => name.trim().split(/\s+/).map(word => word[0]).join('').slice(0, 2).toUpperCase()
 const stateClass = (state: string) => state.toLowerCase().replace(/[^a-z]+/g, '-')
 
+function TablePlan({ seats }: { seats: number }) {
+  if (seats < 1 || seats > 12) return <Users className="table-plan" aria-hidden />
+  const columns = Math.ceil(seats / 2)
+  const width = columns * 18 + 10
+  return <svg aria-hidden="true" className="table-plan" viewBox={`0 0 ${width} 50`} fill="currentColor">
+    <rect x="1" y="9" width={width - 2} height="32" rx="9" fillOpacity=".14" stroke="currentColor" strokeWidth="1.5" />
+    {Array.from({ length: seats }, (_, i) =>
+      <rect key={i} x={8 + Math.floor(i / 2) * 18} y={i % 2 ? 43 : 1} width="12" height="6" rx="3" />)}
+  </svg>
+}
+
 // The manager's and host's screen: exceptions first, then every table at a glance, then the team.
 export default function FloorView({ outlet, me, tables, tasks, config, now, busy, act, playAlert, onOpenTable }: {
   outlet: Outlet; me: StaffUser; tables: FloorTable[]; tasks: Tasks | null; config: Config | null; now: number; busy: boolean
@@ -21,7 +32,13 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
 }) {
   const [assigning, setAssigning] = useState<Entry | null>(null)
   const [filter, setFilter] = useState<typeof filters[number]>('All')
-  const visibleTables = tables.filter(table => filter === 'All' || (filter === 'Free') === (tableState(table) === 'Free'))
+  const [search, setSearch] = useState('')
+  const [compact, setCompact] = useState(false)
+  const inUse = tables.filter(table => table.visit_id).length
+  const occupancy = tables.length ? Math.round(inUse * 100 / tables.length) : 0
+  const visibleTables = tables.filter(table =>
+    table.label.toLowerCase().includes(search.trim().toLowerCase()) &&
+    (filter === 'All' || (filter === 'Free') === (tableState(table) === 'Free')))
   const duty = tasks?.duty || []
   const all: { kind: TaskKind; task: AnyTask }[] = tasks ? [...tasks.requests.map(task => ({ kind: 'call' as const, task })), ...tasks.deliveries.map(task => ({ kind: 'delivery' as const, task }))] : []
   // What needs a manager: nobody has it, nobody answered in time, or its waiter has left.
@@ -47,16 +64,25 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
 
   return <section className="floor" data-testid="floor-view">
     <header className="floor-head">
+      <h2>Service overview</h2>
+      <label className="duty-switch"><span>Accept new orders</span><button type="button" className={`staff-setting-toggle big ${config?.ordering_enabled ? 'on' : ''}`} role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
+    </header>
       <div className="floor-counts">
-        <div><LayoutGrid aria-hidden /><strong data-testid="count-occupied">{tables.filter(table => table.visit_id).length}</strong><span>tables in use</span></div>
+        <div className="occupancy">
+          <strong><b data-testid="count-occupied">{inUse}</b> <small>/ {tables.length}</small></strong>
+          <span>Tables in use</span>
+          {tables.length > 0 && <svg viewBox="0 0 52 52" aria-label={`${occupancy}% occupied`} role="img">
+            <circle cx="26" cy="26" r="22" />
+            <circle cx="26" cy="26" r="22" pathLength="100" strokeDasharray={`${occupancy} 100`} transform="rotate(-90 26 26)" />
+            <text x="26" y="30" textAnchor="middle">{occupancy}%</text>
+          </svg>}
+        </div>
         <div><Hourglass aria-hidden /><strong data-testid="count-pending">{pending.length}</strong><span>to confirm</span></div>
         <div><UserRoundSearch aria-hidden /><strong data-testid="count-unassigned">{all.filter(entry => !entry.task.assigned_to_id).length}</strong><span>unassigned</span></div>
         <div><Clock3 aria-hidden /><strong>{oldest ? ageLabel(ageSeconds(oldest, now)) : '–'}</strong><span>longest wait</span></div>
       </div>
-      <label className="duty-switch"><span>Accept new orders</span><button type="button" className={`staff-setting-toggle big ${config?.ordering_enabled ? 'on' : ''}`} role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
-    </header>
 
-    <h3 className="waiter-title"><BellRing size={17} aria-hidden /> Needs attention</h3>
+    <h3 className="waiter-title"><BellRing size={17} aria-hidden /> Needs attention <small>{pending.length + attention.length}</small></h3>
     <div className="task-list" data-testid="attention-list">
       {pending.map(visit => { const table = tables.find(entry => entry.id === visit.table_id); return <div className={`attention-row ${tasks && ageSeconds(visit.started_at, now) >= tasks.timings.PENDING_WARN_SECONDS ? 'warn' : ''}`} key={visit.visit_id}>
         <strong>{visit.table_label}</strong><span>Waiting for confirmation<small>{ageLabel(ageSeconds(visit.started_at, now))}</small></span>
@@ -68,18 +94,30 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
     </div>
 
     <div className="floor-toolbar">
-      <h3 className="waiter-title">Tables</h3>
+      <h3 className="waiter-title">Tables <small aria-live="polite">{visibleTables.length}</small></h3>
+      <label className="table-search"><Search size={17} aria-hidden />
+        <input type="search" aria-label="Find a table" placeholder="Find a table" value={search} onChange={event => setSearch(event.target.value)} />
+      </label>
       <div role="group" aria-label="Filter tables">
         {filters.map(label => <button type="button" key={label} aria-pressed={filter === label}
           onClick={() => setFilter(label)}>{label}</button>)}
       </div>
+      <button type="button" className="compact-toggle" title="Compact view" aria-label="Compact view"
+        aria-pressed={compact} onClick={() => setCompact(!compact)}><List size={20} /></button>
     </div>
     {!visibleTables.length && <p className="staff-muted" role="status">{tables.length ? 'No tables match this filter.' : 'No tables have been added yet.'}</p>}
-    <div className="floor-grid" data-testid="floor-grid">{visibleTables.map(table => {
+    <div className="floor-grid" data-compact={compact} data-testid="floor-grid">{visibleTables.map(table => {
       const state = tableState(table)
       const waiter = duty.find(entry => entry.user_id === table.waiter_id)
       const since = table.status === 'PENDING' ? table.started_at : table.waiting_since
-      return <button type="button" className={`floor-tile ${stateClass(state)}`} key={table.id} data-testid="floor-tile" data-state={state} onClick={() => onOpenTable(table)}>
+      return <button type="button" className={`floor-tile ${stateClass(state)}`} key={table.id} data-testid="floor-tile" data-state={state} onClick={() => onOpenTable(table)}
+        onPointerMove={event => {
+          if (event.pointerType !== 'mouse') return
+          const tile = event.currentTarget
+          const bounds = tile.getBoundingClientRect()
+          tile.style.setProperty('--spot', `${event.clientX - bounds.left}px ${event.clientY - bounds.top}px`)
+        }}>
+        {!compact && <TablePlan seats={table.seating_capacity} />}
         <strong>{table.label}</strong><em>{state}</em>
         <span><Armchair size={15} aria-hidden /> {table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}{waiter ? ` · ${initials(waiter.full_name)}` : ''}{since ? ` · ${ageLabel(ageSeconds(since, now))}` : ''}</span>
       </button>
