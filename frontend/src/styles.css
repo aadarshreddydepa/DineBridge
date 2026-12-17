@@ -101,3 +101,25 @@
 @media (max-width: 700px) {
   .app .hero-copy { padding-block: 18px; }
 }
+
+.menu-section .categories { flex-wrap: wrap; }
+.menu-section .categories button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.menu-category-select { display: none; }
+.app .menu-section .dish-name {
+  border: 0; background: none; color: inherit; font: inherit; padding: 0;
+  text-align: left; overflow-wrap: anywhere; letter-spacing: inherit;
+}
+.dish-card:not(:has(.dish-image-button)) .dish-content { grid-column: 1/-1; }
+.app .dish-card[data-ordered=true] { border-color: #15877f; background: #edf9f7; }
+.app .ordered-quantity { color: #075c58; font-size: var(--text-caption); font-weight: 600; }
+.app .dish-bottom { flex-wrap: wrap; gap: 6px; }
+.app .category-heading { gap: 8px; overflow-wrap: anywhere; }
+.app .category-heading > span { flex: none; }
+@media (max-width: 700px) {
+  .menu-section .categories { display: none; }
+  .menu-category-select {
+    display: block; width: 100%; min-height: 46px; border-radius: 12px; padding: 8px 12px;
+    color: #163536; background: white; border: 1px solid #d7e1dd; margin-bottom: 18px;
+    font: 550 var(--text-label) var(--ui-font);
+  }
+}

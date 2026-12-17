@@ -351,3 +351,45 @@
   .floor-tile:hover::after { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(145px circle at var(--spot,center), var(--tint), transparent); }
   .occupancy circle { transition: stroke-dasharray .5s ease; }
 }
+
+/* Staff order entry keeps the current ticket in view beside the catalog. */
+.app.staff-order { background: #f9fafa; color: #163536; }
+.staff-order .staff-order-bar {
+  background: white; color: #123638; border-bottom: 1px solid var(--portal-border);
+  font-size: var(--text-label); padding: 10px 16px;
+}
+.staff-order-bar strong { flex: 1; overflow-wrap: anywhere; }
+.staff-order-bar .staff-order-basket { background: #096b69; color: white; font-size: var(--text-body); }
+.staff-order .order-seats { font-size: var(--text-body); color: #516867; }
+.staff-order .menu-section { padding-top: 0; }
+.staff-order .menu-section .categories button.active,
+.staff-order .dish-bottom button, .staff-order .primary-button { background: #096b69; color: white; border-color: transparent; }
+.staff-order .dish-card { background: white; border-radius: 12px; border-color: #dbe4e4; box-shadow: none; }
+.staff-order .dish-content h4 { font-size: var(--text-label); margin-block: 10px; }
+.staff-order .category-heading h3 { font-size: var(--text-section); }
+.staff-order .category-heading > span, .staff-order .dish-bottom > div span { color: #536a69; }
+@media (min-width: 960px) {
+  .app.staff-order { --ticket-width: clamp(330px,28vw,410px); padding-right: var(--ticket-width); }
+  .staff-order .staff-order-bar { padding-inline: 24px; }
+  .staff-order .main-shell { margin: 0 auto; width: 100%; padding: 24px; }
+  .staff-order .dish-grid { grid-template-columns: repeat(auto-fill,minmax(191px,1fr)); gap: 14px; }
+  .staff-order .dish-card { display: flex; flex-direction: column; transition: border-color .2s; }
+  .staff-order .dish-card:hover { transform: none; border-color: #09928a; }
+  .staff-order .dish-image-button { height: 120px; padding: 10px; background: #f1f5f4; }
+  .staff-order .dish-image { width: 100px; height: 100px; margin: auto; border-radius: 50%; }
+  .staff-order .dish-content { display: flex; flex-direction: column; flex: 1; padding: 12px; }
+  .staff-order .dish-content p { display: none; }
+  .staff-order .dish-bottom { margin-top: auto; padding-top: 8px; }
+  .staff-order .dish-topline { flex-wrap: wrap; gap: 4px; }
+  .staff-order .dish-bottom button { border-radius: 50%; }
+  .staff-order .order-summary { position: fixed; inset: 0 0 0 auto; width: var(--ticket-width); border-left: 1px solid #dde6e5; }
+  .order-summary .cart-sheet { width: 100%; background: white; border-radius: 0; animation: none; }
+  .order-summary .cart-header { padding: 20px; min-height: 69px; }
+  .order-summary .cart-header h2 { font-size: var(--text-section); margin: 0; }
+  .order-summary .cart-body { padding: 0 18px; min-height: 130px; }
+  .order-summary .cart-line { gap: 12px; padding: 16px 0; overflow-wrap: anywhere; }
+  .order-summary .cart-line-image { width: 48px; height: 48px; }
+  .order-summary .cart-line-bottom { gap: 8px; flex-wrap: wrap; }
+  .order-summary .cart-footer { padding: 18px; }
+  .order-summary .cart-line-main :is(p,small), .order-summary .bill-note { color: #546767; }
+}
