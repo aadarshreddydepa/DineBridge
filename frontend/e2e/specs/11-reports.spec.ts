@@ -22,6 +22,7 @@ test('a manager sees sales and payments from a posted bill and can export them',
   await expect(reports).toBeVisible()
   await expect(manager.getByRole('region', { name: 'Daily activity' })).toContainText('₹320.00')
   await expect(manager.locator('.reports-totals > div').filter({ hasText: 'Average bill before tax' })).toContainText('₹320.00')
+  await expect(manager.locator('.period-bars .report-bar-fill')).toHaveCount(2)
   await manager.screenshot({ path: test.info().outputPath('overview-mobile.png'), fullPage: true })
   await manager.getByRole('radio', { name: 'Last 7 days' }).click()
   await expect(manager.getByRole('radio', { name: 'Last 7 days' })).toHaveAttribute('aria-checked', 'true')

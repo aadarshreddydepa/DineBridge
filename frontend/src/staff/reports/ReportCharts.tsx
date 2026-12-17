@@ -7,7 +7,7 @@ import { ITEM_METRICS, type ItemMetric } from './itemMetrics'
 
 type Point = { label: string; value: number }
 type Series = { field: string; label: string; color: string }
-const COLORS = ['#4f46ce', '#0b8c81', '#db732a', '#3183c2', '#c44460', '#9372cc']
+const COLORS = ['#10634f', '#5275b5', '#db732a', '#3183c2', '#c44460', '#9372cc']
 const number = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 1 })
 const money = (value: number) => rupees(value)
 const amount = (row: ReportRow, field: string) => row[field] == null ? null : Number(row[field])
@@ -18,6 +18,14 @@ const sumBy = (rows: ReportRow[], label: (row: ReportRow) => string, field: stri
     if (value != null && Number.isFinite(value)) groups.set(label(row), (groups.get(label(row)) || 0) + value)
   }
   return [...groups].map(([label, value]) => ({ label, value }))
+}
+
+function Bar({ value, low, span }: { value: number; low: number; span: number }) {
+  return <span className="report-bar-track" aria-hidden="true">
+    <span className="report-bar-zero" style={{ left: `${-low / span * 100}%` }} />
+    <span className={value < 0 ? 'report-bar-fill negative' : 'report-bar-fill'}
+      style={{ left: `${(Math.min(0, value) - low) / span * 100}%`, width: `${Math.abs(value) / span * 100}%` }} />
+  </span>
 }
 
 function Bars({ title, caption, data, format = number }: {
@@ -32,11 +40,7 @@ function Bars({ title, caption, data, format = number }: {
     {points.some(point => point.value !== 0) ? <ol className="report-bars">
       {points.map((point, index) => <li key={point.label + index}>
         <div><span>{point.label}</span><strong>{format(point.value)}</strong></div>
-        <span className="report-bar-track" aria-hidden="true">
-          <span className="report-bar-zero" style={{ left: `${-low / span * 100}%` }} />
-          <span className={point.value < 0 ? 'report-bar-fill negative' : 'report-bar-fill'}
-            style={{ left: `${(Math.min(0, point.value) - low) / span * 100}%`, width: `${Math.abs(point.value) / span * 100}%` }} />
-        </span>
+        <Bar value={point.value} low={low} span={span} />
       </li>)}
     </ol> : <p className="report-chart-empty">No non-zero values for this metric in the selected period.</p>}
   </section>
@@ -128,9 +132,15 @@ function Trend({ title, caption, rows, labelField, series, format = money, colum
         {points.length > 1 && <input id={`${id}-period`} type="range" min="0" max={Math.max(0, points.length - 1)} value={selected}
           disabled={points.length <= 1} onChange={event => setPosition(Number(event.target.value))}
           aria-valuetext={String(row[labelField])} />}
-        <ul>{series.map(line => <li key={line.field} style={{ '--chart-color': line.color } as CSSProperties}>
-          <span className="report-chart-dot" aria-hidden="true" />{line.label}
-          <strong>{amount(row, line.field) == null ? '—' : format(Number(row[line.field]))}</strong></li>)}</ul>
+        <ul className={points.length === 1 ? 'period-bars' : undefined}>{series.map(line => {
+          const value = amount(row, line.field)
+          const valid = value !== null && Number.isFinite(value)
+          return <li key={line.field} style={{ '--chart-color': line.color } as CSSProperties}>
+            <span className="report-chart-dot" aria-hidden="true" />{line.label}
+            <strong>{valid ? format(value) : '—'}</strong>
+            {points.length === 1 && valid && <Bar value={value} low={low} span={span} />}
+          </li>
+        })}</ul>
       </div>
     </> : <p className="report-chart-empty">No non-zero values to plot in the selected period.</p>}
   </section>
