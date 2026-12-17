@@ -1,17 +1,3 @@
-/* Local variable fonts, including the currency glyphs in the extended subset. */
-@font-face {
-  font-family: 'Inter';
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+1E00-1EFF, U+20A0-20BF;
-}
-@font-face {
-  font-family: 'Inter';
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
-}
 @font-face {
   font-family: 'DM Sans';
   font-weight: 100 1000;
@@ -26,17 +12,16 @@
   font-display: swap;
   src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
 }
-@font-face {
-  font-family: 'Fraunces';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2') format('woff2');
+:root {
+  --ui-font: 'DM Sans', system-ui, sans-serif;
+  --text-caption: .75rem;
+  --text-body: .875rem;
+  --text-label: 1rem;
+  --text-section: 1.125rem;
+  --text-title: 1.375rem;
+  --text-value: 1.5rem;
+  --text-display: 2rem;
 }
-@font-face {
-  font-family: 'Fraunces';
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2') format('woff2');
+@media (max-width: 600px) {
+  :root { --text-display: 1.5rem; }
 }

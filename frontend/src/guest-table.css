@@ -1,7 +1,7 @@
 /* The guest's call button and status pill, the call sheet, and the table-wide order list.
    This file is loaded before styles.css: a rule here that must win over one there is written
    with one more class than the rule it overrides. */
-.call-waiter{min-height:44px;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--brand);background:var(--brand);color:#fff;border-radius:100px;padding:0 14px;font:inherit;font-size:13px;font-weight:700;white-space:nowrap}
+.call-waiter{min-height:44px;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--brand);background:var(--brand);color:#fff;border-radius:100px;padding:0 14px;font:inherit;font-size:var(--text-body);font-weight:700;white-space:nowrap}
 .call-waiter svg{flex:none}
 /* The words are cut with an ellipsis when the pill runs out of room; they never wrap. */
 .call-waiter span{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -11,19 +11,19 @@
 .call-sheet .sheet-body{padding-top:48px}
 .call-sheet .sheet-close{width:44px;height:44px}
 .call-chips{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
-.call-chips button{min-height:44px;padding:0 16px;border:1px solid #d9e2d7;border-radius:100px;background:#fffefa;color:var(--brand);font:inherit;font-size:14px;font-weight:700}
+.call-chips button{min-height:44px;padding:0 16px;border:1px solid #d9e2d7;border-radius:100px;background:#fffefa;color:var(--brand);font:inherit;font-size:var(--text-body);font-weight:700}
 .call-chips button.selected{background:var(--brand);color:#fff;border-color:var(--brand);opacity:1}
-.call-note{background:#f3f1eb;border-radius:10px;padding:12px 14px;font-size:14px}
+.call-note{background:#f3f1eb;border-radius:10px;padding:12px 14px;font-size:var(--text-body)}
 .call-sheet .secondary-button{min-height:44px;margin-top:10px}
 .order-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.order-tags b{font-size:11px;font-weight:700;border-radius:100px;padding:3px 9px;background:#f3f1eb;color:#526159}
+.order-tags b{font-size:var(--text-caption);font-weight:700;border-radius:100px;padding:3px 9px;background:#f3f1eb;color:#526159}
 .order-item small{color:#7b867d}
-.order-total.table-total{margin-top:18px;padding-top:16px;border-top:2px solid #e3e6dc;font-size:16px}
+.order-total.table-total{margin-top:18px;padding-top:16px;border-top:2px solid #e3e6dc;font-size:var(--text-label)}
 /* Thumb-sized: the actions of the table page, and "Call a waiter" under the menu. */
 .orders-page .order-actions button,.orders-page .secondary-button,.app .help-banner button{min-height:44px}
 .orders-page .back-link{min-height:44px;margin-bottom:6px}
 @media(max-width:600px){
-  .call-waiter{padding:0 11px;font-size:12px}
+  .call-waiter{padding:0 11px;font-size:var(--text-caption)}
   .call-waiter.pill{min-width:72px;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
   /* A narrow header: the restaurant's name wraps first, then the pill's words are cut. The basket
      and the logo keep their size, and nothing is pushed off the screen. */
@@ -50,16 +50,16 @@
   .app .brand-lockup{gap:9px;flex:1 1 0}
 }
 .guest-bill{margin-top:18px;display:grid;gap:12px}
-.guest-bill-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 16px;border:1px solid #e3e6dc;border-radius:14px;background:#fffefa;color:#263b32;font-size:15px;font-weight:700}
+.guest-bill-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 16px;border:1px solid #e3e6dc;border-radius:14px;background:#fffefa;color:#263b32;font-size:var(--text-body);font-weight:700}
 .guest-bill-toggle strong{margin-left:auto;font-variant-numeric:tabular-nums}
 .guest-bill-toggle:disabled{opacity:1}
 .guest-bill-download{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;text-decoration:none}
-.footer-legal{display:block;margin-top:6px;font-size:11px;line-height:1.5;opacity:.8}
+.footer-legal{display:block;margin-top:6px;font-size:var(--text-caption);line-height:1.5;opacity:.8}
 
 .bill-receipt { border-top: 1px solid #e3e6dc; margin-top: 14px; padding-top: 14px; }
 .bill-receipt fieldset { display: grid; gap: 10px; min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
 .bill-receipt label { display: grid; gap: 6px; }
-.bill-receipt input:is([type="email"], [type="tel"]) { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #a4aea6; border-radius: 8px; font-size: 16px; }
+.bill-receipt input:is([type="email"], [type="tel"]) { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #a4aea6; border-radius: 8px; font-size:var(--text-label); }
 .bill-receipt .bill-receipt-consent { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .bill-receipt input[type="checkbox"] { flex: 0 0 18px; height: 18px; }
 .bill-receipt button { min-height: 44px; justify-self: start; }
