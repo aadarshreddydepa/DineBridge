@@ -33,6 +33,13 @@ test('a guest orders from the menu and the kitchen sees and hears it within seco
 
   const guest = await guestPage(browser, tenant, 'T1')
   await expect(guest.locator('.table-pill')).toContainText('T1')
+  await guest.setViewportSize({ width: 320, height: 740 })
+  await guest.getByRole('button', { name: 'Explore the menu' }).click()
+  const preference = guest.getByRole('group', { name: 'Menu preference' })
+  await preference.getByRole('button', { name: 'Non-veg' }).click()
+  await expect(preference.getByRole('button', { name: 'Non-veg' })).toHaveAttribute('aria-pressed', 'true')
+  await preference.getByRole('button', { name: 'Veg', exact: true }).click()
+  await guest.getByLabel('Search the menu').fill('Paneer')
   await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()

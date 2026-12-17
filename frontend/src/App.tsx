@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowRight, Clock3, Coffee, Gamepad2, Heart, Leaf, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { ArrowRight, Clock3, Coffee, Gamepad2, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api, ApiError, bindAccess } from './api'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { demoConfig, demoMenu } from './demo'
@@ -74,7 +74,9 @@ export default function App() {
   const [submitBusy, setSubmitBusy] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [serviceMessage, setServiceMessage] = useState('')
-  const [introOpen, setIntroOpen] = useState(() => params.get('intro') === '1' || !sessionStorage.getItem(`dinebridge:intro:${demo ? 'demo' : outletId}`))
+  const [introOpen, setIntroOpen] = useState(() =>
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    (params.get('intro') === '1' || !sessionStorage.getItem(`dinebridge:intro:${demo ? 'demo' : outletId}`)))
 
   useEffect(() => {
     if (demo || !outletId) return
@@ -316,9 +318,22 @@ export default function App() {
       {(staleMenu || staleBill) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
       {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
       {tab === 'games' ? <GamesEntry tableView={tableView} onOpenTable={() => setActiveTab('orders')} /> : tab === 'menu' ? <>
-        <div className="welcome-line"><span>GOOD {new Date().getHours() < 12 ? 'MORNING' : new Date().getHours() < 17 ? 'AFTERNOON' : 'EVENING'} <span className="sun-dot">✳</span></span><span>Handmade with heart, served for you.</span></div>
-        <section className="hero" style={{ backgroundImage: `linear-gradient(90deg, rgba(25,42,32,.84) 0%, rgba(25,42,32,.52) 45%, rgba(25,42,32,.08) 100%), url("${config.hero_url || '/images/hero.jpg'}")` }}><div className="hero-copy"><span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span><h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1><p>{heroCaption}</p><button onClick={() => document.getElementById('menu-section')?.scrollIntoView({ behavior: 'smooth' })}>Explore the menu <ArrowRight size={16} /></button></div><div className="hero-stamp"><Sparkles size={17} /> FRESH<br />DAILY</div></section>
-        <div className="feature-strip"><div><span className="feature-icon"><Leaf size={18} /></span><span><strong>Fresh by nature</strong><small>Made with care, every day</small></span></div><div><span className="feature-icon"><Clock3 size={18} /></span><span><strong>Order at your pace</strong><small>Settle in and take your time</small></span></div><div><span className="feature-icon"><Heart size={18} /></span><span><strong>A little something for all</strong><small>Choices for every appetite</small></span></div></div>
+        <section className="hero">
+          <div className="hero-copy">
+            <span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span>
+            <h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1>
+            <p>{heroCaption}</p>
+            <button onClick={() => document.getElementById('menu-section')?.scrollIntoView({
+              behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+            })}>Explore the menu <ArrowRight size={16} /></button>
+          </div>
+          <div className="hero-photo" aria-hidden="true">
+            <img src={config.hero_url || '/images/hero.jpg'} alt="" onError={event => {
+              if (event.currentTarget.getAttribute('src') !== '/images/hero.jpg') event.currentTarget.src = '/images/hero.jpg'
+            }} />
+            <div className="hero-stamp"><Sparkles size={17} /> {menu.categories.length}<br />{menu.categories.length === 1 ? 'category' : 'categories'}</div>
+          </div>
+        </section>
         <section id="menu-section" className="menu-section"><div className="section-heading"><div><span className="eyebrow">THE MENU</span><h2>What sounds good?</h2></div><span className="section-squiggle">✦</span></div>{(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
           <MenuList menu={menu} currency={currency} onSelect={setSelectedItem} />
         </section>
