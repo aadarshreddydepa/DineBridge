@@ -19,8 +19,6 @@
 .bs-panel .bs-row input{margin-top:0}
 .bs-panel .bs-button{min-height:44px;width:auto;margin-top:0}
 .bs-panel .bs-form .staff-primary{min-height:46px}
-/* The switch keeps its look; a transparent border makes it a 44 px target. */
-.bs-panel .bs-toggle{width:55px;height:44px;border:8px solid transparent;border-left-width:4px;border-right-width:4px;background-clip:padding-box}
 .bs-missing{margin:0 0 14px;padding:10px 14px 10px 30px;border-radius:12px;background:#f3f1eb;font-size:var(--text-body);color:#526159}
 .bs-preview{display:grid;gap:3px;justify-items:center;text-align:center;padding:18px 14px;border:1px dashed #c9cfc0;border-radius:12px;background:#fff;font-size:var(--text-caption);color:#3c4a41;position:sticky;top:16px}
 .bs-preview strong{font-size:var(--text-label)}

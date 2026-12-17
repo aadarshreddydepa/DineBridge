@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectTapTargets, orderOnScreen, setGate, timed, type Tenant } from '../support/world'
+import { PHONE, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectSwitchPosition, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectTapTargets, orderOnScreen, setGate, timed, type Tenant } from '../support/world'
 
 // The tests of this file build on one restaurant and on each other's pages: after a failure the
 // rest are skipped, not run against a fresh, empty restaurant.
@@ -79,11 +79,11 @@ test('a party is seated, moved to a free table and the table released, all from 
 test('pausing guest ordering asks first, and the gate is chosen in Settings', async () => {
   manager.once('dialog', dialog => void dialog.accept())
   await manager.getByTestId('ordering-switch').click()
-  await expect(manager.getByTestId('ordering-switch')).toHaveAttribute('aria-checked', 'false')
+  await expectSwitchPosition(manager.getByTestId('ordering-switch'), false)
   expect((await config()).ordering_enabled).toBe(false)
   manager.once('dialog', dialog => void dialog.accept())
   await manager.getByTestId('ordering-switch').click()
-  await expect(manager.getByTestId('ordering-switch')).toHaveAttribute('aria-checked', 'true')
+  await expectSwitchPosition(manager.getByTestId('ordering-switch'), true)
 
   await openView(manager, 'Settings')
   await manager.getByTestId('gate-setting').getByText('Confirm the first order').click()
