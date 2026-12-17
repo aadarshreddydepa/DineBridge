@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Coffee } from 'lucide-react'
 import { api } from '../api'
 import StaffModal from '../StaffModal'
 import { PendingCard, TaskCard, canTake, taskPath, type TaskKind } from './TaskCard'
@@ -50,7 +51,7 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
         <button type="button" className={`staff-setting-toggle big ${onDuty ? 'on' : ''}`} role="switch" aria-checked={onDuty} aria-label="On duty" data-testid="duty-switch" disabled={busy || !tasks}
           onClick={() => void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: !onDuty }), onDuty ? 'You are off duty.' : 'You are on duty.')}><span /></button></label>
     </header>
-    {!onDuty ? <div className="staff-empty waiter-off" data-testid="off-duty">Go on duty to receive tasks.</div> : <>
+    {!onDuty ? <div className="staff-empty waiter-off" data-testid="off-duty"><Coffee size={28} aria-hidden />Go on duty to receive tasks.</div> : <>
       <div className="waiter-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'tasks'} className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>Tasks{waiting.length + pendingMine.length > 0 && <b>{waiting.length + pendingMine.length}</b>}</button><button type="button" role="tab" aria-selected={tab === 'tables'} className={tab === 'tables' ? 'active' : ''} onClick={() => setTab('tables')}>Tables</button></div>
       {tab === 'tasks' ? <>
         <div className="waiter-section-head"><h3>My tables</h3><button type="button" className="task-minor" data-testid="edit-tables" onClick={() => setEditing(true)}>Edit</button></div>

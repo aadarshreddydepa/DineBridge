@@ -291,11 +291,24 @@ def run_due(attempt_id):
     return None
 
 
-def staff_history(outlet_id):
+def staff_history(outlet_id, *, page=1, search="", day=None, refund=""):
     return all_rows("""SELECT a.id, a.bill_id, b.invoice_number, a.status, a.amount_paise, a.tip_paise,
-                              a.created_at, a.expires_at, a.failure_code,
-                              latest.status AS refund_status
+                              a.created_at, a.expires_at, a.failure_code, a.provider_payment_id,
+                              latest.status AS refund_status, latest.request_status, latest.refund_request_id,
+                              latest.failure_code AS refund_error, latest.kind, latest.cleared
                        FROM payment_attempt a JOIN bill b ON b.id = a.bill_id
-                       LEFT JOIN LATERAL (SELECT g.status FROM gateway_refund g WHERE g.attempt_id = a.id
-                                          ORDER BY g.created_at DESC LIMIT 1) latest ON true
-                       WHERE a.outlet_id = %s ORDER BY a.created_at DESC, a.id LIMIT 100""", [outlet_id])
+                       LEFT JOIN LATERAL (
+                         SELECT g.status, g.failure_code, g.refund_request_id, q.status AS request_status, q.kind,
+                                NOT EXISTS (SELECT 1 FROM gateway_refund other WHERE other.refund_request_id = q.id
+                                            AND other.status <> 'PROCESSED') AS cleared
+                         FROM gateway_refund g JOIN refund_request q ON q.id = g.refund_request_id
+                         WHERE g.attempt_id = a.id
+                         ORDER BY (q.status = 'NEEDS_ATTENTION') DESC, (q.status = 'OPEN') DESC, g.created_at DESC, g.id
+                         LIMIT 1
+                       ) latest ON true
+                       WHERE a.outlet_id = %s AND (%s::date IS NULL OR b.business_date = %s)
+                         AND (%s = '' OR latest.request_status = %s)
+                         AND strpos(lower(concat_ws(' ', b.invoice_number, a.provider_payment_id, a.provider_order_id)),
+                                    lower(%s)) > 0
+                       ORDER BY a.created_at DESC, a.id LIMIT 51 OFFSET %s""",
+                    [outlet_id, day, day, refund, refund, search, (page - 1) * 50])

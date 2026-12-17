@@ -114,7 +114,7 @@ def _credit_tip(request):
     execute("UPDATE refund_request SET status = 'COMPLETED', completed_at = now() WHERE id = %s", [request["id"]])
 
 
-def _finish(request_id):
+def _finish(request_id, *, recovery_actor=None):
     request = one("SELECT * FROM refund_request WHERE id = %s", [request_id])
     if request["status"] in {"COMPLETED", "CANCELLED"}:
         return
@@ -131,6 +131,7 @@ def _finish(request_id):
                    WHERE id = %s AND status IN ('OPEN','NEEDS_ATTENTION')""", [request_id])
         return
 
+    actor_id = recovery_actor or request["requested_by_id"]
     tenders = [*request["plan"], *[{"method": row["method"], "amount_paise": row["amount_paise"],
                 "reference": row["provider_refund_id"], "attempt_id": row["attempt_id"], "gateway_refund_id": row["id"]}
                 for row in rows]]
@@ -139,12 +140,13 @@ def _finish(request_id):
     try:
         with transaction.atomic():
             prior_staff = one("SELECT current_setting('app.staff_id', true) AS value")["value"]
-            execute("SELECT set_config('app.staff_id', %s, true)", [str(request["requested_by_id"])])
+            execute("SELECT set_config('app.staff_id', %s, true)", [str(actor_id)])
             if request["kind"] == "TIP":
-                _credit_tip(request)
+                _credit_tip({**request, "requested_by_id": actor_id})
             else:
-                payments.PaymentService.credit_note(request["bill_id"], request["requested_by_id"], request["reason"], tenders,
-                                                     request["idempotency_key"], gateway_request_id=request_id)
+                payments.PaymentService.credit_note(request["bill_id"], actor_id, request["reason"], tenders,
+                                                     request["idempotency_key"], gateway_request_id=request_id,
+                                                     recovery_requester=request["requested_by_id"] if recovery_actor else None)
             execute("SELECT set_config('app.staff_id', %s, true)", [prior_staff or ""])
     except DomainError:
         execute("UPDATE refund_request SET status = 'NEEDS_ATTENTION' WHERE id = %s AND status = 'OPEN'", [request_id])
@@ -210,3 +212,24 @@ def process(refund_id):
             execute("""UPDATE gateway_refund SET failure_code = %s,
                        next_check_at = now() + interval '5 minutes' WHERE id = %s AND status IN ('REQUESTED','ACCEPTED')""",
                     [exc.code, row["id"]])
+
+
+@transaction.atomic
+def recover(outlet_id, request_id, actor_id):
+    """Reauthorize only local accounting. Never call the provider or replay a transfer."""
+    link = one("""SELECT bill_id FROM refund_request WHERE id = %s AND outlet_id = %s
+                  AND kind IN ('CREDIT_NOTE','TIP')""", [request_id, outlet_id])
+    if not link:
+        raise DomainError("REFUND_NOT_FOUND", "Refund request not found.", 404)
+    target, _, _, _ = payments._locked_bill(link["bill_id"])
+    request = one("SELECT * FROM refund_request WHERE id = %s FOR UPDATE", [request_id])
+    if request["status"] == "COMPLETED":
+        return
+    rows = all_rows("SELECT status FROM gateway_refund WHERE refund_request_id = %s FOR UPDATE", [request_id])
+    if request["status"] != "NEEDS_ATTENTION" or not rows or any(r["status"] != "PROCESSED" for r in rows):
+        raise DomainError("REFUND_UNCONFIRMED", "Verify all returns with the provider first.", 409)
+    _finish(request_id, recovery_actor=actor_id)
+    if one("SELECT status FROM refund_request WHERE id = %s", [request_id])["status"] != "COMPLETED":
+        raise DomainError("REFUND_UNRESOLVED", "Could not finalize this return. Review the bill and tenders.", 409)
+    audit(target["tenant_id"], outlet_id, actor_id, "payments.refund_recovered", "bill", link["bill_id"],
+          before={"requested_by_id": str(request["requested_by_id"])}, after={"request_id": str(request_id)})

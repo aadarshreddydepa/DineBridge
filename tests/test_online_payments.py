@@ -131,7 +131,8 @@ def test_reserved_amount_cannot_overlap_and_cash_race_returns_late_capture(alpha
     assert one("SELECT count(*) n FROM payment WHERE bill_id = %s", [bill_id])["n"] == 1
 
 
-def test_checkout_confirmation_requires_fetched_capture_and_gateway_credit(alpha, merchant):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_checkout_confirmation_requires_fetched_capture_and_gateway_credit(alpha, merchant, monkeypatch, interrupted):
     owner, config, secret, paid, returned = merchant
     guest, bill_id = _phone(alpha)
     attempt = _begin(guest)
@@ -149,10 +150,26 @@ def test_checkout_confirmation_requires_fetched_capture_and_gateway_credit(alpha
     assert post(owner, url, {"reason": "Full refund", "refunds": []}, HTTP_IDEMPOTENCY_KEY="online-credit").json()["code"] == "ONLINE_TENDER"
     queued = post(owner, url, {"reason": "Full refund", "via": "GATEWAY"}, HTTP_IDEMPOTENCY_KEY="online-credit")
     assert queued.status_code == 202, queued.content
+    history = f"/api/v1/staff/outlets/{alpha.outlet_id}/online-payments"
+    rows = owner.get(history, {"search": payment_id, "refund": "OPEN"}).json()["attempts"]
+    assert len(rows) == 1 and not rows[0]["cleared"]
+    assert owner.get(history, {"page": 2}).json()["attempts"] == []
+    recover = f"{history}/{rows[0]['refund_request_id']}/recover"
+    assert post(owner, recover, {}).status_code == 409
     set_ctx(alpha.tenant_id, alpha.owner_id)
     assert one("SELECT count(*) n FROM credit_note")["n"] == 0
-    with transaction.atomic():
+    with monkeypatch.context() as patcher, transaction.atomic():
+        if interrupted:
+            from api.errors import DomainError
+            def refused(*args, **kwargs):
+                raise DomainError("DENIED", "Manager removed.", 403)
+            patcher.setattr(refunds.payments.PaymentService, "credit_note", refused)
         refunds.process(one("SELECT id FROM gateway_refund")["id"])
+    if interrupted:
+        assert owner.get(history, {"refund": "NEEDS_ATTENTION"}).json()["attempts"][0]["cleared"]
+        assert post(owner, recover, {}).status_code == 200
+        assert post(owner, recover, {}).status_code == 200
+        set_ctx(alpha.tenant_id, alpha.owner_id)
     assert len(returned) == 1
     assert one("SELECT count(*) n FROM credit_note")["n"] == 1
     assert one("SELECT sum(amount_paise) total FROM payment WHERE bill_id = %s", [bill_id])["total"] == 0

@@ -4,20 +4,28 @@ import type { Config, Menu, Order, TableView } from './types'
 const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
 // The address of an API path, for links the browser opens itself (a bill's PDF in a new tab).
-export const apiUrl = (path: string) => `${base}${path}`
+let access = location.pathname === '/menu' ? new URLSearchParams(location.search).get('access') : null
+export function bindAccess(id: string) { access = id }
+export function apiUrl(path: string) {
+  const scoped = access && path.startsWith('/api/v1/') && !/^\/api\/v1\/(staff|outlets|csrf)(\/|$)/.test(path)
+  return base + path + (scoped ? (path.includes('?') ? '&' : '?') + 'expected_access=' + encodeURIComponent(access!) : '')
+}
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) { super(message) }
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 30000)
   let response: Response
+  let data
   try {
-    response = await fetch(`${base}${path}`, { credentials: 'include', ...init })
+    response = await fetch(apiUrl(path), { credentials: 'include', ...init, signal: controller.signal })
+    data = response.status === 204 ? {} : await response.json().catch(error => { if (response.ok || controller.signal.aborted) throw error; return {} })
   } catch {
     throw new ApiError('NETWORK_ERROR', 'Could not reach the restaurant. Check your connection and try again.', 0)
-  }
-  const data = await response.json().catch(() => ({}))
+  } finally { window.clearTimeout(timer) }
   if (!response.ok) {
     const detail = Object.entries(data).find(([key, value]) => key !== 'code' && key !== 'message' && (typeof value === 'string' || Array.isArray(value)))?.[1]
     const validation = Array.isArray(detail) ? detail.join(' ') : detail
@@ -30,7 +38,7 @@ export const api = {
   get: <T>(path: string) => request<T>(path),
   config: (outlet: string) => request<Config>(`/api/v1/outlets/${outlet}/config`),
   menu: (outlet: string) => request<Menu>(`/api/v1/outlets/${outlet}/menu`),
-  access: () => request<{ outlet_id: string; table_label: string }>(`/api/v1/access`),
+  access: () => request<{ access_id: string; outlet_id: string; table_label: string }>(`/api/v1/access`),
   orders: () => request<{ orders: Order[] }>(`/api/v1/orders`),
   order: (id: string) => request<Order>(`/api/v1/orders/${id}`),
   table: () => request<TableView>(`/api/v1/table`),

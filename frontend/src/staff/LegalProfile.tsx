@@ -107,7 +107,7 @@ export default function LegalProfilePanel({ outlet, outlets, canEdit, onSaved, o
 
   const stateName = loaded?.states.find(state => state.code === form.state_code)?.name || ''
   const others = outlets.filter(entry => entry.id !== outlet.id)
-  return <section className="staff-panel bs-panel" data-testid="legal-profile">
+  return <section className="staff-panel bs-panel" id="settings-legal" data-testid="legal-profile">
     <div className="staff-panel-head"><div><span className="staff-kicker">ON EVERY BILL</span><h2>Legal profile</h2></div>{loaded && !loaded.profile && <span className="staff-muted">Not completed</span>}</div>
     {!loaded && !error && <div className="staff-empty compact">Loading…</div>}
     {loaded && <div className="bs-columns">

@@ -70,6 +70,7 @@ urlpatterns = [
     path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts/test-payment/<uuid:attempt_id>/confirm", merchant_test_views.confirm),
     path("api/v1/staff/outlets/<uuid:outlet_id>/gateway-accounts/test-payment/<uuid:attempt_id>/recheck", merchant_test_views.recheck),
     path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments", online.history),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments/<uuid:request_id>/recover", online.recover),
     path("api/v1/staff/outlets/<uuid:outlet_id>/my-tips", online.my_tips),
     path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments/<uuid:attempt_id>/cancel", online.staff_cancel),
     path("api/v1/staff/outlets/<uuid:outlet_id>/online-payments/<uuid:attempt_id>/recheck", online.staff_recheck),

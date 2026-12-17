@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { apiUrl } from './api'
 
 // Events are signals: on any of them the screen refetches its snapshot. `stream.open` is sent by
 // this hook on every (re)connect, so whatever was missed while disconnected is picked up too.
@@ -7,7 +8,6 @@ import { useEffect, useRef, useState } from 'react'
 export type StreamEvent = { id: number; type: string; visit_id?: string | null; payload?: Record<string, unknown> }
 export type StreamStatus = 'connecting' | 'live' | 'down'
 
-const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 // VITE_EVENT_STREAMS=0 keeps a deployment on polling (the Vercel proxy cannot hold a stream open).
 const supported = import.meta.env.VITE_EVENT_STREAMS !== '0' && typeof EventSource !== 'undefined'
 // The server sends an `hb` event every 15 seconds. A stream that is open but has delivered nothing
@@ -26,6 +26,7 @@ export function useEventStream(
 
   useEffect(() => {
     if (!path || !supported) { setStatus('down'); return }
+    const url = apiUrl(path)
     let source: EventSource | null = null
     let timer = 0
     let watchdog = 0
@@ -45,7 +46,7 @@ export function useEventStream(
     function connect() {
       if (stopped || source || (pauseWhenHidden && document.hidden)) return
       setStatus('connecting')
-      const stream = new EventSource(`${base}${path}`, { withCredentials: true })
+      const stream = new EventSource(url, { withCredentials: true })
       source = stream
       lastActivity = Date.now()
       // Only something actually delivered proves the connection works (the server sends an `hb`

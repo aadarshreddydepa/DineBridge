@@ -46,6 +46,16 @@ def readiness():
         level = "ok"
     checks["outbox"] = {"status": level, "pending": status["pending"], "oldest_seconds": round(seconds, 1)}
 
+    if settings.ONLINE_PAYMENTS_ENABLED:
+        try:
+            worker = cache.get("payment-jobs:health") if settings.REDIS_URL else None
+        except Exception:
+            worker = None
+        checks["payments"] = worker if worker in ("ok", "degraded") else "fail"
+        if checks["payments"] == "fail":
+            level = "fail"
+        elif worker == "degraded" and level == "ok":
+            level = "degraded"
     if checks["redis"] == "fail" or level == "fail":
         return {"status": "fail", "checks": checks}, 503
     return {"status": level, "checks": checks}, 200

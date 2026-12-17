@@ -1,7 +1,7 @@
 # Browser tests
 
 Playwright tests of the guest menu and the staff portal, run in Chromium against a stack on this
-machine. They are not part of CI yet (see "Why not in CI" below): run them before opening a pull
+machine. CI runs the standard suite. Run it locally before opening a pull
 request that touches `frontend/` or a route the screens call, and say in the pull request that you did.
 
 ## Run
@@ -76,16 +76,17 @@ answers 500. With the API outside Compose, install them first (`docs/deployment.
   `expectTapTargets` (at least 44 by 44 CSS pixels) on a 390 by 844 phone; `expectFullText` checks
   that a label is not cut with an ellipsis.
 
-## Why not in CI
-
-A reliable job needs PostgreSQL, Redis, the API under gunicorn with uvicorn workers (streams need
-ASGI), the outbox worker, the Vite server and a Chromium download, and several assertions here are
-about seconds. Until that job has been built and watched for flakiness on its own, a red suite
-would block unrelated work. The API suites and `npm run build` stay the gate; this suite is run by
-hand and recorded in the pull request.
+## Feature flags and extra checks
 
 To include the feature-flagged Pairs and reports cases, start the API with
 `GAMES_ENABLED=1` and `REPORTS_ENABLED=1`, and set `E2E_GAMES=1 E2E_REPORTS=1` for Playwright.
+The Reports checks cover all ten submodules, applied date and outlet filters, CSV exports,
+deep links and browser history, the collapsible sidebar, item search, and delayed or failed
+responses. Chart fixtures additionally cover refunds, reversals, negative sales and missing
+service samples. Item filter checks verify that category, measure, chart values, displayed totals
+and the displayed-item CSV agree; mobile checks expand the compact filter panel. Geometry checks at 15 widths, including 600/601,
+820/821 and 1100/1101 px, reject page overflow, controls outside card padding, and overlapping controls. Run them alone with `E2E_REPORTS=1 npm test -- 11-reports`.
+
 When the API runs on a different local port, start Vite with
 `DINEBRIDGE_DEV_API_URL=http://127.0.0.1:<api-port>`; for a different Vite origin, include that
 origin in the API's `CSRF_TRUSTED_ORIGINS` and set `E2E_BASE_URL` to the same origin.

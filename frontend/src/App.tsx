@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowRight, Clock3, Coffee, Gamepad2, Heart, Leaf, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
-import { api, ApiError } from './api'
+import { ArrowRight, Clock3, Coffee, Gamepad2, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { api, ApiError, bindAccess } from './api'
 import { useEventStream, type StreamEvent } from './useEventStream'
 import { demoConfig, demoMenu } from './demo'
 import type { CartLine, Config, Menu, MenuItem, TableView, Variant } from './types'
@@ -13,9 +13,9 @@ import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } 
 const params = new URLSearchParams(window.location.search)
 const outletId = params.get('outlet') || ''
 const demo = window.location.pathname === '/demo' || params.get('demo') === '1'
-const storageKey = `dinebridge:cart:${demo ? 'demo' : outletId}`
+const initialKey = demo ? 'dinebridge:cart:demo' : ''
 
-function readCart(): CartLine[] {
+function readCart(storageKey: string): CartLine[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]')
     return Array.isArray(parsed) ? parsed as CartLine[] : []
@@ -45,7 +45,11 @@ export default function App() {
   const [hasAccess, setHasAccess] = useState(demo)
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
-  const [cart, setCart] = useState<CartLine[]>(readCart)
+  const [storageKey, setStorageKey] = useState(initialKey)
+  const [cart, setCart] = useState<CartLine[]>(() => initialKey ? readCart(initialKey) : [])
+  const [accessChecked, setAccessChecked] = useState(demo)
+  const [staleMenu, setStaleMenu] = useState(false)
+  const [staleBill, setStaleBill] = useState(false)
   const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'games'>('menu')
   // The one snapshot of this table: its visit, every order of it, and its calls.
   const [tableView, setTableView] = useState<TableView | null>(null)
@@ -70,7 +74,9 @@ export default function App() {
   const [submitBusy, setSubmitBusy] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [serviceMessage, setServiceMessage] = useState('')
-  const [introOpen, setIntroOpen] = useState(() => params.get('intro') === '1' || !sessionStorage.getItem(`dinebridge:intro:${demo ? 'demo' : outletId}`))
+  const [introOpen, setIntroOpen] = useState(() =>
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    (params.get('intro') === '1' || !sessionStorage.getItem(`dinebridge:intro:${demo ? 'demo' : outletId}`)))
 
   useEffect(() => {
     if (demo || !outletId) return
@@ -80,7 +86,14 @@ export default function App() {
       setConfig(cfg); setMenu(catalog); setLoading(false)
       document.title = `${cfg.display_name} · Menu`
     }).catch((error: Error) => { if (live) { setLoadError(error.message); setLoading(false) } })
-    api.access().then(access => { if (live && access.outlet_id === outletId) { knownLabel.current = access.table_label; setHasAccess(true); setTableLabel(access.table_label) } }).catch(() => { if (live) setAccessRefused(true) })
+    api.access().then(access => { if (live && access.outlet_id === outletId) { bindAccess(access.access_id)
+      const key = `dinebridge:cart:${outletId}:${access.access_id}`
+      setStorageKey(key); setCart(readCart(key))
+      knownLabel.current = access.table_label; setHasAccess(true); setTableLabel(access.table_label) } }).catch((error: ApiError) => {
+      if (!live) return
+      if (error.status === 401) setAccessRefused(true)
+      else setLoadError(error.message)
+    }).finally(() => { if (live) setAccessChecked(true) })
     return () => { live = false }
   }, [])
 
@@ -94,24 +107,18 @@ export default function App() {
   }, [billsHere, accessRefused])
 
   useEffect(() => {
-    if (demo || !outletId) return
-    const refreshMenu = () => {
-      if (document.hidden) return
-      api.menu(outletId).then(setMenu).catch(() => {})
-    }
-    const onVisible = () => { if (!document.hidden) refreshMenu() }
-    const timer = window.setInterval(refreshMenu, 30000)
-    document.addEventListener('visibilitychange', onVisible)
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
-  }, [])
-
-  useEffect(() => {
     if (!introOpen || !config) return
     const timer = window.setTimeout(() => closeIntro(), 2400)
     return () => window.clearTimeout(timer)
   }, [introOpen, config])
 
-  useEffect(() => { localStorage.setItem(storageKey, JSON.stringify(cart)) }, [cart])
+  useEffect(() => {
+    if (!storageKey) return
+    try {
+      if (cart.length) localStorage.setItem(storageKey, JSON.stringify(cart))
+      else localStorage.removeItem(storageKey)
+    } catch { setSubmitError('Browser storage is unavailable. Allow site data to order.') }
+  }, [cart, storageKey])
   useEffect(() => {
     if (!cartOpen && !selectedItem) return
     const oldOverflow = document.body.style.overflow
@@ -127,6 +134,25 @@ export default function App() {
   const streamStatus = useEventStream(hasAccess && !demo ? '/api/v1/events/stream' : null, onStreamEvent, { restartKey: visitId, pauseWhenHidden: true })
   // Only this boolean drives the poll below, so connecting/down flips of a failing stream do not restart it.
   const streamLive = streamStatus === 'live'
+  const menuRequest = useRef(0)
+  function refreshMenu() {
+    const request = ++menuRequest.current
+    api.menu(outletId).then(next => {
+      if (request === menuRequest.current) { setMenu(next); setStaleMenu(false) }
+    }).catch(() => { if (request === menuRequest.current) setStaleMenu(true) })
+  }
+  useEffect(() => {
+    if (demo || !outletId) return
+    const pollMenu = () => {
+      if (document.hidden) return
+      refreshMenu()
+    }
+    const onVisible = () => { if (!document.hidden && !streamLive) pollMenu() }
+    const timer = window.setInterval(pollMenu, streamLive ? 120000 : 30000)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+  }, [streamLive])
+
   const streamWork = useRef({ timer: 0, menu: false, orders: false })
   useEffect(() => () => window.clearTimeout(streamWork.current.timer), [])
   useEffect(() => {
@@ -150,12 +176,14 @@ export default function App() {
       if (knownLabel.current && view.table_label !== knownLabel.current) setServiceMessage(`You are now at ${view.table_label}.`)
       knownLabel.current = view.table_label
       setTableLabel(view.table_label); setTableView(view); setOrderError('')
-      if (billsHereNow.current) api.bill().then(found => { if (request === tableRequest.current) setGuestBill(found) }).catch(() => {})
+      if (billsHereNow.current) api.bill().then(found => { if (request === tableRequest.current) { setGuestBill(found); setStaleBill(false) } }).catch(() => { if (request === tableRequest.current) setStaleBill(true) })
       lastVisitStatus.current = view.visit?.status || ''
       lastVisitLive.current = view.orders.some(order => order.lines.some(line => line.cancelled_qty < line.quantity))
     } catch (error) {
       if (request !== tableRequest.current) return
-      if ((error as ApiError).status === 401) {
+      if ((error as ApiError).code === 'ACCESS_CHANGED') {
+        setHasAccess(false); setTableView(null); setGuestBill(null); setAccessEnded((error as Error).message)
+      } else if ((error as ApiError).status === 401) {
         // The access ended. The API says no more than 401, so the wording follows what this phone
         // last saw: a table still waiting to be confirmed was rejected; a confirmed one with
         // nothing live on it was released by the team (a bill needs something to bill); anything
@@ -188,7 +216,7 @@ export default function App() {
     if (event.type !== 'menu.changed') work.orders = true
     window.clearTimeout(work.timer)
     work.timer = window.setTimeout(() => {
-      if (work.menu) api.menu(outletId).then(setMenu).catch(() => {})
+      if (work.menu) refreshMenu()
       // The config too: a manager switching games on or off reaches guests as menu.changed.
       if (work.menu) api.config(outletId).then(setConfig).catch(() => {})
       if (work.orders) void refreshTable()
@@ -196,6 +224,7 @@ export default function App() {
     }, 250)
   }
   function addItem(item: MenuItem, variant: Variant, optionIds: string[], notes: string, quantity: number) {
+    if (submitBusy) return
     setCart(current => {
       const next = addToCart(current, item, variant, optionIds, notes, quantity)
       if (next === current) setSubmitError('Your order can contain up to 20 different items.')
@@ -204,20 +233,21 @@ export default function App() {
     setSubmitError('')
   }
   function changeQuantity(key: string, change: number) {
+    if (submitBusy) return
     setCart(current => current.map(line => line.key === key ? { ...line, quantity: Math.min(20, line.quantity + change) } : line).filter(line => line.quantity > 0))
     setSubmitError('')
   }
   async function submitOrder() {
-    if (!cart.length || demo) return
+    if (!cart.length || demo || !storageKey || submitBusy) return
     setSubmitBusy(true); setSubmitError('')
     const payload = orderPayload(cart)
     const signature = JSON.stringify(payload)
-    const pendingKey = `dinebridge:pending:${outletId}`
+    const pendingKey = storageKey + ':pending'
     let pending: { signature: string; id: string } | null = null
     try { pending = JSON.parse(localStorage.getItem(pendingKey) || 'null') } catch { /* ignore stale state */ }
     const id = pending?.signature === signature ? pending.id : crypto.randomUUID()
-    localStorage.setItem(pendingKey, JSON.stringify({ signature, id }))
     try {
+      localStorage.setItem(pendingKey, JSON.stringify({ signature, id }))
       await api.post('/api/v1/orders', payload, id)
       localStorage.removeItem(pendingKey)
       setCart([]); setCartOpen(false); setActiveTab('orders')
@@ -239,7 +269,7 @@ export default function App() {
         }).catch(() => setSubmitError('The price changed, but the refreshed menu could not load. Please try again.'))
       } else if (failure.code === 'ITEM_UNAVAILABLE') {
         setSubmitError('An item is no longer available. Please remove it from your basket.')
-        api.menu(outletId).then(setMenu).catch(() => {})
+        refreshMenu()
       } else setSubmitError(failure.message)
     } finally { setSubmitBusy(false) }
   }
@@ -277,7 +307,7 @@ export default function App() {
   const heroCaption = typeof config?.presentation?.hero_caption === 'string' ? config.presentation.hero_caption : 'Fresh ingredients, thoughtful plates, and something lovely for every appetite.'
 
   if (!demo && !outletId) return <div className="setup-screen"><div className="setup-card"><div className="setup-icon"><UtensilsCrossed size={30} /></div><span className="eyebrow">WELCOME TO DINEBRIDGE</span><h1>Your table awaits.</h1><p>Scan the QR code on your table to open the restaurant's menu.</p><a className="primary-button" href="/demo">Preview the customer experience <ArrowRight size={18} /></a></div></div>
-  if (loading) return <div className="loading-screen"><div className="loading-logo"><UtensilsCrossed size={27} /></div><p>Preparing your menu…</p><div className="loading-line" /></div>
+  if (loading || !accessChecked) return <div className="loading-screen"><div className="loading-logo"><UtensilsCrossed size={27} /></div><p>Preparing your menu…</p><div className="loading-line" /></div>
   if (loadError || !config || !menu) return <div className="setup-screen"><div className="setup-card"><span className="eyebrow">COULD NOT LOAD MENU</span><h1>Let's try that again.</h1><p>{loadError || 'This menu is unavailable right now.'}</p><button className="primary-button" onClick={() => window.location.reload()}>Retry <ArrowRight size={18} /></button></div></div>
 
   return <div className="app" style={theme}>
@@ -285,11 +315,25 @@ export default function App() {
     <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions">{tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}{hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}{canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
+      {(staleMenu || staleBill) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
       {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
       {tab === 'games' ? <GamesEntry tableView={tableView} onOpenTable={() => setActiveTab('orders')} /> : tab === 'menu' ? <>
-        <div className="welcome-line"><span>GOOD {new Date().getHours() < 12 ? 'MORNING' : new Date().getHours() < 17 ? 'AFTERNOON' : 'EVENING'} <span className="sun-dot">✳</span></span><span>Handmade with heart, served for you.</span></div>
-        <section className="hero" style={{ backgroundImage: `linear-gradient(90deg, rgba(25,42,32,.84) 0%, rgba(25,42,32,.52) 45%, rgba(25,42,32,.08) 100%), url("${config.hero_url || '/images/hero.jpg'}")` }}><div className="hero-copy"><span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span><h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1><p>{heroCaption}</p><button onClick={() => document.getElementById('menu-section')?.scrollIntoView({ behavior: 'smooth' })}>Explore the menu <ArrowRight size={16} /></button></div><div className="hero-stamp"><Sparkles size={17} /> FRESH<br />DAILY</div></section>
-        <div className="feature-strip"><div><span className="feature-icon"><Leaf size={18} /></span><span><strong>Fresh by nature</strong><small>Made with care, every day</small></span></div><div><span className="feature-icon"><Clock3 size={18} /></span><span><strong>Order at your pace</strong><small>Settle in and take your time</small></span></div><div><span className="feature-icon"><Heart size={18} /></span><span><strong>A little something for all</strong><small>Choices for every appetite</small></span></div></div>
+        <section className="hero">
+          <div className="hero-copy">
+            <span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span>
+            <h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1>
+            <p>{heroCaption}</p>
+            <button onClick={() => document.getElementById('menu-section')?.scrollIntoView({
+              behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+            })}>Explore the menu <ArrowRight size={16} /></button>
+          </div>
+          <div className="hero-photo" aria-hidden="true">
+            <img src={config.hero_url || '/images/hero.jpg'} alt="" onError={event => {
+              if (event.currentTarget.getAttribute('src') !== '/images/hero.jpg') event.currentTarget.src = '/images/hero.jpg'
+            }} />
+            <div className="hero-stamp"><Sparkles size={17} /> {menu.categories.length}<br />{menu.categories.length === 1 ? 'category' : 'categories'}</div>
+          </div>
+        </section>
         <section id="menu-section" className="menu-section"><div className="section-heading"><div><span className="eyebrow">THE MENU</span><h2>What sounds good?</h2></div><span className="section-squiggle">✦</span></div>{(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
           <MenuList menu={menu} currency={currency} onSelect={setSelectedItem} />
         </section>

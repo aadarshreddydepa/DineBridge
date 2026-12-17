@@ -66,7 +66,7 @@ def customer_access(request, principal):
     table = one("SELECT label FROM dining_table WHERE id = %s AND active", [access["table_id"]])
     if not table:
         raise DomainError("ACCESS_EXPIRED", "Scan the table QR code again.", 401)
-    return Response({"outlet_id": access["outlet_id"], "table_label": table["label"]})
+    return Response({"access_id": access["id"], "outlet_id": access["outlet_id"], "table_label": table["label"]})
 
 
 @public_route(["GET"], tenant_from="outlet")
@@ -83,7 +83,7 @@ def outlet_menu(request, outlet_id):
 @public_route(["GET"], limit=limits.QR_SCAN)
 def qr_bootstrap(request, token):
     raw, access = services.bootstrap_access(token)
-    url = f"{settings.FRONTEND_URL}/menu?{urlencode({'outlet': str(access['outlet_id'])})}"
+    url = f"{settings.FRONTEND_URL}/menu?{urlencode({'outlet': str(access['outlet_id']), 'access': str(access['access_id'])})}"
     response = HttpResponseRedirect(url)
     response.set_cookie(ACCESS_COOKIE, raw, **cookie_options(ACCESS_MAX_AGE))
     response["Referrer-Policy"] = "no-referrer"

@@ -30,8 +30,8 @@ export const pdfUrl = (billId: string, template: BillTemplate) => apiUrl(`/api/v
 // GET /staff/visits/{id}/bill, refetched on every `tick` (each refresh of the portal, so also on
 // every stream event); every figure is the server's, and nothing is shown as done before the
 // server has said so.
-export default function VisitBill({ visitId, me, canBill, canManage, tick, busy, act, onChanged, onClosed }: {
-  visitId: string; me: StaffUser; canBill: boolean; canManage: boolean; tick: number; busy: boolean; act: Act
+export default function VisitBill({ expectedBillId, visitId, me, canBill, canManage, tick, busy, act, onChanged, onClosed }: {
+  expectedBillId?: string; visitId: string; me: StaffUser; canBill: boolean; canManage: boolean; tick: number; busy: boolean; act: Act
   onChanged?: () => void; onClosed?: () => void
 }) {
   const [data, setData] = useState<VisitBillData | null>(null)
@@ -59,6 +59,8 @@ export default function VisitBill({ visitId, me, canBill, canManage, tick, busy,
 
   if (error && !data) return <div className="staff-alert error" role="alert">{error}</div>
   if (!data) return <div className="staff-empty compact">Loading the bill…</div>
+
+  if (expectedBillId && data.bill?.id !== expectedBillId) return <p role="alert">This invoice is no longer active. Close and reopen the bill list.</p>
 
   // One request, then the fresh snapshots whether it worked or not: a 409 (the bill changed, or
   // someone else was paid first) must leave the screen showing what is true now.

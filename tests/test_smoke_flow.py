@@ -43,6 +43,9 @@ def test_scan_order_serve_bill(client, alpha):
     order_body = {"lines": [{"offering_id": str(offering["id"]), "quantity": 2,
                              "expected_version": 1, "expected_price_paise": 29900,
                              "option_ids": [], "notes": "Mild"}]}
+    mismatch = client.get("/api/v1/table?expected_access=another-scan")
+    assert mismatch.status_code == 409 and mismatch.json()["code"] == "ACCESS_CHANGED"
+    assert client.get("/api/v1/table", {"expected_access": access.json()["access_id"]}).status_code == 200
     csrf_fail = client.post("/api/v1/orders", data=json.dumps(order_body), content_type="application/json",
                             HTTP_IDEMPOTENCY_KEY="smoke-order-one")
     assert csrf_fail.status_code == 403, csrf_fail.content

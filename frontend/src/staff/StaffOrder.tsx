@@ -14,6 +14,16 @@ export default function StaffOrder({ outletId, table, config, onClose, onPlaced 
   const [cart, setCart] = useState<CartLine[]>([])
   const [selected, setSelected] = useState<MenuItem | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
+  const [docked, setDocked] = useState(() => window.matchMedia('(min-width: 960px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 960px)')
+    function resize() {
+      setDocked(media.matches)
+      if (media.matches) setCartOpen(false)
+    }
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   // The same basket sent twice (a retry after a lost answer) must stay one order.
@@ -34,6 +44,7 @@ export default function StaffOrder({ outletId, table, config, onClose, onPlaced 
     setCart(current => current.map(line => line.key === key ? { ...line, quantity: Math.min(20, line.quantity + change) } : line).filter(line => line.quantity > 0))
   }
   function close() {
+    if (sending.current) return
     if (!cart.length || window.confirm(`Leave without sending the order for ${table.label}?`)) onClose()
   }
   async function submit() {
@@ -62,13 +73,14 @@ export default function StaffOrder({ outletId, table, config, onClose, onPlaced 
   const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
   return <div className="app staff-order" style={theme} role="dialog" aria-label={`Ordering for ${table.label}`} data-testid="staff-order">
     <header className="staff-order-bar">
-      <button type="button" className="tap" onClick={close} aria-label="Back to the table"><ArrowLeft size={22} /></button>
+      <button type="button" className="tap" disabled={busy} onClick={close} aria-label="Back to the table"><ArrowLeft size={22} /></button>
       <strong>Ordering for {table.label}</strong>
-      <button type="button" className="staff-order-basket" data-testid="staff-basket" disabled={!count} onClick={() => setCartOpen(true)}><ShoppingBag size={20} /> {count} · {formatMoney(subtotal, currency)}</button>
+      {docked ? <span className="order-seats">{table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}</span> :
+      <button type="button" className="staff-order-basket" data-testid="staff-basket" disabled={!count} onClick={() => setCartOpen(true)}><ShoppingBag size={20} /> {count} · {formatMoney(subtotal, currency)}</button>}
     </header>
-    {error && !cartOpen && <p className="inline-error" role="alert">{error}</p>}
-    <main className="main-shell">{menu ? <section className="menu-section"><MenuList menu={menu} currency={currency} onSelect={setSelected} /></section> : <p className="sf-hint">Loading the menu…</p>}</main>
+    {error && !cartOpen && (!docked || !count) && <p className="inline-error" role="alert">{error}</p>}
+    <main className="main-shell" inert={busy || !!selected || cartOpen}>{menu ? <section className="menu-section"><MenuList cart={cart} menu={menu} currency={currency} onSelect={setSelected} /></section> : <p className="sf-hint">Loading the menu…</p>}</main>
     {selected && <ItemSheet key={selected.id} item={selected} currency={currency} onClose={() => setSelected(null)} onAdd={add} />}
-    {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled hasAccess demoMode={false} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={() => void submit()} busy={busy} error={error} />}
+    {(docked || cartOpen) && <CartSheet docked={docked} cart={cart} currency={currency} orderingEnabled hasAccess demoMode={false} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={() => void submit()} busy={busy} error={error} />}
   </div>
 }

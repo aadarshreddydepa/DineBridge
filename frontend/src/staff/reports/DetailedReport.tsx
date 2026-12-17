@@ -13,12 +13,12 @@ export function isDetailed(name: string): name is DetailedName {
   return DETAILED_TABS.some(([key]) => key === name)
 }
 
-const DURATION_NAMES: Record<string, string> = {
+export const DURATION_NAMES: Record<string, string> = {
   KITCHEN_WAIT: 'Kitchen wait', PREPARATION: 'Preparation', PASS_WAIT: 'Pass wait', ORDER_TO_TABLE: 'Order to table',
   CALL_RESPONSE: 'Waiter response', CALL_RESOLUTION: 'Waiter call resolution', TABLE_ACCEPTANCE: 'Table acceptance',
   VISIT_DURATION: 'Visit duration',
 }
-const ADJUSTMENT_NAMES: Record<string, string> = {
+export const ADJUSTMENT_NAMES: Record<string, string> = {
   BILL_DISCOUNT: 'Bill discount', LINE_DISCOUNT: 'Item discount', COMPLIMENTARY: 'Complimentary',
   BILL_CANCELLED: 'Cancelled bill', CREDIT_NOTE: 'Credit note', ITEM_CANCELLED: 'Cancelled item',
 }

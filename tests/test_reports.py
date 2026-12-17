@@ -26,6 +26,10 @@ def test_sales_and_collections_use_the_bill_and_payment_ledgers(alpha, settings)
     assert result.status_code == 200, result.content
     totals = result.json()["totals"]
     assert totals["bills"] == 2
+    overview = manager.get(f"{root}/overview").json()["totals"]
+    assert overview["issued_taxable_paise"] == totals["taxable_paise"]
+    assert overview["credited_taxable_paise"] == totals["credited_taxable_paise"] > 0
+    assert overview["issued_taxable_paise"] - overview["credited_taxable_paise"] == totals["net_sales_paise"]
     assert totals["gross_paise"] == bill["gross_paise"] + billing.DISCOUNTED["gross_paise"]
     assert totals["net_sales_paise"] == bill["taxable_paise"]
     assert totals["outstanding_paise"] == bill["total_paise"] - 10000
@@ -150,6 +154,8 @@ def test_overview_matches_paid_ledger_and_order_totals(alpha, settings):
     assert response.status_code == 200, response.content
     report = response.json()
     assert report["comparison"] is None and len(report["rows"]) == 1
+    assert report["totals"]["issued_taxable_paise"] == report["totals"]["net_sales_paise"] > 0
+    assert report["totals"]["credited_taxable_paise"] == 0
     assert report["totals"]["orders"] == 1 and report["totals"]["ordered_units"] == 2
     sales = owner.get(f"{root}/sales").json()["totals"]
     for field in ("net_sales_paise", "bills", "billed_paise", "collected_paise", "outstanding_paise"):

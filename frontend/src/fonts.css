@@ -1,0 +1,27 @@
+@font-face {
+  font-family: 'DM Sans';
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1EFF, U+20A0-20BF;
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
+}
+:root {
+  --ui-font: 'DM Sans', system-ui, sans-serif;
+  --text-caption: .75rem;
+  --text-body: .875rem;
+  --text-label: 1rem;
+  --text-section: 1.125rem;
+  --text-title: 1.375rem;
+  --text-value: 1.5rem;
+  --text-display: 2rem;
+}
+@media (max-width: 600px) {
+  :root { --text-display: 1.5rem; }
+}

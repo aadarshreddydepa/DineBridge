@@ -77,3 +77,16 @@ def test_ready_is_anonymous_rate_limited_and_says_nothing_about_the_inside(clien
         "database": "ok", "redis": "fail", "outbox": {"status": "ok", "pending": 2, "oldest_seconds": 3.0}}}
     for inside in ("internal", "hunter2", str(alpha.tenant_id), str(alpha.outlet_id)):
         assert inside not in failed.content.decode()
+
+
+@override_settings(ONLINE_PAYMENTS_ENABLED=True, REDIS_URL="redis://local")
+def test_payment_worker_heartbeat(client):
+    with lag(), patch("api.health.cache.set"), patch("api.health.cache.get", side_effect=[None, "degraded", "ok"]):
+        assert client.get("/readyz").status_code == 503
+        assert client.get("/readyz").json()["status"] == "degraded"
+        assert client.get("/readyz").json()["checks"]["payments"] == "ok"
+
+
+def test_worker_can_read_payment_queue_level(worker_db):
+    level = worker_db.execute("SELECT payment_queue_health() AS level").fetchone()
+    assert level["level"] in ("ok", "degraded", "fail")

@@ -11,3 +11,4 @@ dist/
 .DS_Store
 .local-demo-credentials.json
 deploy/aws.env
+.local-backups/

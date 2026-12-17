@@ -50,7 +50,7 @@ Useful provider references: [Render Free limitations](https://render.com/docs/fr
 | `ALLOW_OWNER_DB_ROLE` | Leave unset. `1` makes `/healthz` accept an API that is connected as the owner; it exists only for step 2 of the phase 1 upgrade below. Since the phase 2 release the Compose files do not pass it to the API, which has no owner credentials to use. |
 | `QR_SIGNING_KEY` | Signs table QR tokens; defaults to `DJANGO_SECRET_KEY`. Set it to the current `DJANGO_SECRET_KEY` value before ever rotating the Django secret, or printed QR codes stop working. |
 
-`db/migrate.py`, `db/set_app_password.py` and `manage.py` commands other than `runserver` and `run_outbox` connect as the owner: `OWNER_DATABASE_URL` if set, else `DATABASE_URL`, else `POSTGRES_USER`/`POSTGRES_PASSWORD`. If `DATABASE_URL` holds the restricted role, `OWNER_DATABASE_URL` must therefore be set wherever these tools run.
+`db/migrate.py`, `db/set_app_password.py` and `manage.py` commands other than `runserver`, `run_outbox` and `run_payment_jobs` connect as the owner: `OWNER_DATABASE_URL` if set, else `DATABASE_URL`, else `POSTGRES_USER`/`POSTGRES_PASSWORD`. If `DATABASE_URL` holds the restricted role, `OWNER_DATABASE_URL` must therefore be set wherever these tools run.
 
 ## New single-server (AWS) deployment
 
@@ -457,3 +457,28 @@ In WhatsApp Manager, approve `bill_receipt_v1` as an English (`en`) Utility temp
 Set Meta's webhook callback to the public HTTPS `/api/v1/hooks/whatsapp` URL and enter the configured verification token. Subscribe the app to WhatsApp Business Account `messages` events for delivery status and STOP requests. To verify the deployment, request a receipt from a paid staging bill using an opted-in Meta test recipient and check the attached PDF and signed delivery callback. [Meta webhook setup](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
 
 Run `python manage.py prune_bill_whatsapp_receipts` daily through the `ops` service. DineBridge stores a keyed recipient fingerprint for deduplication and STOP suppression. The recipient's phone number and the attachment are sent to Meta and kept out of DineBridge storage. If a send's outcome is uncertain, a retry of the same request will not send a second message.
+
+
+## Monitor payments and recover confirmed returns
+
+Apply migration 046 before deploying the worker. When online payments are enabled, start the
+payments profile and use the same Redis database for the API and payment worker. Budget up to
+four concurrent application database connections and one enumeration connection per worker.
+Use `/healthz` for the API container and monitor `/readyz` separately.
+
+- Alert on a missing worker heartbeat after 120 seconds or work overdue by more than five minutes.
+  Both return HTTP 503. Check the payment worker process, Redis, database access and provider response times.
+- Watch the JSON status as well. A degraded result can indicate work overdue by 90 seconds,
+  a reconciliation error, a return open for more than one day or a request that needs attention.
+- In **Online payment activity**, filter by **Needs attention**. Match the invoice and original payment
+  to the provider records. A manager can use **Finalize return** once every provider return is processed.
+  This records the accounting entries and an audit event without initiating another transfer.
+  Escalate unconfirmed or conflicting amounts to the payment operator. Never pay twice to clear an alert.
+
+## Report definitions
+
+The overview uses non-void invoices on their business date for issued sales and the average
+before tax. Credits reduce net sales on the credit note date. The average divides issued taxable
+value by issued invoice count, rounded to a paise. A period with no issued bills has no average.
+Collections include signed payment entries on their own business dates. Tips are shown separately.
+Use the issued and credited taxable columns in the CSV to reconcile the net figure.

@@ -153,14 +153,16 @@ OVERVIEW = "WITH " + BOUNDS + ACTIVITY_DAYS + ORDER_ACTIVITY + """
     UNION ALL
     SELECT day, 0, 0, 0, 0, 0, 0, orders, ordered_units, 0 FROM order_activity
 )
-SELECT day, sum(bills) AS bills, sum(credit_notes) AS credit_notes,
+SELECT day, coalesce(sum(net_sales_paise) FILTER (WHERE bills = 1), 0) AS issued_taxable_paise,
+       -coalesce(sum(net_sales_paise) FILTER (WHERE credit_notes = 1), 0) AS credited_taxable_paise,
+       sum(bills) AS bills, sum(credit_notes) AS credit_notes,
        sum(net_sales_paise) AS net_sales_paise, sum(billed_paise) AS billed_paise,
        sum(collected_paise) AS collected_paise, sum(tips_paise) AS tips_paise,
        sum(orders) AS orders, sum(ordered_units) AS ordered_units, sum(outstanding_paise) AS outstanding_paise
 FROM facts GROUP BY day ORDER BY day
 """
 
-OVERVIEW_FIELDS = ("bills", "credit_notes", "net_sales_paise", "billed_paise", "collected_paise", "tips_paise",
+OVERVIEW_FIELDS = ("issued_taxable_paise", "credited_taxable_paise", "bills", "credit_notes", "net_sales_paise", "billed_paise", "collected_paise", "tips_paise",
                    "orders", "ordered_units", "outstanding_paise")
 
 

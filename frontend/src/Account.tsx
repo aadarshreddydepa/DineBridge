@@ -102,14 +102,14 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
   const signOutEverywhere = () => run(async () => { await api.delete('/api/v1/staff/sessions'); window.location.assign('/staff') })
 
   return <div className="account-grid">
-    <section className="staff-panel" aria-label="My tips">
+    <section className="staff-panel account-tips" aria-label="My tips">
       <div className="staff-panel-head"><h2>My tips</h2></div>
       <div className="staff-form"><label>Business date<input type="date" value={tipDate || myTips?.date || ''}
         onChange={event => setTipDate(event.target.value)} /></label></div>
       {myTips && <p role="status">{rupees(myTips.amount_paise)}</p>}
       {tipError && <p role="alert" className="staff-alert error">{tipError}</p>}
     </section>
-    {canManage && <section className="staff-panel">
+    {canManage && <section className="staff-panel account-team">
       <div className="staff-panel-head"><div><span className="staff-kicker">YOUR PEOPLE</span><h2>Team</h2></div><span className="staff-muted">{members.filter(member => member.active).length} active</span></div>
       <form className="account-form" onSubmit={add}>
         <label>Name<input value={fullName} onChange={event => setFullName(event.target.value)} required maxLength={120} /></label>
@@ -127,14 +127,14 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
         </div>}
       </div>)}
     </section>}
-    <section className="staff-panel">
+    <section className="staff-panel account-security">
       <div className="staff-panel-head"><div><span className="staff-kicker">YOUR ACCOUNT</span><h2>Password and devices</h2></div></div>
       <form className="account-stack" onSubmit={changePassword}>
         <label>Current password<input type="password" autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} required /></label>
         <label>New password (12+ characters)<input type="password" autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} required minLength={12} /></label>
         <button type="submit" className="account-button" disabled={busy}>Change password</button>
         <span className="staff-muted">Changing your password signs you out on every device.</span>
-        <button type="button" className="account-button" disabled={busy} onClick={() => void signOut()}>Sign out</button>
+        <button type="button" className="account-button quiet" disabled={busy} onClick={() => void signOut()}>Sign out</button>
         <button type="button" className="account-button quiet" disabled={busy} onClick={() => void signOutEverywhere()}>Sign out of all devices</button>
       </form>
     </section>
