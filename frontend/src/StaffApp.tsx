@@ -41,6 +41,12 @@ type VisitDetail = { visit_id: string; orders: Order[]; reconciliation: Reconcil
 
 const money = (paise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(paise / 100)
 
+function BrandMark() {
+  return <svg className="bridge-mark" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+    <path d="M4 26h28M6 21a12 12 0 0 1 24 0M12 21a6 6 0 0 1 12 0M18 9V5m-2 0h4" />
+  </svg>
+}
+
 function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
   const [email, setEmail] = useState('')
   const [visible, setVisible] = useState(false)
@@ -55,7 +61,7 @@ function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
   }
   return <div className="staff-login-page">
     <div className="staff-login-aside">
-      <div className="staff-login-brand"><UtensilsCrossed size={24} /> DineBridge</div>
+      <div className="staff-login-brand"><BrandMark /> DineBridge</div>
       <div className="login-story">
         <h1>Every table.<br /><em>In good hands.</em></h1>
         <p>From the first order to the final bill, keep your whole team in sync.</p>
@@ -63,7 +69,7 @@ function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
     </div>
     <div className="staff-login-form-wrap">
       <form className="staff-login-form" onSubmit={submit}>
-        <div className="staff-mobile-brand"><UtensilsCrossed size={20} /> DineBridge</div>
+        <div className="staff-mobile-brand"><BrandMark /> DineBridge</div>
         <span className="staff-kicker">STAFF PORTAL</span>
         <h2>Welcome back</h2>
         <p>Sign in to your restaurant workspace.</p>
@@ -379,7 +385,7 @@ export default function StaffApp() {
     try { await api.post('/api/v1/staff/logout', {}) } finally { setUser(null); setOutlets([]); setOutletId('') }
   }
 
-  if (checking) return <div className="staff-loading"><UtensilsCrossed size={30} /><span>Opening your workspace…</span></div>
+  if (checking) return <div className="staff-loading"><BrandMark /><span>Opening your workspace…</span></div>
   if (!user) return <StaffLogin onLogin={() => void bootstrap()} />
   if (!outlets.length) return <NoAccess user={user} onSignOut={() => void logout()} />
 
@@ -388,7 +394,7 @@ export default function StaffApp() {
   const { bar, more } = splitForBar(nav)
 
   return <StaffToastContext.Provider value={{ error, notice, dismissError: () => setError(''), dismissNotice: () => setNotice('') }}>
-    <div className="staff-app"><aside className="staff-sidebar"><div className="staff-sidebar-brand"><div><UtensilsCrossed size={23} /></div><span>DineBridge<small>RESTAURANT PORTAL</small></span></div><div className="staff-sidebar-label">WORKSPACE</div><nav aria-label="Staff workspace">{nav.map(entry => <Fragment key={entry.id}><button type="button" data-testid={`nav-${entry.id}`} aria-label={entry.label} aria-expanded={entry.id === 'reports' ? shown === 'reports' && reportsExpanded : undefined} aria-controls={entry.id === 'reports' && shown === 'reports' && reportsExpanded ? 'report-submodules' : undefined} aria-current={shown === entry.id ? "page" : undefined} className={shown === entry.id ? 'active' : ''} onClick={() => entry.id === 'reports' && shown === 'reports' ? setReportsExpanded(value => !value) : setSection(entry.id)}><entry.icon size={18} /><span>{entry.label}</span>{entry.id === 'reports' && <ChevronDown aria-hidden="true" size={15} className={shown === 'reports' && reportsExpanded ? 'report-module-chevron expanded' : 'report-module-chevron'} />}{entry.id === 'kitchen' && queue.length > 0 && <b aria-hidden="true">{queue.length}</b>}</button>{entry.id === 'reports' && shown === 'reports' && reportsExpanded &&
+    <div className="staff-app"><aside className="staff-sidebar"><div className="staff-sidebar-brand"><div><BrandMark /></div><span>DineBridge<small>RESTAURANT PORTAL</small></span></div><div className="staff-sidebar-label">WORKSPACE</div><nav aria-label="Staff workspace">{nav.map(entry => <Fragment key={entry.id}><button type="button" data-testid={`nav-${entry.id}`} aria-label={entry.label} aria-expanded={entry.id === 'reports' ? shown === 'reports' && reportsExpanded : undefined} aria-controls={entry.id === 'reports' && shown === 'reports' && reportsExpanded ? 'report-submodules' : undefined} aria-current={shown === entry.id ? "page" : undefined} className={shown === entry.id ? 'active' : ''} onClick={() => entry.id === 'reports' && shown === 'reports' ? setReportsExpanded(value => !value) : setSection(entry.id)}><entry.icon size={18} /><span>{entry.label}</span>{entry.id === 'reports' && <ChevronDown aria-hidden="true" size={15} className={shown === 'reports' && reportsExpanded ? 'report-module-chevron expanded' : 'report-module-chevron'} />}{entry.id === 'kitchen' && queue.length > 0 && <b aria-hidden="true">{queue.length}</b>}</button>{entry.id === 'reports' && shown === 'reports' && reportsExpanded &&
       <ReportNavigation compact query={reportQuery(reportRoute.filters)} name={reportRoute.name} onNavigate={navigateReport} />}
     </Fragment>)}</nav><div className="staff-sidebar-bottom"><div className="staff-user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div><strong>{user.full_name || 'Team member'}</strong><small>{user.email}</small></div><button onClick={() => void logout()} aria-label="Sign out"><LogOut size={17} /></button></div></aside>
     <div className="staff-workspace"><header className="staff-topbar"><h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1><div className="staff-top-actions"><span className="sync-indicator" data-live={streamLive} title={streamLive ? 'Receiving live updates' : 'Checking for updates every 10 seconds'}>{streamLive ? 'Live' : 'Polling'}</span><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div><button className="staff-refresh" onClick={() => void refresh(outletId)} aria-label="Refresh workspace"><RefreshCw size={18} /></button></div></header>
