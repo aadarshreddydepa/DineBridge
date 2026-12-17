@@ -31,7 +31,7 @@ function Checklist({ payment }: { payment: Payment }) {
     REQUESTED: 'Queued', ACCEPTED: 'Processing', PROCESSED: 'Returned',
     FAILED: 'Needs attention', REJECTED: 'Needs attention',
   }
-  return <ul>
+  return <ul className="merchant-test-checks">
     <li>Payment capture · {captured}</li>
     <li>Browser confirmation · {payment.browser_verified ? 'Verified' : 'Waiting'}</li>
     <li>Signed payment webhook · {payment.webhook_received ? 'Received' : 'Waiting'}</li>
@@ -127,15 +127,15 @@ export default function MerchantTestPayment({ path, mode }: { path: string; mode
     finally { setBusy(false) }
   }
 
-  return <section className="staff-form" aria-label="Merchant test payment">
+  return <section className="merchant-test-panel" aria-label="Merchant test payment">
     <h3>Merchant test payment</h3>
     <p>{mode === 'LIVE'
       ? 'This makes a real ₹1.00 payment and automatically queues its return. It has no effect on restaurant bills.'
       : 'Use Razorpay’s sandbox payment details to check a ₹1.00 payment. No real money moves.'}</p>
     {payment && <Checklist payment={payment} />}
-    {payment?.order_reference && <p>Razorpay order <code>{payment.order_reference}</code></p>}
+    {payment?.order_reference && <p className="merchant-test-order">Razorpay order <code>{payment.order_reference}</code></p>}
     {payment?.failure_code === 'GATEWAY_UNAVAILABLE' && <p>Razorpay is taking longer to confirm this checkout.</p>}
-    <div className="staff-form-pair">
+    <div className="merchant-test-actions">
       <button type="button" className="staff-secondary" onClick={() => void checkout()}
         disabled={busy || (pending && !payment?.key_id)}>{pending ? 'Continue test checkout' : 'Start ₹1 test payment'}</button>
       {payment && <button type="button" className="staff-secondary" disabled={busy}

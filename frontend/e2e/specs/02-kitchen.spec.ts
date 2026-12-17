@@ -23,9 +23,9 @@ test('a ticket shows the table, quantity, dish and note large enough to read fro
   await expect(ticket('T1').locator('.kds-qty')).toHaveText('2')
   await expect(ticket('T1').locator('.kds-item')).toContainText('Paneer Tikka')
   await expect(ticket('T1').locator('.kds-note')).toHaveText('No onion, allergy')
-  await expect(ticket('T1').locator('.kds-table')).toHaveCSS('font-size', '40px')
-  await expect(ticket('T1').locator('.kds-qty')).toHaveCSS('font-size', '28px')
-  await expect(ticket('T1').locator('.kds-item')).toHaveCSS('font-size', '22px')
+  await expect(ticket('T1').locator('.kds-table')).toHaveCSS('font-size', '24px')
+  await expect(ticket('T1').locator('.kds-qty')).toHaveCSS('font-size', '22px')
+  await expect(ticket('T1').locator('.kds-item')).toHaveCSS('font-size', '18px')
   await expect(kitchen.getByTestId('stream-status')).toHaveText('Live')
 })
 
@@ -72,4 +72,33 @@ test('a new order sounds once, and the display works on a phone with thumb-sized
   await expectTapTarget(kitchen.getByRole('button', { name: /new-order sound/ }))
   await expectTapTargets(kitchen, '[data-testid="kitchen-view"] button')
   await expectNoSidewaysScroll(kitchen)
+})
+
+test('long table labels and dish names wrap inside a compact ticket on desktop and narrow phones', async () => {
+  const label = 'E2E-IPHSM-Long-Table-Label';
+  await kitchen.route('**/api/v1/staff/outlets/*/queue', async route => {
+    const response = await route.fetch()
+    const data = await response.json()
+    await route.fulfill({ response, json: { ...data, lines: data.lines.map((line: Record<string, unknown>) => ({
+      ...line, table_label: label, item_name: 'Roasted vegetables with a very long seasonal dish name',
+    })) } })
+  })
+  await kitchen.reload()
+  const card = kitchen.getByTestId('ticket').first()
+  await expect(card.locator('.kds-table')).toHaveText(label)
+  for (const width of [1280, 768, 390, 320]) {
+    await kitchen.setViewportSize({ width, height: 844 })
+    await expectNoSidewaysScroll(kitchen)
+    for (const selector of ['.kds-table', '.kds-ref', '.kds-item', '.kds-age']) {
+      const contained = await card.locator(selector).first().evaluate(element => {
+        const bounds = element.getBoundingClientRect()
+        const parent = element.closest('[data-testid="ticket"]')!.getBoundingClientRect()
+        return bounds.left >= parent.left && bounds.right <= parent.right && element.scrollWidth <= element.clientWidth + 1
+      })
+      expect(contained).toBe(true)
+    }
+    await expectTapTarget(card.getByTestId('ticket-line'))
+    await expectTapTarget(card.getByTestId('ticket-all'))
+    await expect(kitchen.locator('.staff-topbar h1')).toHaveCSS('font-family', await card.locator('.kds-item').evaluate(e => getComputedStyle(e).fontFamily))
+  }
 })

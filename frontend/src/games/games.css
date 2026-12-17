@@ -10,6 +10,7 @@
 .games-button.primary{background:var(--brand);color:#fff}
 .games-button.wide{width:100%;min-height:52px;font-size:15px}
 .games-button.small{margin-left:8px}
+.games-choices{display:grid;gap:8px}
 .games-button.reaction{font-size:22px;padding:0 10px;border-color:#ebe8df}
 .games-name-form label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}
 .games-name-form input{width:100%;min-height:44px;padding:0 12px;border:1px solid #cfd4cc;border-radius:10px;font-size:16px}

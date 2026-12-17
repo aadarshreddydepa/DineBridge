@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, call, closeAll, expectNoProblems, allowOn, blankPage, openView, seedTenant, staffPage, tableOf, type Tenant } from '../support/world'
+import { PHONE, call, closeAll, expectNoProblems, expectNoSidewaysScroll, allowOn, blankPage, openView, seedTenant, staffPage, tableOf, type Tenant } from '../support/world'
 
 let tenant: Tenant
 test.beforeAll(() => { tenant = seedTenant() })
@@ -72,4 +72,30 @@ test('someone removed from the team can sign in but sees only that they have no 
   expect(signOut!.height).toBeGreaterThanOrEqual(44)
   await page.getByTestId('no-access-sign-out').click()
   await expect(page.locator('.staff-login-form')).toBeVisible()
+})
+
+test('the narrow staff workspace resets scroll and returns keyboard focus when an overlay closes', async ({ browser }) => {
+  const manager = await staffPage(browser, tenant, 'manager', { width: 320, height: 650 })
+  await openView(manager, 'Settings')
+  await expectNoSidewaysScroll(manager)
+  await manager.getByRole('link', { name: 'Tax and billing' }).click()
+  await expect.poll(() => manager.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+
+  const more = manager.getByTestId('bar-more')
+  await more.click()
+  await expect(manager.getByTestId('more-menu')).toBeVisible()
+  await manager.keyboard.press('Escape')
+  await expect(manager.getByTestId('more-menu')).toBeHidden()
+  await expect(more).toBeFocused()
+
+  await manager.getByTestId('bar-tables').click()
+  await expect(manager.getByRole('heading', { name: 'Tables', level: 1 })).toBeFocused()
+  await expect.poll(() => manager.evaluate(() => window.scrollY)).toBe(0)
+  const add = manager.getByRole('button', { name: 'Add table' })
+  await add.click()
+  const dialog = manager.getByRole('dialog', { name: 'Add dining table' })
+  await expect(dialog.getByRole('textbox', { name: 'Table name' })).toBeFocused()
+  await manager.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(add).toBeFocused()
 })

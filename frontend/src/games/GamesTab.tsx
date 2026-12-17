@@ -163,7 +163,9 @@ export default function GamesTab() {
       <h2>At your table</h2>
       <ul className="games-players" data-testid="table-players">{summary.table.players.map(player => <li key={player.player_id}>{player.nickname}{player.player_id === me.player_id ? ' (you)' : ''}</li>)}</ul>
       {summary.catalogue.length === 0 && !duelAvailable && <p className="games-off">No games are on offer right now.</p>}
-      {summary.catalogue.map(entry => <button type="button" key={entry.game} className="games-button primary wide" data-testid={`start-${entry.game}`} disabled={busy} onClick={() => { setDismissed(''); void run(() => games.create(entry.game)) }}>Play {GAME_NAMES[entry.game] || entry.game}</button>)}
+      {!!summary.catalogue.length && <div className="games-choices">
+        {summary.catalogue.map(entry => <button type="button" key={entry.game} className="games-button primary wide" data-testid={`start-${entry.game}`} disabled={busy} onClick={() => { setDismissed(''); void run(() => games.create(entry.game)) }}>Play {GAME_NAMES[entry.game] || entry.game}</button>)}
+      </div>}
       {duelAvailable && <section aria-label="Quiz Duel challenges" className="games-duel-lobby">
         <h3>Quiz Duel</h3>
         {summary.versus.challenge ? <div className="games-row">

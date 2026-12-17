@@ -3,7 +3,7 @@ import { Bell, BellOff, ChefHat, MoreHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../api'
 import StaffModal from '../StaffModal'
 import type { Act, QueueLine, Tasks } from './types'
-import { ageSeconds, firstName, type Urgency } from './time'
+import { ageLabel, ageSeconds, firstName, type Urgency } from './time'
 
 type Ticket = {
   orderId: string; tableLabel: string; displayRef: string; releasedAt: string; staffOrder: boolean
@@ -106,7 +106,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
   const warnAfter = tasks?.timings.DELIVERY_WARN_SECONDS ?? 120
   return <section className="kds" data-testid="kitchen-view" aria-busy={!tasks}>
     <header className="kds-head">
-      <div><span className="staff-kicker">KITCHEN DISPLAY</span><h2>{tickets.length} {tickets.length === 1 ? 'ticket' : 'tickets'}</h2></div>
+      <h2>{tickets.length} {tickets.length === 1 ? 'ticket' : 'tickets'}</h2>
       <div className="kds-head-actions">
         <span className="staff-muted" data-testid="stream-status">{streamLive ? 'Live' : 'Updates every 10 seconds'}</span>
         <button type="button" className="tap" onClick={alert.toggle} aria-pressed={!alert.muted} aria-label={alert.muted ? 'Turn the new-order sound on' : 'Turn the new-order sound off'}>{alert.muted ? <BellOff size={20} /> : <Bell size={20} />}</button>
@@ -114,11 +114,13 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
     </header>
     {tickets.length ? <div className="kds-grid">{tickets.map(ticket => {
       const startable = ticket.lines.some(line => line.queued_qty > 0)
-      return <article className={`kds-ticket ${ticketUrgency(ticket, now)}`} data-testid="ticket" key={ticket.orderId}>
+      const urgency = ticketUrgency(ticket, now)
+      return <article className={`kds-ticket ${urgency}`} data-testid="ticket" key={ticket.orderId}>
         <button type="button" className="kds-ticket-head" onClick={() => { if (!ticket.seen) void act(() => api.post(`/api/v1/staff/orders/${ticket.orderId}/seen`, {})) }}>
           <strong className="kds-table">{ticket.tableLabel}</strong>
-          <span className="kds-ref">Order {ticket.displayRef}{!ticket.seen && <b className="kds-tag new">New</b>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
-          <span className="kds-age">{Math.floor(ageSeconds(ticket.releasedAt, now) / 60)} min{ticket.dueAt ? ` · due ${clock(ticket.dueAt)}` : ''}</span>
+          <span className="kds-tags">{!ticket.seen && <b className="kds-tag new">New</b>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
+          <span className="kds-ref">Order {ticket.displayRef}</span>
+          <span className="kds-age">{urgency === 'late' ? 'Overdue · ' : urgency === 'warn' ? 'Waiting · ' : ''}{ageLabel(ageSeconds(ticket.releasedAt, now))}{ticket.dueAt ? ` · due ${clock(ticket.dueAt)}` : ''}</span>
         </button>
         <ul className="kds-lines">{ticket.lines.map(line => <li key={line.line_id} className={cooking(line) ? '' : 'done'}>
           <div className="kds-line-row">

@@ -48,7 +48,7 @@ export default function OnlinePaymentSettings({ outletId, canEdit, reloadKey }: 
   if (!settings?.enabled) return error ? <p className="staff-alert error" role="alert">{error}</p> : null
   const account = settings.account
   const hook = account && new URL(apiUrl(account.webhook_path), window.location.origin).href
-  return <section className="staff-panel" aria-label="Online payment settings">
+  return <section className="staff-panel payment-settings" id="settings-online-payments" aria-label="Online payment settings">
     <div className="staff-panel-head"><h2>Online payments</h2></div>
     <p>{account ? `${account.label} · ${account.mode === 'LIVE' ? 'Live' : 'Test'}` : 'Razorpay is disconnected.'}</p>
     <p className="staff-muted">Payments and tips settle to the restaurant through its Razorpay account.</p>
@@ -91,9 +91,9 @@ export default function OnlinePaymentSettings({ outletId, canEdit, reloadKey }: 
           allow_part_payment: settings.allow_part_payment, tip_max_paise: maximum, tip_presets_bp: rates,
         }), 'Payment settings saved.')
       }}>
-        <label><input type="checkbox" checked={settings.online_payments === 'ON'} disabled={settings.billing_mode !== 'DINEBRIDGE'}
+        <label className="staff-check"><input type="checkbox" checked={settings.online_payments === 'ON'} disabled={settings.billing_mode !== 'DINEBRIDGE'}
           onChange={event => setSettings({ ...settings, online_payments: event.target.checked ? 'ON' : 'OFF' })} /> Let guests pay online</label>
-        <label><input type="checkbox" checked={settings.allow_part_payment}
+        <label className="staff-check"><input type="checkbox" checked={settings.allow_part_payment}
           onChange={event => setSettings({ ...settings, allow_part_payment: event.target.checked })} /> Allow part payments</label>
         <label>Tip presets (percent, separated by commas)<input value={presets} onChange={event => setPresets(event.target.value)} required /></label>
         <label>Maximum tip in rupees<input value={maxTip} onChange={event => setMaxTip(event.target.value)} inputMode="decimal" required /></label>

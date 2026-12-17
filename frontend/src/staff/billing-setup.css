@@ -1,19 +1,19 @@
 .bs-panel{grid-column:1/-1}
 .bs-columns{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(220px,1fr);gap:22px;align-items:start}
 .bs-form fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:14px}
-.bs-form label small,.bs-check small,.bs-rows small{display:block;margin-top:4px;font-size:12px;font-weight:400;color:#66736a}
-.bs-note{margin:0;font-size:13px;color:#66736a}
+.bs-form label small,.bs-check small,.bs-rows small{display:block;margin-top:4px;font-size:12px;font-weight:400;color:#55617a}
+.bs-note{margin:0;font-size:13px;color:#55617a}
 .bs-warning,.bs-notice{margin:0;padding:12px 14px;border-radius:12px;background:#fdf3e1;border:1px solid #f0d9a8;font-size:13px;line-height:1.5;color:#5d4a1c}
 .bs-notice{display:grid;gap:10px}
 .bs-notice p{margin:0}
 .bs-choices{display:grid;gap:8px}
 /* .bs-panel in front: staff.css is imported after this file and styles every label and input of a staff form. */
 .bs-panel .bs-choices label,.bs-panel label.bs-check{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin:0;cursor:pointer}
-.bs-panel .bs-choices label{padding:10px 12px;border:1px solid #e3e6dc;border-radius:12px}
-.bs-panel .bs-choices label.chosen{border-color:#263b32;background:#f3f6ef}
+.bs-panel .bs-choices label{padding:10px 12px;border:1px solid #e1e5ef;border-radius:12px}
+.bs-panel .bs-choices label.chosen{border-color:#17213b;background:#f5f6fa}
 .bs-panel .bs-form label{margin:0}
 .bs-panel .bs-choices input,.bs-panel .bs-check input{display:block;width:20px;height:20px;margin:2px 0 0;padding:0;flex:none}
-.bs-choices small{display:block;font-size:12px;color:#66736a}
+.bs-choices small{display:block;font-size:12px;color:#55617a}
 .bs-rows{display:grid;gap:8px}
 .bs-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
 .bs-panel .bs-row input{margin-top:0}

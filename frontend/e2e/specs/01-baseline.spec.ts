@@ -12,6 +12,9 @@ test('a staff member signs in through the form and signs out again', async ({ br
   const page = await blankPage(browser)
   allowOn(page, /^401 GET \/api\/v1\/staff\/(me|outlets)$/)   // nobody is signed in yet: the portal asks, is refused, and shows the form
   await page.goto('/staff')
+  await page.getByRole('button', { name: 'Show password' }).click()
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text')
+  await page.getByRole('button', { name: 'Hide password' }).click()
   await page.fill('.staff-login-form input[type=email]', tenant.staff.owner.email)
   await page.fill('.staff-login-form input[type=password]', tenant.password)
   await page.click('.staff-login-form button.staff-primary')
