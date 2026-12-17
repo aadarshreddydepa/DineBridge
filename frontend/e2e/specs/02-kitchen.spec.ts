@@ -21,6 +21,9 @@ test('a ticket shows the table, quantity, dish and note large enough to read fro
   await orderByApi(guest, tenant, { quantity: 2, notes: 'No onion, allergy' })
   await expect(ticket('T1')).toBeVisible({ timeout: 5_000 })
   await expect(ticket('T1').locator('.kds-qty')).toHaveText('2')
+  const seen = ticket('T1').getByRole('button', { name: /Mark .* as seen/ })
+  await seen.click()
+  await expect(seen).toHaveCount(0)
   await expect(ticket('T1').locator('.kds-item')).toContainText('Paneer Tikka')
   await expect(ticket('T1').locator('.kds-note')).toHaveText('No onion, allergy')
   await expect(ticket('T1').locator('.kds-table')).toHaveCSS('font-size', '24px')
@@ -51,7 +54,21 @@ test('part of a line can be moved with the stepper', async ({ browser }) => {
   await kitchen.getByRole('button', { name: 'One more' }).click()
   await expect(kitchen.getByTestId('partial-amount')).toHaveText('2')
   await kitchen.getByRole('button', { name: 'Start 2' }).click()
-  await expect(ticket('T2').locator('.kds-stage')).toHaveText('1 to start')
+  await expect(ticket('T2').locator('.kds-stage')).toHaveText('1 to start · 2 cooking')
+  await expect(kitchen.getByTestId('nav-kitchen').locator('b')).toHaveText('1')
+  const filters = kitchen.getByRole('group', { name: 'Filter kitchen tickets' })
+  for (const name of ['Cooking', 'To start', 'All tickets']) {
+    const filter = filters.getByRole('button', { name: new RegExp(name) })
+    await filter.click()
+    await expect(filter).toHaveAttribute('aria-pressed', 'true')
+    await expect(ticket('T2')).toBeVisible()
+  }
+  const sound = kitchen.getByRole('button', { name: /new-order sound/ })
+  const enabled = await sound.getAttribute('aria-pressed')
+  await sound.click()
+  await expect(sound).not.toHaveAttribute('aria-pressed', enabled!)
+  await sound.click()
+  await expect(sound).toHaveAttribute('aria-pressed', enabled!)
 })
 
 test('a new order sounds once, and the display works on a phone with thumb-sized controls', async ({ browser }) => {

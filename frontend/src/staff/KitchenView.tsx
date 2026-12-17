@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, BellOff, ChefHat, MoreHorizontal, Undo2 } from 'lucide-react'
+import { Bell, BellOff, ChefHat, Clock3, CookingPot, HandPlatter, ListOrdered, MoreHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../api'
 import StaffModal from '../StaffModal'
 import type { Act, QueueLine, Tasks } from './types'
@@ -15,7 +15,7 @@ const cooking = (line: QueueLine) => line.queued_qty + line.preparing_qty
 
 // One ticket per order. The queue is already first in, first out by release time, and a Map keeps
 // that order. An order with nothing left to cook leaves the board: it is at the pass.
-function ticketsOf(queue: QueueLine[]): Ticket[] {
+export function ticketsOf(queue: QueueLine[]): Ticket[] {
   const byOrder = new Map<string, Ticket>()
   for (const line of queue) {
     const ticket = byOrder.get(line.order_id) || {
@@ -103,31 +103,54 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
   }
 
   const tickets = ticketsOf(queue)
+  const [filter, setFilter] = useState('All tickets')
+  const stages = [
+    { label: 'All tickets', icon: ListOrdered, rows: tickets },
+    { label: 'To start', icon: Clock3, rows: tickets.filter(ticket => ticket.lines.some(line => line.queued_qty > 0)) },
+    { label: 'Cooking', icon: CookingPot, rows: tickets.filter(ticket => ticket.lines.some(line => line.preparing_qty > 0)) },
+  ]
+  const active = stages.find(stage => stage.label === filter) ?? stages[0]
+  const deliveries = tasks?.deliveries ?? []
   const warnAfter = tasks?.timings.DELIVERY_WARN_SECONDS ?? 120
   return <section className="kds" data-testid="kitchen-view" aria-busy={!tasks}>
     <header className="kds-head">
-      <h2>{tickets.length} {tickets.length === 1 ? 'ticket' : 'tickets'}</h2>
+      <h2>Kitchen board</h2>
       <div className="kds-head-actions">
         <span className="staff-muted" data-testid="stream-status">{streamLive ? 'Live' : 'Updates every 10 seconds'}</span>
-        <button type="button" className="tap" onClick={alert.toggle} aria-pressed={!alert.muted} aria-label={alert.muted ? 'Turn the new-order sound on' : 'Turn the new-order sound off'}>{alert.muted ? <BellOff size={20} /> : <Bell size={20} />}</button>
+        <button type="button" className="tap" onClick={alert.toggle} aria-pressed={!alert.muted} aria-label={alert.muted ? 'Turn the new-order sound on' : 'Turn the new-order sound off'}>{alert.muted ? <BellOff size={20} /> : <Bell size={20} />}<span>{alert.muted ? 'Sound off' : 'Sound on'}</span></button>
       </div>
     </header>
-    {tickets.length ? <div className="kds-grid">{tickets.map(ticket => {
+    <div className="kds-layout">
+      <section className="kds-prep" aria-label="Preparation">
+        <div className="kds-filters" role="group" aria-label="Filter kitchen tickets">
+          {stages.map(({ label, icon: Icon, rows }) => <button type="button" key={label}
+            aria-pressed={label === filter} onClick={() => setFilter(label)}>
+            <Icon size={18} aria-hidden /><span>{label}</span><b>{rows.length}</b>
+          </button>)}
+        </div>
+    {active.rows.length ? <div className="kds-grid">{active.rows.map(ticket => {
       const startable = ticket.lines.some(line => line.queued_qty > 0)
       const urgency = ticketUrgency(ticket, now)
       return <article className={`kds-ticket ${urgency}`} data-testid="ticket" key={ticket.orderId}>
-        <button type="button" className="kds-ticket-head" onClick={() => { if (!ticket.seen) void act(() => api.post(`/api/v1/staff/orders/${ticket.orderId}/seen`, {})) }}>
+        <header className="kds-ticket-head">
           <strong className="kds-table">{ticket.tableLabel}</strong>
-          <span className="kds-tags">{!ticket.seen && <b className="kds-tag new">New</b>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
-          <span className="kds-ref">Order {ticket.displayRef}</span>
+          <span className="kds-tags">{!ticket.seen && <button type="button" className="kds-seen" disabled={busy}
+            aria-label={`Mark ${ticket.displayRef} as seen`}
+            onClick={() => void act(() => api.post(`/api/v1/staff/orders/${ticket.orderId}/seen`, {}))}>Mark seen</button>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
+          <span className="kds-ref">{!ticket.seen && <b className="kds-tag new">New</b>} Order {ticket.displayRef}</span>
           <span className="kds-age">{urgency === 'late' ? 'Overdue · ' : urgency === 'warn' ? 'Waiting · ' : ''}{ageLabel(ageSeconds(ticket.releasedAt, now))}{ticket.dueAt ? ` · due ${clock(ticket.dueAt)}` : ''}</span>
-        </button>
+        </header>
         <ul className="kds-lines">{ticket.lines.map(line => <li key={line.line_id} className={cooking(line) ? '' : 'done'}>
           <div className="kds-line-row">
-            <button type="button" className="kds-line" data-testid="ticket-line" disabled={busy || !cooking(line)} onClick={() => tapLine(line)} onPointerDown={() => pressStart(line)} onPointerUp={() => window.clearTimeout(pressTimer.current)} onPointerLeave={() => window.clearTimeout(pressTimer.current)}>
+            <button type="button" className="kds-line" data-testid="ticket-line" disabled={busy || !cooking(line)} onClick={() => tapLine(line)} onPointerDown={() => pressStart(line)} onPointerUp={() => window.clearTimeout(pressTimer.current)} onPointerLeave={() => window.clearTimeout(pressTimer.current)} onPointerCancel={() => window.clearTimeout(pressTimer.current)}>
               <span className="kds-qty">{cooking(line) || line.ready_qty}</span>
               <span className="kds-item">{line.item_name}<small>{line.variant_name}</small>{line.modifiers.map(modifier => <small key={modifier.group_name + modifier.option_name}>+ {modifier.option_name}</small>)}</span>
-              <span className="kds-stage">{line.queued_qty > 0 ? `${line.queued_qty} to start` : line.preparing_qty > 0 ? `${line.preparing_qty} cooking` : 'At the pass'}</span>
+              <span className="kds-stage">{[
+                line.queued_qty > 0 && `${line.queued_qty} to start`,
+                line.preparing_qty > 0 && `${line.preparing_qty} cooking`,
+                line.ready_qty > 0 && `${line.ready_qty} at the pass`,
+              ].filter(Boolean).join(' · ')}</span>
+              {!!cooking(line) && <span className="kds-line-action">{line.queued_qty ? 'Start' : 'Ready'}</span>}
             </button>
             {unitsToMove(line) > 1 && <button type="button" className="tap" disabled={busy} onClick={() => openPartial(line)} aria-label={`Move only some of ${line.item_name}`}><MoreHorizontal size={20} /></button>}
           </div>
@@ -135,26 +158,32 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
         </li>)}</ul>
         <button type="button" className="kds-all" data-testid="ticket-all" disabled={busy} onClick={() => void moveTicket(ticket, startable ? 'PREPARING' : 'READY')}>{startable ? 'Start all' : 'All ready'}</button>
       </article>
-    })}</div> : <div className="staff-empty"><ChefHat size={32} /><h3>All clear in the kitchen</h3><p>New orders show up here on their own.</p></div>}
+    })}</div> : tickets.length ? <div className="staff-empty" role="status">
+      <p>No tickets match this filter.</p>
+      <button type="button" className="staff-secondary" onClick={() => setFilter('All tickets')}>Show all tickets</button>
+    </div> : <div className="staff-empty"><ChefHat size={32} /><h3>All clear in the kitchen</h3><p>New orders show up here on their own.</p></div>}
 
+      </section>
     <section className="kds-pass" data-testid="pass">
-      <h3>At the pass</h3>
-      {tasks?.deliveries.length ? <ul>{tasks.deliveries.map(task => {
+      <h3><HandPlatter size={20} /> At the pass <b>{deliveries.length}</b></h3>
+      {deliveries.length ? <ul>{deliveries.map(task => {
         const waited = ageSeconds(task.created_at, now)
         return <li key={task.id} className={!task.assigned_to_id && waited >= warnAfter ? 'late' : ''}>
           <strong>{task.table_label}</strong>
-          <span>{task.lines.map(line => `${line.ready_qty} × ${line.item_name}`).join(', ')}</span>
+          <time dateTime={task.created_at}><Clock3 size={14} /> {ageLabel(waited)}</time>
+          <div className="pass-items">{task.lines.map((line, index) => <span key={index}>{line.ready_qty} × {line.item_name}</span>)}</div>
           <em>{task.assigned_to_id ? `${firstName(task.assigned_to_name)}${task.status === 'ACKNOWLEDGED' ? ' is coming' : ''}` : 'No runner'}</em>
         </li>
       })}</ul> : <p className="staff-muted">Nothing is waiting to be carried.</p>}
     </section>
+    </div>
 
     {undoable && <div className="kds-undo" role="status" data-testid="undo-bar"><span>{undoable.label}</span><button type="button" onClick={() => void undo()}><Undo2 size={18} /> Undo</button></div>}
     {partial && <StaffModal title={`${partial.item_name}: how many?`} onClose={() => setPartial(null)}>
       <div className="kds-stepper">
-        <button type="button" className="tap" onClick={() => setAmount(Math.max(1, amount - 1))} aria-label="One fewer">−</button>
+        <button type="button" className="tap" onClick={() => setAmount(Math.max(1, amount - 1))} disabled={amount <= 1} aria-label="One fewer">−</button>
         <strong data-testid="partial-amount">{amount}</strong>
-        <button type="button" className="tap" onClick={() => setAmount(Math.min(unitsToMove(partial), amount + 1))} aria-label="One more">+</button>
+        <button type="button" className="tap" onClick={() => setAmount(Math.min(unitsToMove(partial), amount + 1))} disabled={amount >= unitsToMove(partial)} aria-label="One more">+</button>
       </div>
       <button type="button" className="staff-primary sf-wide" disabled={busy} onClick={() => { const line = partial; setPartial(null); void moveLine(line, amount) }}>{nextState(partial) === 'PREPARING' ? `Start ${amount}` : `${amount} ready`}</button>
     </StaffModal>}

@@ -1,6 +1,6 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowRight, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, MoreHorizontal, RefreshCw, Settings2, Store, UtensilsCrossed, Users, X } from 'lucide-react'
+import { ArrowRight, PanelLeftClose, PanelLeftOpen, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, MoreHorizontal, RefreshCw, Settings2, Store, UtensilsCrossed, Users, X } from 'lucide-react'
 import { api, ApiError } from './api'
 import type { Config, Order } from './types'
 import type { TaxCategory } from './billing/types'
@@ -16,7 +16,7 @@ import BillsList from './staff/BillsList'
 import OnlinePaymentHistory from './staff/OnlinePaymentHistory'
 import FloorView from './staff/FloorView'
 import GateSetting from './staff/GateSetting'
-import KitchenView from './staff/KitchenView'
+import KitchenView, { ticketsOf } from './staff/KitchenView'
 import NoAccess from './staff/NoAccess'
 import { VIEW_LABEL, landingView, pathOfView, rememberView, resolveView, splitForBar, viewFromPath, viewsFor } from './staff/roles'
 import StaffOrder from './staff/StaffOrder'
@@ -95,6 +95,18 @@ export default function StaffApp() {
   const [outlets, setOutlets] = useState<Outlet[]>([])
   const [outletId, setOutletId] = useState('')
   const [reportRoute, setReportRoute] = useState(reportLocation)
+  const [manualRefresh, setManualRefresh] = useState(false)
+  const [compact, setCompact] = useState(() => {
+    try {
+      const saved = localStorage.getItem('dinebridge:compact-sidebar')
+      if (saved !== null) return saved === 'true'
+    } catch { /* Storage is optional. */ }
+    return window.matchMedia('(max-width: 820px)').matches
+  })
+  function toggleSidebar() {
+    setCompact(!compact)
+    try { localStorage.setItem('dinebridge:compact-sidebar', String(!compact)) } catch { /* Session only. */ }
+  }
   const [reportsExpanded, setReportsExpanded] = useState(true)
   const [section, setSectionState] = useState<View>(() => viewFromPath(window.location.pathname) || 'floor')
   const [moreOpen, setMoreOpen] = useState(false)
@@ -257,7 +269,13 @@ export default function StaffApp() {
       setError((failure as Error).message)
     }
   }
-  async function refresh(id: string, quiet = false) {
+  async function refreshWorkspace() {
+    setManualRefresh(true)
+    try {
+      await refresh(outletId, true, true)
+    } finally { setManualRefresh(false) }
+  }
+  async function refresh(id: string, quiet = false, notify = false) {
     const seq = ++refreshSeq.current
     refreshing.current += 1
     try {
@@ -285,6 +303,7 @@ export default function StaffApp() {
       if (!quiet) setError('')
       const selected = outlets.find(entry => entry.id === id)
       if (shownNow.current === 'menu' && selected?.roles.some(role => role === 'OWNER' || role === 'MANAGER')) await loadCatalogue(id)
+      if (notify && id === outletNow.current && seq === refreshSeq.current) setNotice('Workspace refreshed.')
     } catch (failure) {
       // A revoked or expired session: return to sign-in instead of repeating an error every poll.
       if ((failure as ApiError).status === 401) { setUser(null); return }
@@ -392,12 +411,47 @@ export default function StaffApp() {
   const icons: Record<View, typeof Store> = { floor: Store, kitchen: ChefHat, waiter: ConciergeBell, tables: ClipboardList, menu: MenuIcon, reports: BarChart3, settings: Settings2, account: Users }
   const nav = views.map(view => ({ id: view, label: view === 'account' && canManage ? 'Team' : VIEW_LABEL[view], icon: icons[view] }))
   const { bar, more } = splitForBar(nav)
+  const kitchenCount = ticketsOf(queue).length
+  const sidebarLabel = compact ? 'Expand sidebar' : 'Collapse sidebar'
 
   return <StaffToastContext.Provider value={{ error, notice, dismissError: () => setError(''), dismissNotice: () => setNotice('') }}>
-    <div className="staff-app"><aside className="staff-sidebar"><div className="staff-sidebar-brand"><div><BrandMark /></div><span>DineBridge<small>Restaurant portal</small></span></div><div className="staff-sidebar-label">WORKSPACE</div><nav aria-label="Staff workspace">{nav.map(entry => <Fragment key={entry.id}><button type="button" data-testid={`nav-${entry.id}`} aria-label={entry.label} aria-expanded={entry.id === 'reports' ? shown === 'reports' && reportsExpanded : undefined} aria-controls={entry.id === 'reports' && shown === 'reports' && reportsExpanded ? 'report-submodules' : undefined} aria-current={shown === entry.id ? "page" : undefined} className={shown === entry.id ? 'active' : ''} onClick={() => entry.id === 'reports' && shown === 'reports' ? setReportsExpanded(value => !value) : setSection(entry.id)}><entry.icon size={18} /><span>{entry.label}</span>{entry.id === 'reports' && <ChevronDown aria-hidden="true" size={15} className={shown === 'reports' && reportsExpanded ? 'report-module-chevron expanded' : 'report-module-chevron'} />}{entry.id === 'kitchen' && queue.length > 0 && <b aria-hidden="true">{queue.length}</b>}</button>{entry.id === 'reports' && shown === 'reports' && reportsExpanded &&
-      <ReportNavigation compact query={reportQuery(reportRoute.filters)} name={reportRoute.name} onNavigate={navigateReport} />}
-    </Fragment>)}</nav><div className="staff-sidebar-bottom"><div className="staff-user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div><div><strong>{user.full_name || 'Team member'}</strong><small>{user.email}</small></div><button onClick={() => void logout()} aria-label="Sign out"><LogOut size={17} /></button></div></aside>
-    <div className="staff-workspace"><header className="staff-topbar"><h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1><div className="staff-top-actions"><span className="sync-indicator" data-live={streamLive} title={streamLive ? 'Receiving live updates' : 'Checking for updates every 10 seconds'}>{streamLive ? 'Live' : 'Polling'}</span><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div><button className="staff-refresh" onClick={() => void refresh(outletId)} aria-label="Refresh workspace"><RefreshCw size={18} /></button></div></header>
+    <div className="staff-app" data-compact-sidebar={compact}>
+      <aside className="staff-sidebar">
+        <div className="sidebar-heading">
+          <div className="staff-sidebar-brand"><div><BrandMark /></div><span>DineBridge<small>Restaurant portal</small></span></div>
+          <button type="button" className="sidebar-toggle" onClick={toggleSidebar} aria-controls="workspace-navigation"
+            aria-expanded={!compact} aria-label={sidebarLabel} title={sidebarLabel}>
+            {compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+          </button>
+        </div>
+        <div className="staff-sidebar-label">WORKSPACE</div>
+        <nav id="workspace-navigation" aria-label="Staff workspace">{nav.map(entry => {
+          const current = shown === entry.id
+          const reports = entry.id === 'reports'
+          const subnav = reports && current && reportsExpanded && !compact
+          return <Fragment key={entry.id}>
+            <button type="button" data-testid={`nav-${entry.id}`} aria-label={entry.label}
+              title={compact ? entry.label : undefined} aria-expanded={reports && !compact ? subnav : undefined}
+              aria-controls={subnav ? 'report-submodules' : undefined} aria-current={current ? 'page' : undefined}
+              className={current ? 'active' : ''} onClick={() => {
+                if (!reports || !current) setSection(entry.id)
+                else if (compact) { toggleSidebar(); setReportsExpanded(true) }
+                else setReportsExpanded(value => !value)
+              }}>
+              <entry.icon size={19} /><span>{entry.label}</span>
+              {reports && !compact && <ChevronDown aria-hidden="true" size={15} className={subnav ? 'report-module-chevron expanded' : 'report-module-chevron'} />}
+              {entry.id === 'kitchen' && kitchenCount > 0 && <b aria-hidden="true">{kitchenCount}</b>}
+            </button>
+            {subnav && <ReportNavigation compact query={reportQuery(reportRoute.filters)} name={reportRoute.name} onNavigate={navigateReport} />}
+          </Fragment>
+        })}</nav>
+        <div className="staff-sidebar-bottom">
+          <div className="staff-user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div>
+          <div><strong>{user.full_name || 'Team member'}</strong><small>{outlet?.roles.map(role => role[0] + role.slice(1).toLowerCase()).join(' · ') || 'Staff'}</small></div>
+          <button onClick={() => void logout()} aria-label="Sign out" title="Sign out"><LogOut size={17} /></button>
+        </div>
+      </aside>
+    <div className="staff-workspace"><header className="staff-topbar"><h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1><div className="staff-top-actions"><span className="sync-indicator" data-live={streamLive} title={streamLive ? 'Receiving live updates' : 'Checking for updates every 10 seconds'}>{streamLive ? 'Live' : 'Polling'}</span><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div>{shown !== 'reports' && <button className="staff-refresh" onClick={() => void refreshWorkspace()} disabled={manualRefresh || !outletId} aria-busy={manualRefresh} aria-label="Refresh workspace" title="Refresh workspace"><RefreshCw size={18} /></button>}</div></header>
       {!outlet && <div className="staff-empty">No active outlet is assigned to this staff account.</div>}
       {outlet && <main className="staff-main"><StaffToasts />
         {shown === 'floor' && <FloorView outlet={outlet} me={user} tables={tables} tasks={tasks} config={config} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}

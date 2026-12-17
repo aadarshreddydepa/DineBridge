@@ -496,3 +496,45 @@
   .staff-app .staff-sidebar { width: 224px; padding: 22px 14px; }
   .staff-app .staff-workspace { margin-left: 224px; }
 }
+
+/* Keep the same focusable toggle and links when changing navigation density. */
+.staff-app .sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 24px; }
+.staff-app .sidebar-heading .staff-sidebar-brand { padding: 0; font-size: var(--text-label); gap: 8px; }
+.staff-app .sidebar-heading .staff-sidebar-brand small { letter-spacing: normal; margin: 0; }
+.staff-app .sidebar-heading .staff-sidebar-brand > div { width: 36px; height: 36px; border-radius: 11px; }
+.sidebar-toggle { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 10px; border: none; color: #49635f; background: transparent; }
+.sidebar-toggle:hover { background: #ebf4f1; }
+.staff-app .staff-sidebar-bottom small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.staff-app .staff-sidebar > nav { min-height: 0; align-content: start; }
+@media (min-width: 601px) {
+  .staff-app[data-compact-sidebar=true] .staff-sidebar { width: 76px; padding: 16px 10px; }
+  .staff-app[data-compact-sidebar=true] .staff-workspace { margin-left: 76px; }
+  .staff-app[data-compact-sidebar=true] .sidebar-heading { justify-content: center; margin-bottom: 14px; }
+  .staff-app[data-compact-sidebar=true] :is(.staff-sidebar-brand,.staff-sidebar-label,.staff-sidebar nav button span,.staff-sidebar-bottom > div) { display: none; }
+  .staff-app[data-compact-sidebar=true] .staff-sidebar nav button { position: relative; padding: 0; justify-content: center; }
+  .staff-app[data-compact-sidebar=true] .staff-sidebar nav button b {
+    display: block; position: absolute; top: 0; right: 0; font-size: var(--text-caption); line-height: 16px; padding: 0 4px; min-width: 16px;
+  }
+  .staff-app[data-compact-sidebar=true] .staff-sidebar-bottom { justify-content: center; }
+  .staff-app[data-compact-sidebar=true] .report-module-picker { display: block; }
+}
+@media (min-width: 601px) and (max-width: 820px) {
+  .staff-app[data-compact-sidebar=false] .staff-sidebar { width: 206px; padding: 16px 9px; }
+  .staff-app[data-compact-sidebar=false] .staff-workspace { margin-left: 206px; }
+  .staff-app[data-compact-sidebar=false] .staff-sidebar :is(.staff-sidebar-brand > span,.staff-sidebar-label,nav button b,.report-module-chevron) { display: block; }
+  .staff-app[data-compact-sidebar=false] .staff-sidebar nav button { flex-direction: row; padding: 0 10px; gap: 10px; justify-content: flex-start; }
+  .staff-app[data-compact-sidebar=false] .staff-sidebar nav button span { font-size: var(--text-body); }
+  .staff-app[data-compact-sidebar=false] .staff-sidebar .report-subnav { display: grid; }
+}
+@media (prefers-reduced-motion:no-preference) and (min-width:821px) {
+  .staff-sidebar { transition: width .18s ease; }
+  .staff-workspace { transition: margin-left .18s ease; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .staff-refresh[aria-busy=true] svg { animation: workspace-refresh .9s linear infinite; }
+  @keyframes workspace-refresh { to { transform: rotate(360deg); } }
+}
+.staff-app .staff-sidebar-bottom small { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 901px) {
+  .kds-head-actions > .staff-muted { display: none; }
+}
