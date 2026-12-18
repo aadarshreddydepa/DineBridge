@@ -389,7 +389,7 @@ docker compose ps
 
 - **A table's QR code gives access to the whole table**: see "Security notes" above. A phone that scanned a free table also sees the visit of a party that is later moved to it.
 - **Alerts are in-app only.** A waiter whose phone is locked or whose tab is closed hears nothing; that is what the escalation times and the manager's "Needs attention" list are for.
-- **The browser tests are not part of CI.** They run against a local stack (`frontend/e2e/README.md`), in Chromium only; nobody has yet run a service on real phones.
+- The standard [browser tests](../tests/e2e/README.md) run in Chromium in CI. A service on real phones still needs verification.
 - **Undo is on the kitchen screen only**, for 10 seconds after one's own tap. The longer windows (2 minutes for one's own move, 15 minutes for a manager with a reason) and undoing a "served" are reachable only through the API.
 - **A deactivated member can still sign in**; they see a "no restaurant access" screen and nothing else.
 - **Merging two tables into one bill is not possible**; move one party, or settle two visits together at the counter.
