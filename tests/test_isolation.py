@@ -11,7 +11,7 @@ from api.billing import links, service as billing_service
 from api.billing.payments import PaymentService
 from api.db import all_rows, execute, one
 from api.errors import DomainError
-from db.migrate import connection_options
+from database.migrate import connection_options
 from tests import billing
 from tests.factory import make_staff, make_table, post, scan_and_order, set_ctx
 

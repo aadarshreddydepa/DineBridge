@@ -4,7 +4,7 @@
 .uv-cache
 __pycache__
 *.pyc
-db/tests
+database/tests
 docs
 node_modules
 dist
@@ -12,5 +12,6 @@ dist
 .local-demo-credentials.json
 .local-backups
 deploy/aws.env
-frontend/e2e/test-results
-frontend/e2e/playwright-report
+tests
+frontend
+uploads

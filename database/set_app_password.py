@@ -8,7 +8,7 @@ from psycopg import sql
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from db.migrate import connection_options  # noqa: E402  (also loads .env)
+from database.migrate import connection_options  # noqa: E402  (also loads .env)
 
 
 def set_password(conn, password, role="dinebridge_app"):

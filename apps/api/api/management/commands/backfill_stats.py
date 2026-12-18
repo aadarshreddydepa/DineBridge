@@ -7,7 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 from psycopg.rows import dict_row
 
 from api import report_rollups
-from db.migrate import connection_options
+from database.migrate import connection_options
 
 
 class Command(BaseCommand):

@@ -9,7 +9,7 @@ from psycopg.rows import dict_row
 
 from api import report_rollups
 from api.db import all_rows, one
-from db.migrate import connection_options
+from database.migrate import connection_options
 from tests.factory import make_restaurant, scan_and_order, set_ctx, staff_client
 
 
