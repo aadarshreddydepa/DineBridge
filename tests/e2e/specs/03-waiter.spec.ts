@@ -186,14 +186,25 @@ test('food plated after the waiter read the card is not marked served with it', 
   await expect(card.getByTestId('task-done')).toBeVisible()
   // The waiter is at the table with the biryani. The screen is held as it was (the next snapshot is
   // kept back), a soda is plated, and only then does the tap arrive.
-  await waiter.route('**/api/v1/staff/outlets/*/tasks', route => new Promise(resolve => setTimeout(resolve, 2_000)).then(() => route.continue()))
-  const second = await orderByApi(guest, tenant, { dish: 'Lime Soda' })
-  await makeReady(owner, second)
-  const served = waiter.waitForResponse(response => response.url().endsWith('/served'))
-  await card.getByTestId('task-done').click()
-  expect((await served).status()).toBe(200)
-  expect((await served).request().postDataJSON()).toEqual({ lines: { [first.lines[0].id]: 1 } })
-  await waiter.unroute('**/api/v1/staff/outlets/*/tasks')
+  const tasks = '**/api/v1/staff/outlets/*/tasks'
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await waiter.route(tasks, async route => {
+    await held
+    await route.continue()
+  })
+  try {
+    const second = await orderByApi(guest, tenant, { dish: 'Lime Soda' })
+    await makeReady(owner, second)
+    const served = waiter.waitForResponse(response => response.url().endsWith('/served'))
+    await card.getByTestId('task-done').click()
+    expect((await served).status()).toBe(200)
+    expect((await served).request().postDataJSON()).toEqual({ lines: { [first.lines[0].id]: 1 } })
+  } finally {
+    release()
+    // Let the held requests finish before Playwright removes interception.
+    await waiter.unrouteAll({ behavior: 'wait' })
+  }
   // The soda is still at the pass, as a new delivery nobody has answered.
   await expect(card).toContainText('1 × Lime Soda', { timeout: 8_000 })
   await expect(card).not.toContainText('Veg Biryani')

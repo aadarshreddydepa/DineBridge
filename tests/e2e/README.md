@@ -1,7 +1,7 @@
 # Browser tests
 
 Playwright tests of the guest menu and the staff portal, run in Chromium against a stack on this
-machine. CI runs the standard suite. Run it locally before opening a pull
+machine. CI runs the standard suite through the [split Docker gateway](../../docs/architecture.md#run-the-separate-portals-locally). For local testing use that setup and skip steps 1 and 2, or use Vite as shown below. Run it locally before opening a pull
 request that touches `frontend/` or a route the screens call, and say in the pull request that you did.
 
 ## Run
@@ -9,13 +9,13 @@ request that touches `frontend/` or a route the screens call, and say in the pul
 ```sh
 # 1. The stack, from the repository root (DJANGO_DEBUG=1 in .env: seeding is refused otherwise; see below)
 docker compose up -d --build db redis api worker
-docker compose run --rm ops python db/migrate.py
+docker compose run --rm ops python database/migrate.py
 
 # 2. The frontend dev server, in another terminal
 cd frontend && npm ci && npm run dev
 
 # 3. The tests
-cd frontend/e2e
+cd tests/e2e
 npm ci
 npx playwright install chromium     # once per machine
 npm test                            # about two minutes
