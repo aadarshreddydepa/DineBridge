@@ -1,0 +1,15 @@
+# Layer over compose.yaml before portals.yaml to use the built portals in place of Vite.
+services:
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.aws
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ":80"
+    ports:
+      - "127.0.0.1:5173:80"
+    volumes:
+      - media_data:/srv/uploads:ro

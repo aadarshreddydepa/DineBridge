@@ -1,0 +1,32 @@
+# Overlay for compose.aws.yaml. The web service remains the sole public entry point.
+services:
+  web:
+    build:
+      target: gateway
+    depends_on:
+      staff-portal:
+        condition: service_healthy
+      guest-portal:
+        condition: service_healthy
+  staff-portal:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.aws
+      target: staff-portal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/staff/floor"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  guest-portal:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.aws
+      target: guest-portal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/menu"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
