@@ -560,3 +560,136 @@
   .staff-setting-toggle::before { transition: background-color .15s; }
   .staff-setting-toggle > span { transition: transform .15s ease-out; }
 }
+
+/* Service and administration share the same workspace palette. */
+html[data-portal=staff] :is(.staff-app,.staff-login-page,.setup-page,.staff-no-access) {
+  --portal-primary:var(--action); --portal-ink:var(--ink); --portal-muted:var(--muted);
+  --portal-canvas:var(--canvas); --portal-surface:var(--paper); --portal-soft:var(--soft);
+  --portal-border:var(--line); --portal-focus:var(--highlight);
+  color:var(--ink); background:var(--canvas); font-variant-numeric:tabular-nums;
+}
+.staff-login-form-wrap { position:relative; }
+.staff-login-form-wrap .theme-toggle { position:absolute; top:12px; right:12px; }
+html[data-portal=staff] .staff-app :is(.staff-sidebar,.staff-topbar,.staff-mobile-nav,.staff-panel,.staff-outlet-identity,.report-chart) {
+  background:var(--paper); color:var(--ink); border-color:var(--line); box-shadow:none;
+}
+html[data-portal=staff] .staff-app :is(.staff-topbar h1,.staff-sidebar-brand,.staff-panel h2,.staff-sidebar-bottom strong) { color:var(--ink); }
+html[data-portal=staff] .staff-app :is(.staff-sidebar nav button,.staff-sidebar .report-subnav a,.staff-mobile-nav button,.sidebar-toggle) { color:var(--muted); }
+html[data-portal=staff] .staff-app :is(.staff-sidebar nav button:hover,.staff-sidebar .report-subnav a:hover,.sidebar-toggle:hover) { background:var(--soft); }
+html[data-portal=staff] .staff-app :is(.staff-sidebar nav button.active,.staff-mobile-nav button.active,.staff-sidebar .report-subnav a[aria-current=page],.staff-user-avatar) {
+  color:var(--highlight); background:var(--selection);
+}
+html[data-portal=staff] .staff-app .staff-sidebar nav button.active { box-shadow:inset 3px 0 var(--highlight); }
+html[data-portal=staff] body :is(.staff-sidebar-brand>div,.staff-primary:not(:disabled),.task-main,.kds-all,.staff-login-form button[type=submit],.staff-app .reports-export) {
+  background:var(--action); color:white; border-color:transparent;
+}
+html[data-portal=staff] .staff-app .report-module-head { background:none; color:var(--ink); padding:0; }
+html[data-portal=staff] .staff-app .report-module-head :is(p,.report-breadcrumb) { color:var(--muted); }
+html[data-portal=staff] .staff-app .report-module-head button.staff-secondary { background:var(--soft); color:var(--ink); border-color:var(--line); }
+html[data-portal=staff] .staff-app .floor-toolbar [role=group] { flex-wrap:wrap; background:var(--soft); }
+html[data-portal=staff] .staff-app .floor-toolbar button { color:var(--muted); min-width:46px; flex-shrink:0; }
+html[data-portal=staff] .staff-app .floor-toolbar button[aria-pressed=true] { color:var(--highlight); background:var(--paper); }
+html[data-portal=staff] .staff-app .floor-counts .occupancy,
+html[data-portal=staff] .staff-app .report-headlines>div:first-child {
+  background:linear-gradient(125deg,#292929,#0c0c0c); border:1px solid #414141; color:white;
+}
+html[data-portal=staff] .staff-app :is(.report-headlines>div:first-child,.floor-counts .occupancy) :is(strong,span,small,svg) { color:white; }
+html[data-portal=staff] .staff-app .report-bar-fill:not(.negative) { background:var(--chart-color,var(--series)); }
+html[data-portal=staff] .staff-app .report-trend-selection input { accent-color:var(--series); }
+@media screen {
+  html[data-theme=dark] .staff-login-aside { background:linear-gradient(145deg,#272727,#080808); color:white; }
+  html[data-theme=dark] :is(.staff-login-form-wrap,.staff-login-form,.staff-app .staff-workspace,.staff-app .staff-main,.staff-app .floor,.staff-app .kds,.staff-app .waiter) {
+    background:var(--canvas); color:var(--ink);
+  }
+  html[data-theme=dark] body :is(.staff-login-form,.staff-login-aside,.staff-app,.staff-modal,.staff-no-access,.setup-page)
+  :is(h1,h2,h3,h4,.staff-sidebar-brand,.staff-outlet-identity strong,.staff-panel-head strong,.staff-user-avatar,.staff-form label,.staff-check,
+    .table-card-main strong,.menu-category-card strong,.menu-item-head h3,.sheet-heading,.task-table,.task-what,.kds-table,.kds-line,
+    .kds-item,.kds-stepper,.kds-age,.report-chart strong,.report-chart h3,.report-filter-heading strong,.report-empty-state strong) { color:var(--ink); }
+  html[data-theme=dark] body :is(.staff-login-page,.staff-app,.staff-modal,.setup-page,.staff-no-access)
+  :is(.staff-muted,.staff-kicker,.staff-sidebar-label,.staff-sidebar-brand small,.staff-sidebar-bottom small,.staff-outlet-identity small,
+    .staff-login-footer,.staff-login-form p,.staff-optional,.table-card-main small,.menu-category-card small,.staff-empty,.sf-hint,.task-age,
+    .kds-ref,.kds-stage,.attention-row small,.setting-row small,.staff-form small,.report-chart p,.report-chart small,.report-trend-selection label,
+    .report-filter-heading span,.report-applied-range,.report-nav-label,.reports-totals span,.report-item-status,.reports-actions small) { color:var(--muted); }
+  html[data-theme=dark] body .staff-app :is(.staff-modal,.staff-modal-head,.staff-more,.staff-modal-actions,.staff-secondary,.staff-refresh,
+    .table-card,.menu-category-card,.menu-item-card,.menu-image-lightbox button,.staff-outlet-options button,.staff-settings-links a,
+    .floor-counts>div:not(.occupancy),.attention-row,.task-card,.task-minor,.table-search,.compact-toggle,.kds-ticket,.kds-line,.kds-pass,
+    .sheet-order,.waiter-table,.waiter-chips button,.waiter-tabs button,.gate-choices label,.duty-switch,.assign-option,.table-checklist label,
+    .staff-order,.staff-order-bar,.order-summary,.staff-order-basket,.visit-summary,.visit-order,.merchant-test-panel,.merchant-test-order,
+    .reports-controls,.reports-filters,.report-module-picker,.report-filter-toggle,.report-empty-state,.reports-detail,.report-donut>div,
+    .reports-totals>div,.report-headlines>div:not(:first-child),.report-secondary>div,.report-shortcuts button,.reports-item-toolbar,.reports-table,
+    .reports-detail-table,.report-loading,.report-single-period) {
+    background:var(--paper); color:var(--ink); border-color:var(--line); box-shadow:none;
+  }
+  html[data-theme=dark] .staff-app :is(.floor-tile,.floor-tile:not(.free)) {
+    --state:#a7b0ff; background:color-mix(in srgb,var(--state) 9%,#101010); color:var(--ink);
+    border:1px solid color-mix(in srgb,var(--state) 35%,#161616); box-shadow:none;
+  }
+  html[data-theme=dark] .staff-app .floor-tile.free { --state:#adadb6; border-style:dashed; background:#181818; }
+  html[data-theme=dark] .staff-app .floor-tile:is(.waiting-for-confirmation,.calling) { --state:#ffc577; }
+  html[data-theme=dark] .staff-app .floor-tile.food-ready { --state:#82d4ed; }
+  html[data-theme=dark] .staff-app .floor-tile:is(.checkout,.bill-requested) { --state:#d7a2ff; }
+  html[data-theme=dark] .staff-app .floor-tile :is(span,strong) { color:var(--ink); }
+  html[data-theme=dark] .staff-app .floor-tile :is(em,.table-plan) { color:var(--state); background:none; }
+  html[data-theme=dark] .staff-app .floor-tile:hover { border-color:var(--state); }
+  html[data-theme=dark] .staff-app :is(.staff-primary:disabled,.staff-settings-links a:hover,.staff-secondary:hover,.task-minor:hover,.kds-ticket-head,
+    .kds-pass,.kds-qty,.kds-line-action,.report-bar-track,.report-filter-notice,.report-empty-state svg,.reports-panel th,.reports-panel tbody tr:hover,
+    .staff-order .app,.staff-order .main-shell,.staff-order .menu-section,.sheet-state,.sidebar-toggle:hover) {
+    background:var(--soft); color:var(--ink); border-color:var(--line);
+  }
+  html[data-theme=dark] body .staff-app :is(.report-shortcuts button[aria-checked=true],.staff-settings-links a:focus,.table-card.selected,
+    .gate-choices label.chosen,.waiter-chips button.active,.waiter-tabs button.active,.kds-filters button[aria-pressed=true],.task-main.take,
+    .sync-indicator[data-live=true],.menu-category-mark,.task-main.done,.staff-alert.success) { background:var(--selection); color:var(--highlight); border-color:var(--highlight); }
+  html[data-theme=dark] body .staff-app :is(.attention-row.late,.kds-ticket.late .kds-ticket-head,.kds-ticket.warn .kds-ticket-head,.kds-note) {
+    background:#382617; color:#ffda9c; border-color:#77552a;
+  }
+  html[data-theme=dark] .staff-app :is(.report-chart-grid,.report-chart-cursor) { stroke:var(--line); }
+  html[data-theme=dark] .staff-app .report-trend svg text { fill:var(--muted); }
+  html[data-theme=dark] .staff-app :is(.staff-sidebar-bottom,.staff-sidebar .report-subnav,.setting-row,.staff-modal-head,.staff-panel-head,
+    .report-trend-selection,.reports-panel td,.staff-mobile-nav,.report-chart-legend li,.kds-line-row,.staff-settings section) { border-color:var(--line); }
+  html[data-theme=dark] .staff-app .reports-panel td { color:var(--ink); background:transparent; }
+  html[data-theme=dark] .staff-app .table-search input { background:transparent; }
+}
+
+@media screen {
+  html[data-theme=dark] .staff-login-page .staff-login-aside::before {
+    background:linear-gradient(180deg,#0008,transparent 30%,#111e 77%,#111),url('/images/hero.jpg') 64% center/cover;
+  }
+  html[data-theme=dark] .staff-login-page .bridge-mark { background:var(--action); color:white; }
+  html[data-theme=dark] .staff-login-page .login-story em { color:#bec6ff; }
+  html[data-theme=dark] body :is(.staff-login-form label,.staff-login-footer,.password-entry button,.account-form label,
+    .staff-sidebar-bottom button,.floor-counts span,.menu-item-price,.vb-date,.vb-hint,.vb-previous small,.vb-adjustments small,
+    .menu-help-text,.kds-pass time,.kds-line small,.sf-field,.staff-modal-head button) { color:var(--muted); }
+  html[data-theme=dark] .staff-app :is(.menu-studio a,.menu-item-price,.vb-change,.account-link) { color:var(--highlight); }
+  html[data-theme=dark] body .staff-app :is(.waiter-head,.waiter-off,.kds-layout .kds-pass li,.kds-layout .kds-pass>p,
+    .kds-layout .staff-empty,.kds-filters button:not([aria-pressed=true]),.task-list .staff-empty,.assign-option,.account-button,
+    .kds-layout .kds-line:hover:not(:disabled),.kds-seen,.account-row,.menu-picker-options,.menu-picker-button,
+    .vb-bill-row,.vb-adjustments li,.vb-previous,.order-seats,.table-checklist label,.sheet-move,.staff-order .cart-sheet) {
+    background:var(--paper); border-color:var(--line); color:var(--ink);
+  }
+  html[data-theme=dark] body .staff-app :is(.kds-layout .kds-pass h3,.waiter-off svg,.report-shortcuts [role=radiogroup],
+    .kds-filters b,.waiter-title small,.kds-head-actions button,.report-secondary,.staff-more button,.task-lines,.waiter-tabs) {
+    background:var(--soft); color:var(--ink); border-color:var(--line);
+  }
+  html[data-theme=dark] .staff-app :is(.kds-layout .kds-pass,.duty-switch,.reports-panel.staff-panel) { background:transparent; }
+  html[data-theme=dark] .staff-app :is(.kds-ticket.late .kds-age,.kds-ticket.warn .kds-age) { color:#ffbf76; }
+  html[data-theme=dark] .staff-app .report-headlines>div:not(:first-child) svg { color:var(--highlight); }
+  html[data-theme=dark] .staff-app .kds-filters button[aria-pressed=true] b { background:var(--paper); color:var(--ink); }
+  html[data-theme=dark] .staff-app .staff-primary:not(:disabled) { color:white; background:var(--action); }
+}
+
+@media screen {
+  html[data-theme=dark] .staff-modal-backdrop::backdrop { background:#000a; }
+  html[data-theme=dark] body .staff-app :is(.staff-modal-head button,.vb-due,.bs-preview,.bs-panel .bs-choices label.chosen) {
+    background:var(--soft); color:var(--ink); border-color:var(--line);
+  }
+  html[data-theme=dark] .staff-app .bs-panel .bs-choices label.chosen { border-color:var(--highlight); }
+  html[data-theme=dark] body .staff-app :is(.bs-note,.bs-choices small,.gate-choices small,.staff-settings .staff-panel small),
+  html[data-theme=dark] .staff-login-page .staff-login-form small,
+  html[data-theme=dark] .staff-app :is(.staff-settings small,.account-stack label,.vb-date,.menu-dialog-form label) { color:var(--muted); }
+  html[data-theme=dark] .staff-app .report-module-head .reports-export { background:var(--action); color:white; }
+  html[data-theme=dark] .staff-app .report-headlines > div:first-child { background:linear-gradient(120deg,#272727,#101010); }
+  html[data-theme=dark] .staff-app :is(.report-shortcuts [role=radiogroup],.staff-outlet-identity) { background:var(--soft); }
+  html[data-theme=dark] .staff-app .staff-panel.reports-panel { background:transparent; }
+  html[data-theme=dark] body .staff-app .floor-counts .occupancy circle:last-of-type { stroke:var(--series); }
+  html[data-theme=dark] body .staff-app .staff-dialog-form button.danger { background:#932e36; color:white; }
+}

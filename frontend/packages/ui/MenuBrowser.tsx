@@ -125,6 +125,10 @@ export function MenuList({ menu, currency, onSelect, cart }: { cart?: CartLine[]
       <option value="all">All dishes</option>
       {menu.categories.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
     </select>
+    {(search || category !== 'all') && filtered.length > 0 && <button type="button" className="reset-menu" onClick={() => {
+      setSearch('')
+      setCategory('all')
+    }}>Clear search and category</button>}
     <div className="categories" role="group" aria-label="Menu categories">
       <button className={category === 'all' ? 'active' : ''} aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All dishes</button>
       {menu.categories.map(group => <button key={group.id} className={category === group.id ? 'active' : ''}

@@ -1,0 +1,125 @@
+/* Shared surfaces. Keep the restaurant's configured brand separate from UI contrast. */
+html[data-theme] {
+  --canvas:#f6f7fa; --paper:#fff; --soft:#eef0f5; --line:#dfe1e8;
+  --ink:#191b23; --muted:#586070; --action:#394bd1; --on-action:white;
+  --highlight:#354ada; --selection:#e9edff; --series:#485bd7; --comparison:#bc6210;
+}
+html[data-portal=guest] {
+  --canvas:#fcfbf9; --soft:#f6f3ef; --highlight:#a74511; --selection:#ffead6; --action:#ac4215;
+}
+@media screen {
+  html[data-theme=dark] {
+    color-scheme:dark;
+    --canvas:#050505; --paper:#121212; --soft:#202020; --line:#343434;
+    --ink:#f6f6f7; --muted:#b4b4bd; --action:#4859d8; --highlight:#a5afff;
+    --selection:#262943; --series:#92a2ff; --comparison:#ffb967;
+  }
+  html[data-theme=dark][data-portal=guest] {
+    --action:#ffbc81; --on-action:#201308; --highlight:#ffbc81; --selection:#35261b;
+  }
+}
+html[data-theme=light] .app :is(.brand-subtitle,.section-squiggle,.help-banner p) { color:var(--muted); }
+html[data-theme] body { background:var(--canvas); color:var(--ink); }
+html[data-theme] .theme-toggle {
+  display:grid; place-items:center; flex:none; width:44px; height:44px;
+  border:1px solid var(--line); border-radius:13px; background:var(--soft); color:var(--ink); cursor:pointer;
+}
+html[data-theme] .theme-toggle:hover { border-color:var(--highlight); }
+html[data-theme] :focus-visible { outline:3px solid var(--highlight); outline-offset:2px; }
+html[data-theme] .reset-menu { color:var(--highlight); padding:8px 0; background:none; border:0; min-height:44px; font-weight:650; }
+html[data-theme] .app .categories button.active,
+html[data-theme] .app :is(.dish-bottom button,.primary-button,.floating-cart button) {
+  background:var(--action); color:var(--on-action); border-color:transparent;
+}
+html[data-theme] .app .dish-bottom button { border-radius:13px; width:44px; height:44px; }
+html[data-theme] .app .dish-card[data-ordered=true] { border-color:var(--highlight); background:var(--selection); }
+html[data-theme] .app .ordered-quantity { color:var(--highlight); }
+html[data-theme] .app .dish-card { border-radius:18px; }
+@media screen {
+  html[data-theme=dark] :is(.app,.staff-app,.staff-login-page,.setup-page,.loading-screen,.setup-screen,.staff-no-access) {
+    background:var(--canvas); color:var(--ink); --brand:var(--ink); --accent:var(--highlight);
+  }
+  html[data-theme=dark] body :is(.app,.staff-app,.staff-modal,.sheet,.call-sheet,.games-page,.staff-login-page,.setup-page)
+  :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select) {
+    background:var(--soft); color:var(--ink); border-color:var(--line); accent-color:var(--highlight);
+  }
+  html[data-theme=dark] ::placeholder { color:var(--muted); opacity:1; }
+  html[data-theme=dark] body :is(.sheet,.sheet-action,.cart-header,.cart-footer,.sheet-close,.call-sheet,.setup-card,
+    .app .dish-card:not([data-ordered=true]),.app .search-box,.app .categories button:not(.active),.app .menu-category-select,
+    .app .order-card,.app .mobile-nav,.app .help-banner,.app .guest-bill,.app .bill-receipt,.app .site-header,
+    .app .order-actions button,.app .games-choices button,.app .games-row,.app .quiz-question,.app .games-name-form,
+    .app .games-players,.app .games-scores,.bill-view,.secondary-button,.variant-choice,.quantity,.icon-button) {
+    color:var(--ink); background:var(--paper); border-color:var(--line);
+  }
+  html[data-theme=dark] body :is(.app .dish-content p,.app .dish-bottom>div span,.app .time-label,.app .category-heading>span,
+    .app .brand-subtitle,.app .help-banner p,.app .cart-line-main p,.app .games-fineprint,.app .order-item,.app .bill-note,
+    .sheet .detail-description,.sheet .dietary-detail,.sheet .choice-heading span,.sheet .bill-note,.sheet .cart-line-main p,
+    .bill-view .bill-small,.app .orders-intro,.app .order-card small,.app .games-off p) { color:var(--muted); }
+  html[data-theme=dark] body :is(.app .brand-name,.app .dish-name,.app .header-cart,.app .back-link,.app .order-total,
+    .app .cart-line-bottom strong,.app .dish-bottom strong,.app .call-waiter,.app .section-heading h2,.app .guest-bill-toggle,
+    .sheet .quantity button,.sheet .cart-line-bottom strong,.sheet .variant-choice,.app .games-button) { color:var(--ink); }
+  html[data-theme=dark] body :is(.app .category-heading,.sheet .cart-line,.app .order-item,.bill-view *,.app .order-total) { border-color:var(--line); }
+  html[data-theme=dark] body :is(.app .table-pill,.app .call-waiter,.app .header-play,.app .diet-options,.app .help-art,
+    .app .image-fallback,.app .help-banner button,.app .games-button,.app .table-total,.sheet .call-chips button) {
+    background:var(--soft); color:var(--ink); border-color:var(--line);
+  }
+  html[data-theme=dark] body :is(.app .diet-options button,.app .mobile-nav button) { color:var(--muted); }
+  html[data-theme=dark] body :is(.app .diet-options button[aria-pressed=true],.app .mobile-nav button.active,.sheet .variant-choice.selected,
+    .sheet .call-chips button.selected,.app .eyebrow,.sheet .eyebrow,.app .section-squiggle) { color:var(--highlight); }
+  html[data-theme=dark] body :is(.app .diet-options button[aria-pressed=true],.sheet .variant-choice.selected,.sheet .call-chips button.selected) {
+    background:var(--selection); border-color:var(--highlight);
+  }
+  html[data-theme=dark] body .app :is(.brand-symbol,.cart-badge,.category-accent,.games-button.primary,.guest-bill-download) {
+    background:var(--action); color:var(--on-action);
+  }
+  html[data-theme=dark] body .app :is(.hero,.site-footer,.intro) { background:linear-gradient(120deg,#242424,#101010); color:white; }
+  html[data-theme=dark] body .app .hero-copy :is(h1,p) { color:white; }
+  html[data-theme=dark] body .app .hero-copy :is(em,.hero-kicker) { color:var(--highlight); }
+  html[data-theme=dark] body .app .hero-copy button { background:var(--action); color:var(--on-action); }
+  html[data-theme=dark] body .app .hero-photo img { border-radius:18px; }
+  html[data-theme=dark] body .app .hero-stamp { background:#161616e6; color:white; }
+  html[data-theme=dark] body .app .floating-cart button strong { color:var(--on-action); }
+}
+@media(max-width:600px) {
+  html[data-portal=guest] .app .header-inner { height:auto; flex-wrap:wrap; padding-block:8px; gap:6px; }
+  html[data-portal=guest] .app .header-actions { flex-wrap:wrap; margin-left:auto; }
+  html[data-portal=guest] .app .brand-lockup { flex:1 1 115px; }
+}
+@media screen {
+  html[data-theme=dark] body :is(.app .games-off,.app .games-result,.app .games-players li,.app .games-scores li,
+    .app .quiz-options button,.app .quiz-team-answers,.app .games-duel-lobby,.app .pairs-card.open,.app .pairs-card.matched,.app .games-me) {
+    background:var(--paper); border-color:var(--line); color:var(--ink);
+  }
+  html[data-theme=dark] body :is(.app .pairs-card:not(.open):not(.matched),.app .four-columns button) {
+    background:var(--selection); color:var(--highlight); border-color:var(--highlight);
+  }
+  html[data-theme=dark] body .bill-view :is(.bill-tax,.bill-small) { color:var(--muted); }
+  html[data-theme=dark] body .app .games-page { color:var(--ink); }
+}
+
+@media screen and (max-width:700px) {
+  html[data-portal=guest] .app .hero { display:grid; min-height:210px; border-radius:19px; }
+  html[data-portal=guest] .app .hero :is(.hero-photo,.hero-copy) { grid-area:1 / 1; }
+  html[data-portal=guest] .app .hero-photo { margin:0; height:auto; }
+  html[data-portal=guest] .app .hero-photo img { border-radius:0; }
+  html[data-portal=guest] .app .hero-copy {
+    background:linear-gradient(90deg,#080808ed,#090909bd 55%,#0909094d);
+    width:100%; max-width:none; z-index:1; padding:22px; color:white; align-content:center;
+  }
+  html[data-portal=guest] .app .hero-copy p { max-width:26ch; color:white; }
+}
+@media screen {
+  html[data-theme=dark] body .bill-view .bill-due { color:#ff9b8a; }
+  html[data-theme=dark] body .app .search-box input { background:transparent; }
+  html[data-theme=dark] body .app .mobile-nav button.active { border-top:2px solid var(--highlight); }
+  html[data-theme=dark] .sheet-backdrop { background:#000a; }
+  html[data-theme=dark] body .app .hero::before { display:none; }
+  html[data-theme=dark] .app .intro-button { color:#201308; }
+}
+@media screen {
+  html[data-theme=dark] body :is(.app .guest-bill-toggle,.call-note,.app .games-off,.app .bill-receipt) {
+    background:var(--soft); color:var(--ink); border-color:var(--line);
+  }
+  html[data-theme=dark] body .app .call-waiter.pill { background:#392719; color:#ffd29e; }
+  html[data-theme=dark] body .app .call-waiter.pill.answered { background:#192d40; color:#a9d7ff; }
+}

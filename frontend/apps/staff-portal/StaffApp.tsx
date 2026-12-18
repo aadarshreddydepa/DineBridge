@@ -1,3 +1,4 @@
+import ThemeToggle from '@dinebridge/ui/ThemeToggle'
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { ArrowRight, PanelLeftClose, PanelLeftOpen, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, CreditCard, LogOut, Menu as MenuIcon, MoreHorizontal, RefreshCw, Settings2, Store, UtensilsCrossed, Users, X } from 'lucide-react'
@@ -67,7 +68,7 @@ function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
         <p>From the first order to the final bill, keep your whole team in sync.</p>
       </div>
     </div>
-    <div className="staff-login-form-wrap">
+    <div className="staff-login-form-wrap"><ThemeToggle />
       <form className="staff-login-form" onSubmit={submit}>
         <div className="staff-mobile-brand"><BrandMark /> DineBridge</div>
         <span className="staff-kicker">STAFF PORTAL</span>
@@ -451,7 +452,7 @@ export default function StaffApp() {
           <button onClick={() => void logout()} aria-label="Sign out" title="Sign out"><LogOut size={17} /></button>
         </div>
       </aside>
-    <div className="staff-workspace"><header className="staff-topbar"><h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1><div className="staff-top-actions"><span className="sync-indicator" data-live={streamLive} title={streamLive ? 'Receiving live updates' : 'Checking for updates every 10 seconds'}>{streamLive ? 'Live' : 'Polling'}</span><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div>{shown !== 'reports' && <button className="staff-refresh" onClick={() => void refreshWorkspace()} disabled={manualRefresh || !outletId} aria-busy={manualRefresh} aria-label="Refresh workspace" title="Refresh workspace"><RefreshCw size={18} /></button>}</div></header>
+    <div className="staff-workspace"><header className="staff-topbar"><h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1><div className="staff-top-actions"><ThemeToggle /><span className="sync-indicator" data-live={streamLive} title={streamLive ? 'Receiving live updates' : 'Checking for updates every 10 seconds'}>{streamLive ? 'Live' : 'Polling'}</span><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div>{shown !== 'reports' && <button className="staff-refresh" onClick={() => void refreshWorkspace()} disabled={manualRefresh || !outletId} aria-busy={manualRefresh} aria-label="Refresh workspace" title="Refresh workspace"><RefreshCw size={18} /></button>}</div></header>
       {!outlet && <div className="staff-empty">No active outlet is assigned to this staff account.</div>}
       {outlet && <main className="staff-main"><StaffToasts />
         {shown === 'floor' && <FloorView outlet={outlet} me={user} tables={tables} tasks={tasks} config={config} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
