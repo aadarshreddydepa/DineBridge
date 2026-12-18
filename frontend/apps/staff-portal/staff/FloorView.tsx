@@ -10,7 +10,7 @@ import { ageLabel, ageSeconds, firstName } from './time'
 import { useTaskAlert } from './useTaskAlert'
 
 type Entry = { kind: TaskKind; task: AnyTask; why: string }
-const filters = ['All', 'In use', 'Free'] as const
+const filters = ['All', 'In use', 'Free', 'Checkout', 'Food ready'] as const
 const initials = (name: string) => name.trim().split(/\s+/).map(word => word[0]).join('').slice(0, 2).toUpperCase()
 const stateClass = (state: string) => state.toLowerCase().replace(/[^a-z]+/g, '-')
 
@@ -38,7 +38,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
   const occupancy = tables.length ? Math.round(inUse * 100 / tables.length) : 0
   const visibleTables = tables.filter(table =>
     table.label.toLowerCase().includes(search.trim().toLowerCase()) &&
-    (filter === 'All' || (filter === 'Free') === (tableState(table) === 'Free')))
+    (filter === 'All' || (filter === 'In use' ? !!table.visit_id : tableState(table) === filter)))
   const duty = tasks?.duty || []
   const all: { kind: TaskKind; task: AnyTask }[] = tasks ? [...tasks.requests.map(task => ({ kind: 'call' as const, task })), ...tasks.deliveries.map(task => ({ kind: 'delivery' as const, task }))] : []
   // What needs a manager: nobody has it, nobody answered in time, or its waiter has left.
