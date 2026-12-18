@@ -40,13 +40,13 @@ if changed "${backend[@]}" apps/worker; then
     fi
   fi
 fi
-shared=(frontend/packages frontend/package.json frontend/package-lock.json frontend/public frontend/vite.config.ts
+shared=(frontend/packages/api-client frontend/packages/types frontend/packages/ui frontend/package.json frontend/package-lock.json frontend/public frontend/vite.config.ts
         frontend/tsconfig.app.json frontend/vite-env.d.ts frontend/Dockerfile.aws frontend/.dockerignore
         frontend/infrastructure/portal.caddy infrastructure/docker/portals.yaml compose.aws.yaml)
-for portal in guest staff; do
-  entry=frontend/index.html
-  if [[ $portal == staff ]]; then entry=frontend/staff; fi
-  if changed "${shared[@]}" "frontend/apps/$portal-portal" "$entry"; then
+for portal in guest staff admin; do
+  inputs=(frontend/index.html)
+  if [[ $portal != guest ]]; then inputs=("frontend/$portal" frontend/packages/workspace); fi
+  if changed "${shared[@]}" "frontend/apps/$portal-portal" "${inputs[@]}"; then
     dc build "$portal-portal"
     services+=("$portal-portal")
   fi

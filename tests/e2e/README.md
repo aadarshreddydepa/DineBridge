@@ -1,6 +1,6 @@
 # Browser tests
 
-Playwright tests of the guest menu and the staff portal, run in Chromium against a stack on this
+Playwright tests of the guest menu, operations and administration portals, run in Chromium against a stack on this
 machine. CI runs the standard suite through the [split Docker gateway](../../docs/architecture.md#run-the-separate-portals-locally). For local testing use that setup and skip steps 1 and 2, or use Vite as shown below. Run it locally before opening a pull
 request that touches `frontend/` or a route the screens call, and say in the pull request that you did.
 

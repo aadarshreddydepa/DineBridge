@@ -1,12 +1,12 @@
 # DineBridge
 
-The repository contains the PostgreSQL schema, Django REST API, mobile-first React customer menu, and a staff portal for restaurant operations.
+The repository contains the PostgreSQL schema, Django REST API, mobile-first React customer menu, and separate staff operations and administration portals.
 
 See [the monorepo guide](docs/architecture.md) for the application boundaries, independent builds, Docker routing and release instructions.
 
-To run the two portals as separate local services, follow [the Docker setup](docs/architecture.md#run-the-separate-portals-locally). For the user journeys, screen states and a prompt for Figma, see [the design brief](docs/figma-design-brief.md).
+To run the three portals as separate local services, follow [the Docker setup](docs/architecture.md#run-the-separate-portals-locally). For the user journeys, screen states and a prompt for Figma, see [the design brief](docs/figma-design-brief.md).
 
-## Guest and staff portals
+## Guest, operations and administration portals
 
 Run the API, then start Vite in another terminal:
 
@@ -22,7 +22,9 @@ The customer UI includes responsive menu browsing, search, dietary and category 
 
 ## Staff portal
 
-Open [http://127.0.0.1:5173/staff](http://127.0.0.1:5173/staff) after starting Vite. Staff sign in, select an assigned outlet and see the views of the roles they hold there: a kitchen display with one ticket per order (`/staff/kitchen`), a phone-first waiter view with duty, table sections, calls, deliveries and tables waiting to be confirmed (`/staff/waiter`), a floor view for owners and managers with every table, what needs attention and who is on duty (`/staff/floor`), and the billing tables with checkout and external POS billing for cashiers (`/staff/tables`). Waiters and managers can open, accept, reject and release tables and enter an order for a table from its sheet; managers can also move a party to a free table. Owners and managers get every view, plus Menu (availability, prices, dishes, photos) and Settings (ordering, kitchen pace, how a table's visit starts, branding), and create and print table QRs. An account with no active role at any restaurant sees a "no access" screen. Tenant owners and managers can also add categories and dishes, and manage the team under **Team**: add staff, change roles, deactivate people and issue one-time password links, which open `/staff/setup?token=…`. Every staff member can change their own password and sign out of all devices there. The portal refreshes operational data within about a second of a change through an event stream, and falls back to polling every 10 seconds whenever the stream is not connected; the kitchen screen plays a short alert for new orders.
+Open [http://127.0.0.1:5173/staff](http://127.0.0.1:5173/staff) after starting Vite. Staff sign in, select an assigned outlet and see the views of the roles they hold there: a kitchen display with one ticket per order (`/staff/kitchen`), a phone-first waiter view with duty, table sections, calls, deliveries and tables waiting to be confirmed (`/staff/waiter`), a floor view for owners and managers with every table, what needs attention and who is on duty (`/staff/floor`), and the billing tables with checkout and external POS billing for cashiers (`/staff/tables`). Waiters and managers can open, accept, reject and release tables and enter an order for a table from its sheet; managers can also move a party to a free table. Owners and managers can create and print table QRs here. Staff without an active assignment see a no-access screen. An event stream keeps operations current, with polling every 10 seconds when disconnected. The kitchen display sounds an alert for new orders.
+
+Owners and managers can select **Administration** in the sidebar or **Admin** on a phone to open [Administration](http://127.0.0.1:5173/admin) with the same login and outlet. Use **Reports** for analytics when enabled, **Menu** for dishes and pricing, **Team** for roles and invitations, and **Settings** for ordering, branding and billing. Choose **Operations** or **Ops** to return to service. Password setup links still use `/staff/setup?token=…`. Staff can change their password and sign out of all devices from Team or their personal Account.
 
 For a local demonstration on an **empty** database, run:
 
@@ -32,7 +34,7 @@ docker compose run --rm -T ops python manage.py seed_local_demo > .local-demo-cr
 
 The command works only with `DJANGO_DEBUG=1` and returns a generated local owner password and three table QR URLs in the ignored credentials file. Set `ASSET_BASE_URL=https://images.unsplash.com` in local `.env` to display the seed's sample menu photos. The command refuses to run again after the demo tenant exists. The demo outlet, like every outlet created since migration 015, starts with the visit gate "Confirm the first order": a table's first order waits until someone accepts the table on the Waiter or Floor screen. Change it under Settings → "Starting a table". For a real tenant, use `bootstrap_tenant` below and enter real menu content in the portal. Owner/manager staff can add categories, dishes, and up to 10 photos per dish (JPEG, PNG, WebP, or HEIC; 12 MB per file). The optional **Polish with AI** button requires `GROQ_API_KEY` in `.env` or `deploy/aws.env`; the key stays on the API server.
 
-Browser tests of both apps live in `tests/e2e` (Playwright, Chromium): the guest's call and table view, the kitchen, waiter and floor screens, staff order entry, the role-to-view rules, and the escalation timers. The standard suite runs in CI against a disposable stack with reports and games enabled. Local runs require `DJANGO_DEBUG=1`. With the stack up and Vite running: `cd tests/e2e && npm ci && npx playwright install chromium && npm test`, then `npm run test:slow` for the timers. Each spec file seeds a throwaway restaurant with `seed_e2e_tenant` through the `ops` service; that command, like `seed_local_demo`, refuses to run unless `DJANGO_DEBUG=1` and must never be pointed at a production database. Details are in `tests/e2e/README.md`.
+Browser tests of all three apps live in `tests/e2e` (Playwright, Chromium): the guest's call and table view, the kitchen, waiter and floor screens, staff order entry, the role-to-view rules, and the escalation timers. The standard suite runs in CI against a disposable stack with reports and games enabled. Local runs require `DJANGO_DEBUG=1`. With the stack up and Vite running: `cd tests/e2e && npm ci && npx playwright install chromium && npm test`, then `npm run test:slow` for the timers. Each spec file seeds a throwaway restaurant with `seed_e2e_tenant` through the `ops` service; that command, like `seed_local_demo`, refuses to run unless `DJANGO_DEBUG=1` and must never be pointed at a production database. Details are in `tests/e2e/README.md`.
 
 ## Local database
 

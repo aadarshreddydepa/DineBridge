@@ -42,7 +42,9 @@ exercise() {
 }
 exercise frontend/apps/guest-portal/App.tsx guest-portal
 exercise frontend/apps/staff-portal/StaffApp.tsx staff-portal
-exercise frontend/packages/ui/mount.tsx 'guest-portal staff-portal'
+exercise frontend/apps/admin-portal/AdminApp.tsx admin-portal
+exercise frontend/packages/workspace/Workspace.tsx 'staff-portal admin-portal'
+exercise frontend/packages/ui/mount.tsx 'guest-portal staff-portal admin-portal'
 exercise apps/api/api/orders.py 'api worker'
 exercise apps/worker/outbox.py worker
 PAYMENTS=on exercise apps/worker/payments.py payment-jobs
