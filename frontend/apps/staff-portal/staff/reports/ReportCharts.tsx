@@ -7,7 +7,7 @@ import { ITEM_METRICS, type ItemMetric } from './itemMetrics'
 
 type Point = { label: string; value: number }
 type Series = { field: string; label: string; color: string }
-const COLORS = ['#10634f', '#5275b5', '#db732a', '#3183c2', '#c44460', '#9372cc']
+const COLORS = ['var(--series)', '#47b6cc', 'var(--comparison)', '#609de6', '#dd5872', '#ae80ee']
 const number = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 1 })
 const money = (value: number) => rupees(value)
 const amount = (row: ReportRow, field: string) => row[field] == null ? null : Number(row[field])
@@ -82,6 +82,7 @@ function Trend({ title, caption, rows, labelField, series, format = money, colum
   format?: (value: number) => string; columns?: boolean
 }) {
   const id = useId()
+  const [view, setView] = useState<'Trend' | 'Bars' | 'Data'>(columns ? 'Bars' : 'Trend')
   const [position, setPosition] = useState<number | null>(null)
   const points = rows.filter(row => row[labelField] != null).filter(row =>
     series.some(line => amount(row, line.field) != null && Number.isFinite(amount(row, line.field))),
@@ -93,26 +94,41 @@ function Trend({ title, caption, rows, labelField, series, format = money, colum
   const span = high - low || 1
   const x = (index: number) => 90 + (points.length === 1 ? 300 : index / (points.length - 1) * 600)
   const y = (value: number) => 190 - (value - low) / span * 155
+  const groupWidth = Math.min(58, 520 / Math.max(points.length, 1))
+  const barWidth = groupWidth / series.length
   const row = points[selected]
   return <section className="report-chart report-trend" aria-label={title}>
     <h3>{title}</h3><p>{caption}</p>
     {points.length && values.some(value => value !== 0) ? <>
-      {points.length > 1 ? <svg viewBox="0 0 730 230" role="img" aria-labelledby={id}>
+      {points.length > 1 && <div className="chart-switch" role="group" aria-label={title + ' view'}>
+        {(['Trend', 'Bars', 'Data'] as const).map(mode => <button type="button" key={mode}
+          aria-pressed={mode === view} onClick={() => setView(mode)}>{mode}</button>)}
+      </div>}
+      {view === 'Data' && points.length > 1 ? <div className="chart-data" tabIndex={0}>
+        <table aria-label={title + ' values'}>
+          <thead><tr><th>{columns ? 'Hour' : 'Period'}</th>{series.map(line => <th key={line.field}>{line.label}</th>)}</tr></thead>
+          <tbody>{points.map((point, index) => <tr key={index}><th scope="row">{String(point[labelField])}</th>
+            {series.map(line => {
+              const value = amount(point, line.field)
+              return <td key={line.field}>{value != null && Number.isFinite(value) ? format(value) : '—'}</td>
+            })}</tr>)}</tbody>
+        </table>
+      </div> : points.length > 1 ? <svg key={view} viewBox="0 0 730 230" role="img" aria-labelledby={id}>
         <title id={id}>{title}. Use the period selector for exact values. The detailed report follows.</title>
         {[0, 0.5, 1].map(tick => {
           const value = low + span * tick
           return <g key={tick}><line x1="90" x2="690" y1={y(value)} y2={y(value)} className="report-chart-grid" />
             <text x="78" y={y(value) + 4} textAnchor="end">{format(value)}</text></g>
         })}
-        {series.map(line => <g key={line.field}>
-          {columns ? points.map((point, index) => {
+        {series.map((line, seriesIndex) => <g key={line.field}>
+          {view === 'Bars' ? points.map((point, index) => {
             const value = amount(point, line.field)
             if (value == null || !Number.isFinite(value)) return null
-            return <rect key={index} x={x(index) - Math.min(16, 220 / points.length)} y={Math.min(y(value), y(0))}
-              width={Math.min(24, 440 / points.length)} height={Math.abs(y(value) - y(0))}
+            return <rect key={index} x={x(index) - groupWidth / 2 + barWidth * seriesIndex + barWidth * .06} y={Math.min(y(value), y(0))}
+              width={barWidth * .88} style={{ animationDelay: 320 * index / points.length + 'ms', transformOrigin: value < 0 ? 'top' : 'bottom' }} height={Math.abs(y(value) - y(0))}
               fill={line.color} rx="2"><title>{point[labelField]} · {line.label} · {format(value)}</title></rect>
           }) : <>
-            <path d={points.map((point, index) => {
+            <path pathLength="1" d={points.map((point, index) => {
               const value = amount(point, line.field)
               return value == null || !Number.isFinite(value) ? '' : `${index === 0 || amount(points[index - 1], line.field) == null ? 'M' : 'L'} ${x(index)} ${y(value)}`
             }).join(' ')} fill="none" stroke={line.color} strokeWidth="2.5" />
@@ -123,11 +139,20 @@ function Trend({ title, caption, rows, labelField, series, format = money, colum
             })}
           </>}
         </g>)}
-        <line x1={x(selected)} x2={x(selected)} y1="28" y2="196" className="report-chart-cursor" />
+        {points.map((point, index) => <rect key={index} className="chart-hit"
+          x={x(index) - Math.min(35, 300 / (points.length - 1))} y="28"
+          width={Math.min(70, 600 / (points.length - 1))} height="168" fill="transparent"
+          onClick={() => setPosition(index)}>
+          <title>{[String(point[labelField]), ...series.map(line => {
+            const value = amount(point, line.field)
+            return line.label + ': ' + (value != null && Number.isFinite(value) ? format(value) : '—')
+          })].join(' · ')}</title>
+        </rect>)}
+        <line pointerEvents="none" x1={x(selected)} x2={x(selected)} y1="28" y2="196" className="report-chart-cursor" />
         <text x="90" y="218">{String(points[0][labelField])}</text>
         <text x="690" y="218" textAnchor="end">{String(points[points.length - 1][labelField])}</text>
       </svg> : null}
-      <div className="report-trend-selection">
+      <div className="report-trend-selection" hidden={view === 'Data' && points.length > 1}>
         <label htmlFor={`${id}-period`}>{points.length === 1 ? 'Period' : columns ? 'Select hour' : 'Select period'}<strong>{String(row[labelField])}</strong></label>
         {points.length > 1 && <input id={`${id}-period`} type="range" min="0" max={Math.max(0, points.length - 1)} value={selected}
           disabled={points.length <= 1} onChange={event => setPosition(Number(event.target.value))}

@@ -237,6 +237,14 @@ test('charts distinguish gross receipts, refunds, tips, negative sales and missi
   await trend.getByRole('slider', { name: 'Select period' }).fill('0')
   await expect(trend.locator('.report-trend-selection')).toContainText('2026-12-10')
   await expect(trend.locator('.report-trend-selection')).toContainText('₹120.00')
+  await trend.getByRole('button', { name: 'Bars' }).click()
+  const bars = trend.locator('svg rect:not(.chart-hit)')
+  await expect(bars).toHaveCount(4)
+  expect(await bars.nth(0).getAttribute('x')).not.toBe(await bars.nth(2).getAttribute('x'))
+  await trend.getByRole('button', { name: 'Data' }).click()
+  await expect(trend.getByRole('row').filter({ hasText: '2026-12-11' })).toContainText('-₹50.00')
+  await trend.getByRole('button', { name: 'Trend' }).click()
+  await expect(trend.getByRole('slider')).toHaveValue('0')
   await expect(trend.locator('svg')).not.toHaveAttribute('viewBox', /NaN|Infinity/)
 
   await owner.route('**/reports/service?**', async route => {

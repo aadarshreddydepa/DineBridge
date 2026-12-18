@@ -275,12 +275,12 @@
   .report-headlines > div:nth-child(3) { animation-delay: 90ms; }
   .report-headlines > div:nth-child(4) { animation-delay: 135ms; }
   .report-bar-fill { animation: grow-bar .48s cubic-bezier(.22,.75,.26,1); }
-  .report-trend svg path { animation: draw-series 1s ease-out; }
-  .report-trend svg rect { transform-origin: bottom; transform-box: fill-box; animation: grow-column .4s ease-out; }
+  .report-trend svg path { animation: draw-series .78s ease-out backwards; }
+  .report-trend svg rect:not(.chart-hit) { transform-origin: bottom; transform-box: fill-box; animation: grow-column .48s ease-out backwards; }
 }
 @keyframes grow-bar { from { transform: scaleX(0); } }
 @keyframes grow-column { from { transform: scaleY(0); } }
-@keyframes draw-series { from { stroke-dasharray: 0 10000; } to { stroke-dasharray: 10000 0; } }
+@keyframes draw-series { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 .staff-app .report-empty-state { display: grid; justify-items: center; text-align: center; gap: 8px; background: white; color: var(--portal-muted); padding: 32px 16px; border: 1px dashed var(--portal-border); border-radius: 14px; }
 .report-empty-state strong { font-size:var(--text-label); color: var(--portal-ink); }
 .report-empty-state svg { color: var(--portal-primary); }
@@ -318,3 +318,15 @@
 .period-bars li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; font-size:var(--text-body); }
 .period-bars .report-bar-track { grid-column: 1/-1; background: #e9eee9; height: 10px; }
 .period-bars .report-bar-fill { background: var(--chart-color); }
+
+.chart-switch { display:flex; width:fit-content; max-width:100%; flex-wrap:wrap; margin:12px 0 0 auto; padding:4px; background:var(--soft); border-radius:12px; }
+.chart-switch button { padding:8px 12px; min-height:40px; font:600 var(--text-body) var(--ui-font); border:0; border-radius:9px; background:none; color:var(--muted); cursor:pointer; }
+.chart-switch button[aria-pressed=true] { background:var(--paper); color:var(--highlight); box-shadow:0 1px 3px #0002; }
+.chart-data { overflow:auto; max-height:320px; margin-top:12px; }
+.chart-data table { width:100%; border-collapse:collapse; text-align:right; white-space:nowrap; }
+.chart-data thead { position:sticky; top:0; background:var(--soft); }
+.chart-data th:first-child { text-align:left; }
+.chart-data :is(th,td) { padding:10px; border-bottom:1px solid var(--line); }
+.chart-hit { cursor:pointer; }
+.report-trend .chart-hit:hover { fill:#8899ff18; }
+.report-chart { min-width:0; font-variant-numeric:tabular-nums; }
