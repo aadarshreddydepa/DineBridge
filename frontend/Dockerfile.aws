@@ -1,10 +1,40 @@
-FROM node:22-alpine AS build
+FROM node:22-alpine AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY . .
-RUN npm run build
+COPY tsconfig*.json vite.config.ts vite-env.d.ts ./
+COPY packages packages
+COPY public public
 
-FROM caddy:2-alpine
+FROM dependencies AS staff-build
+COPY staff staff
+COPY apps/staff-portal apps/staff-portal
+RUN npm run build:staff
+
+FROM dependencies AS guest-build
+COPY index.html ./
+COPY apps/guest-portal apps/guest-portal
+RUN npm run build:guest
+
+FROM caddy:2-alpine AS portal
+COPY infrastructure/portal.caddy /etc/caddy/Caddyfile
+EXPOSE 8080
+
+FROM portal AS staff-portal
+ENV PORTAL_INDEX=/staff/index.html
+COPY --from=staff-build /app/dist-staff /srv
+
+FROM portal AS guest-portal
+ENV PORTAL_INDEX=/index.html
+COPY --from=guest-build /app/dist-guest /srv
+
+FROM caddy:2-alpine AS gateway
 COPY Caddyfile.aws /etc/caddy/Caddyfile
-COPY --from=build /app/dist /srv
+COPY infrastructure/separate.caddy /etc/caddy/portals.caddy
+
+# Keep a single web container for existing installations and small machines.
+FROM caddy:2-alpine AS combined
+COPY Caddyfile.aws /etc/caddy/Caddyfile
+COPY infrastructure/combined.caddy /etc/caddy/portals.caddy
+COPY --from=staff-build /app/dist-staff /srv
+COPY --from=guest-build /app/dist-guest /srv
