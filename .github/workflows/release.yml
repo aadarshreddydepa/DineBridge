@@ -1,0 +1,47 @@
+name: Release selected services
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Protected deployment environment
+        required: true
+        type: choice
+        options: [staging, production]
+      migrate:
+        description: Apply reviewed pending SQL after a verified backup
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: release-${{ inputs.environment }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require successful main CI for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion' | grep -qx success
+      - name: Release changed services over verified SSH
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          MIGRATE: ${{ inputs.migrate && 'yes' || 'no' }}
+        run: |
+          set -eu
+          umask 077
+          test -n "$HOST" && test -n "$KEY" && test -n "$KNOWN_HOSTS" || exit 1
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/release-key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/hosts"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" \
+            -i "$RUNNER_TEMP/release-key" -- "$HOST" "cd ~/DineBridge && bash -s -- $GITHUB_SHA $MIGRATE" < infrastructure/docker/release.sh
