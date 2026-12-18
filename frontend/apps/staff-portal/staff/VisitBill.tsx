@@ -8,7 +8,7 @@ import { percent, rupees } from '@dinebridge/ui/money'
 import { AdjustmentDialog, CreditNoteDialog, KIND_LABEL, ReverseDialog, ShareDialog, TipDialog, VoidDialog, kindsFor } from './BillDialogs'
 import PaymentSheet from './PaymentSheet'
 import { firstName } from './time'
-import type { Act, StaffUser } from './types'
+import type { Act, StaffUser } from '@dinebridge/workspace/types'
 import './visit-bill.css'
 
 const BLOCKER: Record<Blocker, string> = {

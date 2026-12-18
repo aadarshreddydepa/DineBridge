@@ -6,6 +6,8 @@ services:
     depends_on:
       staff-portal:
         condition: service_healthy
+      admin-portal:
+        condition: service_healthy
       guest-portal:
         condition: service_healthy
   staff-portal:
@@ -16,6 +18,17 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/staff/floor"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  admin-portal:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.aws
+      target: admin-portal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/admin/team"]
       interval: 10s
       timeout: 3s
       retries: 5

@@ -181,7 +181,7 @@ test('report filters survive navigation and reload without stale results or over
   await expect(panel.getByRole('region', { name: 'All outlets overview' })).toBeVisible()
   await modules.getByRole('link', { name: 'Tables', exact: true }).click()
   await expect(panel.getByLabel('Report scope')).toHaveValue('outlet')
-  await expect(owner).toHaveURL(/\/staff\/reports\/tables\?from=2027-01-01&to=2027-01-01$/)
+  await expect(owner).toHaveURL(/\/admin\/reports\/tables\?from=2027-01-01&to=2027-01-01$/)
   await expect(panel.getByRole('link', { name: 'Download CSV' })).toBeVisible()
   await expectNoSidewaysScroll(owner)
 
@@ -271,6 +271,7 @@ test('item filters map the chosen measure, category, totals and displayed CSV to
     ], totals: { ...empty, served_units: 15 } } })
   })
   await owner.goto('/staff/reports/items')
+  await expect(owner).toHaveURL(/\/admin\/reports\/items(?:\?|$)/)
   const panel = owner.locator('.reports-panel')
   await expect(panel.getByRole('combobox', { name: 'Measure', exact: true })).toHaveValue('served_units')
   await expect(panel.getByRole('region', { name: 'Most served dishes', exact: true })).toContainText('12')

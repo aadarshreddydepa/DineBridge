@@ -231,13 +231,17 @@ export async function payByApi(staff: Page, bill: { id: string; due_paise: numbe
   expect(paid.status(), 'payment').toBe(201)
 }
 
-// Open a staff view from whichever navigation is on screen: the sidebar, or the phone's bottom bar
-// (and its "More" menu when the view is in there).
+// Follow the same portal switch and sidebar or phone controls as a signed-in user.
 export async function openView(page: Page, label: string) {
-  await page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible').first().waitFor()
-  const inNav = page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible').filter({ hasText: new RegExp(`^${label}`) })
-  if (!await inNav.count()) await page.getByTestId('bar-more').click()
-  await page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible, .staff-more button:visible').filter({ hasText: new RegExp(`^${label}`) }).first().click()
+  const nav = page.locator('.staff-sidebar nav button:visible, .staff-mobile-nav button:visible')
+  await nav.first().waitFor()
+  const target = nav.filter({ hasText: new RegExp(`^${label}`) }).first()
+  if (!await target.count()) {
+    const admin = ['Reports', 'Team', 'Menu', 'Settings'].includes(label)
+    await page.getByRole('button', { name: admin ? 'Administration' : 'Operations', exact: true }).click()
+    await target.waitFor()
+  }
+  if (await target.getAttribute('aria-current') !== 'page') await target.click()
 }
 
 // Kitchen tickets, before and after the kitchen display of Task 14 replaced the old cards.

@@ -7,7 +7,7 @@ export const VIEW_LABEL: Record<View, string> = {
 }
 const NAV_ORDER: View[] = ['floor', 'kitchen', 'waiter', 'tables', 'menu', 'reports', 'settings', 'account']
 // Where a person lands: the first of these they are offered.
-const LANDING_ORDER: View[] = ['floor', 'waiter', 'kitchen', 'tables', 'account']
+const LANDING_ORDER: View[] = ['floor', 'waiter', 'kitchen', 'tables']
 
 export function viewsFor(roles: string[], reportsEnabled = false): View[] {
   const offered = new Set<View>(['account'])  // own password, sessions and sign-out: everyone
@@ -18,16 +18,27 @@ export function viewsFor(roles: string[], reportsEnabled = false): View[] {
   return NAV_ORDER.filter(view => offered.has(view) && (view !== 'reports' || reportsEnabled))
 }
 
-export const landingView = (views: View[]): View => LANDING_ORDER.find(view => views.includes(view)) || 'account'
+export const landingView = (views: View[]): View => LANDING_ORDER.find(view => views.includes(view)) || views[0] || 'account'
 
 const isView = (name: string | null): name is View => !!name && (NAV_ORDER as string[]).includes(name)
 
-// /staff/kitchen -> 'kitchen'; /staff or anything unknown -> null
+export function workspaceViews(roles: string[], reportsEnabled: boolean, admin: boolean) {
+  const allowed = viewsFor(roles, reportsEnabled)
+  const manager = allowed.includes('settings')
+  const management: View[] = ['reports', 'menu', 'account', 'settings']
+  if (admin) return manager ? management.filter(view => allowed.includes(view)) : []
+  return manager ? allowed.filter(view => !management.includes(view)) : allowed
+}
+
 export function viewFromPath(pathname: string): View | null {
-  const name = pathname.replace(/^\/staff\/?/, '').split('/')[0]
+  const name = pathname.split('/')[2]
+  if (name === 'team') return 'account'
   return isView(name) ? name : null
 }
-export const pathOfView = (view: View) => `/staff/${view}`
+
+export function pathOfView(view: View, admin: boolean) {
+  return admin ? `/admin/${view === 'account' ? 'team' : view}` : `/staff/${view}`
+}
 
 const storageKey = (outletId: string) => `dinebridge:staff-view:${outletId}`
 export function rememberView(outletId: string, view: View) {
@@ -43,9 +54,4 @@ export function resolveView(views: View[], wanted: View | null, outletId: string
   if (wanted && views.includes(wanted)) return wanted
   const last = rememberedView(outletId)
   return last && views.includes(last) ? last : landingView(views)
-}
-
-// The phone's bottom bar shows at most five buttons: with more views, four and "More".
-export function splitForBar<T>(entries: T[]): { bar: T[]; more: T[] } {
-  return entries.length > 5 ? { bar: entries.slice(0, 4), more: entries.slice(4) } : { bar: entries, more: [] }
 }

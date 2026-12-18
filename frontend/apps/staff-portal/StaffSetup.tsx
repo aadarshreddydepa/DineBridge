@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
-import './account.css'
+import '@dinebridge/workspace/account.css'
 
 export default function StaffSetup() {
   // Read once into state, then drop it from the address bar and this history entry so it does not linger there.

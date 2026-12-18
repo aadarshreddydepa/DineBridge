@@ -2,7 +2,7 @@ import { useState } from 'react'
 import BillingSettingsPanel from './BillingSettings'
 import LegalProfilePanel from './LegalProfile'
 import OnlinePaymentSettings from './OnlinePaymentSettings'
-import type { Outlet } from './types'
+import type { Outlet } from '@dinebridge/workspace/types'
 import './billing-setup.css'
 
 // The two billing panels of Settings. Saving the legal profile changes what the other panel may

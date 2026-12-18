@@ -9,7 +9,7 @@ cleanup() {
   docker network rm "$network" >/dev/null
 }
 trap cleanup EXIT
-for target in staff-portal guest-portal gateway combined; do
+for target in staff-portal admin-portal guest-portal gateway combined; do
   tag="dinebridge-check:$target"
   docker build -q -f frontend/Dockerfile.aws --target "$target" -t "$tag" frontend
   args=(--network "$network" --network-alias "$target")
@@ -19,7 +19,7 @@ for target in staff-portal guest-portal gateway combined; do
   id=$(docker run -d "${args[@]}" "$tag")
   containers+=("$id")
   case "$target" in
-    staff-portal) docker exec "$id" test ! -e /srv/index.html; continue ;;
+    staff-portal|admin-portal) docker exec "$id" test ! -e /srv/index.html; continue ;;
     guest-portal) docker exec "$id" test ! -e /srv/staff/index.html; continue ;;
   esac
   origin="http://$(docker port "$id" 80/tcp)"
@@ -27,8 +27,8 @@ for target in staff-portal guest-portal gateway combined; do
     docker logs "$id"
     exit 1
   }
-  for path in /staff /staff/ "/staff/setup?token=example" /staff/reports/sales / /menu /demo; do
-    case "$path" in /staff*) app=staff ;; *) app=guest ;; esac
+  for path in /staff /staff/ "/staff/setup?token=example" /staff/reports/sales /admin /admin/team /admin/reports/sales /admin/settings / /menu /demo; do
+    case "$path" in /staff*) app=staff ;; /admin*) app=admin ;; *) app=guest ;; esac
     html=$(curl -fsS "$origin$path")
     script=$(printf '%s' "$html" | grep -oE "/assets/$app/[^\"]+\.js" | head -1)
     curl -fsS -o /dev/null -w '%{content_type}' "$origin$script" | grep -Eq '^(text|application)/javascript'

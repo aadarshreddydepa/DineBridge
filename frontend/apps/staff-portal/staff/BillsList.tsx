@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
 import type { BillSummary } from '@dinebridge/types/billing'
 import { rupees } from '@dinebridge/ui/money'
-import StaffModal from '../StaffModal'
+import StaffModal from '@dinebridge/workspace/StaffModal'
 import VisitBill, { pdfUrl } from './VisitBill'
-import type { Act, StaffUser } from './types'
+import type { Act, StaffUser } from '@dinebridge/workspace/types'
 
 const STATUS: Record<BillSummary['status'], string> = { ISSUED: 'Issued', PAID: 'Paid', VOID: 'Cancelled' }
 

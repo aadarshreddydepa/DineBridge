@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Coffee } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
-import StaffModal from '../StaffModal'
+import StaffModal from '@dinebridge/workspace/StaffModal'
 import { PendingCard, TaskCard, canTake, taskPath, type TaskKind } from './TaskCard'
 import { tableState } from './TableSheet'
-import type { Act, AnyTask, DeliveryTask, FloorTable, Outlet, ReadyLine, StaffUser, Tasks } from './types'
+import type { Act, AnyTask, DeliveryTask, FloorTable, Outlet, ReadyLine, StaffUser, Tasks } from '@dinebridge/workspace/types'
 import { firstName } from './time'
 import { useTaskAlert } from './useTaskAlert'
 

@@ -8,6 +8,12 @@ handle @staff {
     rewrite * /staff/index.html
     file_server
 }
+@admin path /admin /admin/*
+handle @admin {
+    root * /srv
+    rewrite * /admin/index.html
+    file_server
+}
 handle {
     root * /srv
     try_files {path} /index.html

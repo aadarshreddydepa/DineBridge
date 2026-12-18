@@ -3,7 +3,7 @@ import { ArrowLeft, ShoppingBag } from 'lucide-react'
 import { api, ApiError } from '@dinebridge/api-client'
 import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } from '@dinebridge/ui/MenuBrowser'
 import type { CartLine, Config, Menu, MenuItem, Order, Variant } from '@dinebridge/types'
-import type { FloorTable } from './types'
+import type { FloorTable } from '@dinebridge/workspace/types'
 
 // A staff member enters an order for the guests at one table, with the same menu the guests see.
 // The basket lives in memory only, never in localStorage: two tables cannot be mixed up.

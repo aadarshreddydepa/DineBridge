@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import StaffModal from '../StaffModal'
+import StaffModal from '@dinebridge/workspace/StaffModal'
 import { METHOD_LABEL, type AdjustmentKind, type Bill, type BillLine, type Payment, type PaymentMethod, type VisitBill } from '@dinebridge/types/billing'
 import { basisPointsFrom, paiseFrom, percent, rupees } from '@dinebridge/ui/money'
 import { servedNames, useAttemptKey } from './PaymentSheet'

@@ -2,6 +2,7 @@
   "rewrites": [
     { "source": "/api/v1/:path*", "destination": "/api/proxy?upstream=/api/v1/:path*" },
     { "source": "/q/:token", "destination": "/api/proxy?upstream=/q/:token" },
+    { "source": "/admin/:path*", "destination": "/admin/index.html" },
     { "source": "/staff/:path*", "destination": "/staff/index.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],

@@ -693,3 +693,13 @@ html[data-portal=staff] .staff-app .report-trend-selection input { accent-color:
   html[data-theme=dark] body .staff-app .floor-counts .occupancy circle:last-of-type { stroke:var(--series); }
   html[data-theme=dark] body .staff-app .staff-dialog-form button.danger { background:#932e36; color:white; }
 }
+
+.staff-sidebar .portal-switch {
+  display:flex; align-items:center; gap:10px; flex-shrink:0;
+  min-height:44px; padding:0 12px; margin:0 0 18px;
+  color:var(--ink); background:transparent; border:1px solid var(--line);
+  border-radius:12px; font:inherit; font-size:14px; font-weight:600; cursor:pointer;
+}
+.staff-sidebar .portal-switch:hover { background:var(--soft); }
+.staff-app[data-compact-sidebar=true] .portal-switch { justify-content:center; padding:0; }
+.staff-app[data-compact-sidebar=true] .portal-switch span { display:none; }

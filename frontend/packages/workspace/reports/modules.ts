@@ -14,7 +14,7 @@ export const REPORT_MODULES = [
 export type ReportName = typeof REPORT_MODULES[number]['id']
 export type ReportFilters = { from: string; to: string; grain: 'day' | 'week' | 'month'; scope: 'outlet' | 'all' }
 export const GROUP_REPORTS: ReadonlySet<ReportName> = new Set(['overview', 'sales', 'payments', 'tax', 'items'])
-export const reportPath = (name: ReportName) => name === 'overview' ? '/staff/reports' : `/staff/reports/${name}`
+export const reportPath = (name: ReportName) => name === 'overview' ? '/admin/reports' : `/admin/reports/${name}`
 
 export function reportLocation() {
   const part = window.location.pathname.split('/')[3]

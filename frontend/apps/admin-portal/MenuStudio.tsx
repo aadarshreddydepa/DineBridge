@@ -3,7 +3,7 @@ import { ChevronDown, ImagePlus, Pencil, Plus, Sparkles, Trash2 } from 'lucide-r
 import { api } from '@dinebridge/api-client'
 import type { TaxCategory } from '@dinebridge/types/billing'
 import { percent } from '@dinebridge/ui/money'
-import StaffModal from './StaffModal'
+import StaffModal from '@dinebridge/workspace/StaffModal'
 import ImageLightbox, { type LightboxImage } from './ImageLightbox'
 import './menu-studio.css'
 

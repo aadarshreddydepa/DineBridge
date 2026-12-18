@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell, BellOff, ChefHat, Clock3, CookingPot, HandPlatter, ListOrdered, MoreHorizontal, Undo2 } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
-import StaffModal from '../StaffModal'
-import type { Act, QueueLine, Tasks } from './types'
+import StaffModal from '@dinebridge/workspace/StaffModal'
+import type { Act, QueueLine, Tasks } from '@dinebridge/workspace/types'
 import { ageLabel, ageSeconds, firstName, type Urgency } from './time'
 
 type Ticket = {

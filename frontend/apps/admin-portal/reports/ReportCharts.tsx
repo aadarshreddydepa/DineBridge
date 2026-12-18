@@ -2,7 +2,7 @@ import { useId, useState, type CSSProperties } from 'react'
 import { rupees } from '@dinebridge/ui/money'
 import { METHOD_LABEL } from '@dinebridge/types/billing'
 import { ADJUSTMENT_NAMES, DURATION_NAMES, type ReportRow } from './DetailedReport'
-import type { ReportName } from './modules'
+import type { ReportName } from '@dinebridge/workspace/reports/modules'
 import { ITEM_METRICS, type ItemMetric } from './itemMetrics'
 
 type Point = { label: string; value: number }

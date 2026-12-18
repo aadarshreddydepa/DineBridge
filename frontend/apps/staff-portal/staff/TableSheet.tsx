@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
 import type { Order } from '@dinebridge/types'
-import StaffModal from '../StaffModal'
+import StaffModal from '@dinebridge/workspace/StaffModal'
 import { PendingCard } from './TaskCard'
-import type { Act, FloorTable, StaffUser, Tasks } from './types'
+import type { Act, FloorTable, StaffUser, Tasks } from '@dinebridge/workspace/types'
 import { firstName } from './time'
 
 export function tableState(table: FloorTable) {

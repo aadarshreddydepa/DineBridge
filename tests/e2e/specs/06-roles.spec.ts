@@ -18,6 +18,9 @@ test('a kitchen account lands on the kitchen display and cannot reach the floor 
     await expect(kitchen).toHaveURL(/\/staff\/kitchen$/)
     await expect(kitchen.getByTestId('kitchen-view')).toBeVisible()
   }
+  await kitchen.goto('/admin/team')
+  await expect(kitchen).toHaveURL(/\/staff\/kitchen$/)
+  await expect(kitchen.getByRole('button', { name: 'Administration' })).toHaveCount(0)
   expect((await call(kitchen, 'POST', `/api/v1/staff/tables/${tableOf(tenant, 'T1').id}/open`)).status()).toBe(403)
   expect((await call(kitchen, 'PUT', `/api/v1/staff/outlets/${tenant.outlet_id}/duty`, { on_duty: true })).status()).toBe(403)
 })
@@ -37,8 +40,8 @@ test('a manager lands on the floor, switches between every view, and the choice 
   const manager = await staffPage(browser, tenant, 'manager')
   await expect(manager).toHaveURL(/\/staff\/floor$/)
   const features = await (await manager.request.get('/api/v1/staff/me')).json()
-  const more = ['Menu', ...(features.reports_enabled ? ['Reports'] : []), 'Settings', 'Team']
-  expect(await navLabels(manager)).toEqual(['Floor', 'Kitchen', 'Waiter', 'Tables', ...more])
+  const management = [...(features.reports_enabled ? ['Reports'] : []), 'Menu', 'Team', 'Settings']
+  expect(await navLabels(manager)).toEqual(['Floor', 'Kitchen', 'Waiter', 'Tables'])
   await openView(manager, 'Kitchen')
   await expect(manager).toHaveURL(/\/staff\/kitchen$/)
   await manager.goBack()
@@ -47,14 +50,38 @@ test('a manager lands on the floor, switches between every view, and the choice 
   await manager.goto('/staff')                     // no view in the address: the last one used here
   await expect(manager).toHaveURL(/\/staff\/waiter$/)
 
-  await manager.setViewportSize(PHONE)             // five buttons at most: four views and More
-  await expect(manager.getByTestId('bottom-bar').locator('button')).toHaveText(['Floor', 'Kitchen', 'Waiter', 'Tables', 'More'])
-  await manager.getByTestId('bar-more').click()
-  await expect(manager.getByTestId('more-menu').locator('button')).toHaveText(more)
-  await manager.getByTestId('more-menu').getByText('Team').click()
-  await expect(manager).toHaveURL(/\/staff\/account$/)
-  const bar = await manager.getByTestId('bar-more').boundingBox()
+  await manager.setViewportSize(PHONE)
+  await expect(manager.getByTestId('bottom-bar').locator('button')).toHaveText(['Floor', 'Kitchen', 'Waiter', 'Tables', 'Admin'])
+  const switcher = manager.getByRole('button', { name: 'Administration' })
+  const bar = await switcher.boundingBox()
   expect(Math.min(bar!.width, bar!.height)).toBeGreaterThanOrEqual(44)
+  await switcher.click()
+  await expect(manager.getByTestId('bottom-bar').locator('button')).toHaveText([...management, 'Ops'])
+  await openView(manager, 'Team')
+  await expect(manager).toHaveURL(/\/admin\/team$/)
+  await manager.reload()
+  await expect(manager.locator('.staff-topbar h1')).toHaveText('Team')
+  await manager.getByRole('button', { name: 'Operations' }).click()
+  await expect(manager).toHaveURL(/\/staff\/waiter$/)
+  await manager.goto('/staff/account')
+  await expect(manager).toHaveURL(/\/admin\/team$/)
+})
+
+test('administration without reports opens Menu and does not load operational queues', async ({ browser }) => {
+  const owner = await staffPage(browser, tenant, 'owner')
+  await owner.route('**/api/v1/staff/me', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), reports_enabled: false } })
+  })
+  await owner.goto('/admin/reports')
+  await expect(owner).toHaveURL(/\/admin\/menu$/)
+  await expect(owner.getByRole('button', { name: 'Add category' })).toBeVisible()
+  expect(await navLabels(owner)).toEqual(['Menu', 'Team', 'Settings'])
+  const resources = await owner.evaluate(() => performance.getEntriesByType('resource').map(item => new URL(item.name).pathname))
+  expect(resources.filter(path => /\/(queue|tasks|service-requests)$/.test(path))).toEqual([])
+  await openView(owner, 'Team')
+  await expect(owner).toHaveURL(/\/admin\/team$/)
+  await expect(owner.getByRole('button', { name: 'Add to team' })).toBeVisible()
 })
 
 test('someone removed from the team can sign in but sees only that they have no access, and can sign out', async ({ browser }) => {
@@ -81,16 +108,10 @@ test('the narrow staff workspace resets scroll and returns keyboard focus when a
   await manager.getByRole('link', { name: 'Tax and billing' }).click()
   await expect.poll(() => manager.evaluate(() => window.scrollY)).toBeGreaterThan(200)
 
-  const more = manager.getByTestId('bar-more')
-  await more.click()
-  await expect(manager.getByTestId('more-menu')).toBeVisible()
-  await manager.keyboard.press('Escape')
-  await expect(manager.getByTestId('more-menu')).toBeHidden()
-  await expect(more).toBeFocused()
-
-  await manager.getByTestId('bar-tables').click()
-  await expect(manager.getByRole('heading', { name: 'Tables', level: 1 })).toBeFocused()
+  await openView(manager, 'Team')
+  await expect(manager.getByRole('heading', { name: 'Team', level: 1 })).toBeFocused()
   await expect.poll(() => manager.evaluate(() => window.scrollY)).toBe(0)
+  await openView(manager, 'Tables')
   const add = manager.getByRole('button', { name: 'Add table' })
   await add.click()
   const dialog = manager.getByRole('dialog', { name: 'Add dining table' })

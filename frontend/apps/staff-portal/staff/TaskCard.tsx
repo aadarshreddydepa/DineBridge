@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bell, Check, ReceiptText, UtensilsCrossed } from 'lucide-react'
-import StaffModal from '../StaffModal'
-import type { AnyTask, CallTask, DeliveryTask, PendingVisit, ReadyLine, Timings } from './types'
+import StaffModal from '@dinebridge/workspace/StaffModal'
+import type { AnyTask, CallTask, DeliveryTask, PendingVisit, ReadyLine, Timings } from '@dinebridge/workspace/types'
 import { ageLabel, ageSeconds, firstName, urgency } from './time'
 
 export type TaskKind = 'call' | 'delivery'

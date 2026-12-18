@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Armchair, Plus, Trash2 } from 'lucide-react'
-import StaffModal from './StaffModal'
-import type { FloorTable } from './staff/types'
+import StaffModal from '@dinebridge/workspace/StaffModal'
+import type { FloorTable } from '@dinebridge/workspace/types'
 
 export type DiningTable = FloorTable
 

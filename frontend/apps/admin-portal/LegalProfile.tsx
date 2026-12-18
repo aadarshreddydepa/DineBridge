@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type ApiError } from '@dinebridge/api-client'
 import type { Certificate, LegalProfile, LegalProfileInput, LegalProfileResponse, RegistrationType } from '@dinebridge/types/billing'
 import { gstinProblem } from './gstin'
-import type { Outlet } from './types'
+import type { Outlet } from '@dinebridge/workspace/types'
 
 type Form = Omit<LegalProfileInput, 'expected_version' | 'gstin' | 'pan'> & { gstin: string; pan: string }
 const EMPTY: Form = {

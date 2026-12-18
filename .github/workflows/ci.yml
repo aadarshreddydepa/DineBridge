@@ -128,11 +128,11 @@ jobs:
           for key in DJANGO_SECRET_KEY POSTGRES_PASSWORD APP_DB_PASSWORD WORKER_DB_PASSWORD QR_SIGNING_KEY; do
             echo "$key=$(openssl rand -hex 32)" >> .env
           done
-          docker compose build api staff-portal guest-portal web
+          docker compose build api staff-portal admin-portal guest-portal web
           docker compose up -d --wait db redis
           docker compose run --rm -T ops python database/migrate.py
           docker compose run --rm -T ops python database/set_app_password.py
-          docker compose up -d --wait api worker staff-portal guest-portal web
+          docker compose up -d --wait api worker staff-portal admin-portal guest-portal web
       - name: Run Chromium journeys
         run: |
           npm --prefix tests/e2e ci

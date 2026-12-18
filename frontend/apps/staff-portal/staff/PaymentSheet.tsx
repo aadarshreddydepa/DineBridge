@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import StaffModal from '../StaffModal'
+import StaffModal from '@dinebridge/workspace/StaffModal'
 import { METHOD_LABEL, type Bill, type PaymentMethod, type VisitBill } from '@dinebridge/types/billing'
 import { paiseFrom, rupees } from '@dinebridge/ui/money'
 import { firstName } from './time'
