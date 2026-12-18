@@ -1,6 +1,7 @@
 # Layer over compose.yaml before portals.yaml to use the built portals in place of Vite.
 services:
   web:
+    restart: unless-stopped
     build:
       context: ./frontend
       dockerfile: Dockerfile.aws
