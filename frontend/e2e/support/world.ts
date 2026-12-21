@@ -250,6 +250,28 @@ export async function expectTapTarget(control: Locator, min = 44) {
   expect(Math.min(box.width, box.height), `tap target of ${await control.evaluate(node => node.outerHTML.slice(0, 80))}`).toBeGreaterThanOrEqual(min)
 }
 
+// A second background on the touch target used to show around the switch track.
+export async function expectSwitchPosition(control: Locator, checked: boolean) {
+  await expect(control).toHaveAttribute('aria-checked', String(checked))
+  await expect.poll(() => control.evaluate(button => {
+    const target = button.getBoundingClientRect()
+    const thumb = button.querySelector('span')!.getBoundingClientRect()
+    const track = getComputedStyle(button, '::before')
+    return {
+      background: getComputedStyle(button).backgroundColor,
+      width: target.width, height: target.height,
+      trackHeight: track.height,
+      top: Math.round(thumb.top - target.top - parseFloat(track.top)),
+      bottom: Math.round(target.bottom - thumb.bottom - parseFloat(track.bottom)),
+      left: Math.round(thumb.left - target.left),
+      right: Math.round(target.right - thumb.right),
+    }
+  })).toEqual({
+    background: 'rgba(0, 0, 0, 0)', width: 52, height: 44, trackHeight: '30px',
+    top: 3, bottom: 3, left: checked ? 25 : 3, right: checked ? 3 : 25,
+  })
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 }

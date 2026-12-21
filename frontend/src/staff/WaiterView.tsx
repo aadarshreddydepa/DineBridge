@@ -48,7 +48,7 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
     <header className="waiter-head">
       <div><span className="staff-kicker">{outlet.brand_name}</span><h2>{outlet.name}</h2></div>
       <label className="duty-switch"><span>{onDuty ? 'On duty' : 'Off duty'}</span>
-        <button type="button" className={`staff-setting-toggle big ${onDuty ? 'on' : ''}`} role="switch" aria-checked={onDuty} aria-label="On duty" data-testid="duty-switch" disabled={busy || !tasks}
+        <button type="button" className="staff-setting-toggle" role="switch" aria-checked={onDuty} aria-label="On duty" data-testid="duty-switch" disabled={busy || !tasks}
           onClick={() => void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: !onDuty }), onDuty ? 'You are off duty.' : 'You are on duty.')}><span /></button></label>
     </header>
     {!onDuty ? <div className="staff-empty waiter-off" data-testid="off-duty"><Coffee size={28} aria-hidden />Go on duty to receive tasks.</div> : <>

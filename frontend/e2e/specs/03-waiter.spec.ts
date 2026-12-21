@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, allowOn, beeps, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, goOnDuty, guestPage, makeReady, openView, orderByApi, seedTenant, setGate, staffPage, tableOf, expectTapTargets, timed, leave, orderOnScreen, type Tenant } from '../support/world'
+import { PHONE, allowOn, beeps, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectSwitchPosition, expectTapTarget, goOnDuty, guestPage, makeReady, openView, orderByApi, seedTenant, setGate, staffPage, tableOf, expectTapTargets, timed, leave, orderOnScreen, type Tenant } from '../support/world'
 
 // The tests of this file build on one restaurant and on each other's pages: after a failure the
 // rest are skipped, not run against a fresh, empty restaurant.
@@ -21,9 +21,9 @@ const grabs = () => waiter.getByTestId('grab-list')
 
 test('off duty the waiter sees only the switch; on duty they take their tables', async () => {
   await expect(waiter.getByTestId('off-duty')).toHaveText('Go on duty to receive tasks.')
-  await expectTapTarget(waiter.getByTestId('duty-switch'))
+  await expectSwitchPosition(waiter.getByTestId('duty-switch'), false)
   await waiter.getByTestId('duty-switch').click()
-  await expect(waiter.getByTestId('duty-switch')).toHaveAttribute('aria-checked', 'true')
+  await expectSwitchPosition(waiter.getByTestId('duty-switch'), true)
   await waiter.getByTestId('edit-tables').click()
   await waiter.locator('.table-checklist label', { hasText: 'T1' }).click()
   await expect(waiter.locator('.table-checklist label', { hasText: 'T1' })).toContainText('Yours')
