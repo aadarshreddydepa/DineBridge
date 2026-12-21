@@ -1,0 +1,10 @@
+:8080 {
+    root * /srv
+    handle /assets/* {
+        file_server
+    }
+    handle {
+        try_files {path} {$PORTAL_INDEX}
+        file_server
+    }
+}

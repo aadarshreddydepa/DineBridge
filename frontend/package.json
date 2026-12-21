@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && tsc --project tsconfig.gateway.json && vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "build:guest": "tsc --project apps/guest-portal/tsconfig.json && vite build --mode guest",
+    "build:admin": "tsc --project apps/admin-portal/tsconfig.json && vite build --mode admin",
+    "build:staff": "tsc --project apps/staff-portal/tsconfig.json && vite build --mode staff"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

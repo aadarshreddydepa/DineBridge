@@ -53,14 +53,17 @@ jobs:
         run: POSTGRES_DB=dinebridge_test uv run python manage.py check_billing_integrity
       - name: SQL integrity checks
         run: |
-          uv run python db/migrate.py
-          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f db/tests/001_integrity.sql
-          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f db/tests/002_billing_integrity.sql
+          uv run python database/migrate.py
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f database/tests/001_integrity.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U dinebridge -d dinebridge -f database/tests/002_billing_integrity.sql
       - name: Deployment files
         run: |
           bash -n deploy/backup/backup.sh
           bash -n deploy/backup/verify-restore.sh
           bash -n deploy/init-aws-env.sh
+          bash -n infrastructure/docker/release.sh
+          bash infrastructure/docker/test-release.sh
+          docker compose --env-file deploy/aws.env.example -f compose.aws.yaml -f infrastructure/docker/portals.yaml config --quiet
           docker compose --env-file .env.example config --quiet
           docker compose --env-file deploy/aws.env.example -f compose.aws.yaml config --quiet
 
@@ -94,10 +97,18 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  portals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify isolated portal builds and both gateway layouts
+        run: bash infrastructure/docker/check-portals.sh
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
+      COMPOSE_FILE: compose.yaml:infrastructure/docker/local.yaml:infrastructure/docker/portals.yaml
       DJANGO_DEBUG: '1'
       REPORTS_ENABLED: '1'
       GAMES_ENABLED: '1'
@@ -117,17 +128,15 @@ jobs:
           for key in DJANGO_SECRET_KEY POSTGRES_PASSWORD APP_DB_PASSWORD WORKER_DB_PASSWORD QR_SIGNING_KEY; do
             echo "$key=$(openssl rand -hex 32)" >> .env
           done
-          docker compose build api
+          docker compose build api staff-portal admin-portal guest-portal web
           docker compose up -d --wait db redis
-          docker compose run --rm -T ops python db/migrate.py
-          docker compose run --rm -T ops python db/set_app_password.py
-          docker compose up -d --wait api worker
+          docker compose run --rm -T ops python database/migrate.py
+          docker compose run --rm -T ops python database/set_app_password.py
+          docker compose up -d --wait api worker staff-portal admin-portal guest-portal web
       - name: Run Chromium journeys
         run: |
-          npm --prefix frontend ci
-          npm --prefix frontend/e2e ci
-          npm --prefix frontend run dev -- --strictPort &
-          cd frontend/e2e
+          npm --prefix tests/e2e ci
+          cd tests/e2e
           npx playwright install --with-deps chromium
-          curl --retry 15 --retry-connrefused --fail http://127.0.0.1:5173/
+          curl --retry 15 --retry-connrefused --fail http://127.0.0.1:5173/readyz
           npm test

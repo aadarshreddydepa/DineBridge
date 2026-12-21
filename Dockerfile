@@ -18,12 +18,12 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 app
 
 COPY --chown=app:app manage.py /app/manage.py
-COPY --chown=app:app api /app/api
-COPY --chown=app:app dinebridge /app/dinebridge
-COPY --chown=app:app db/migrations /app/db/migrations
-COPY --chown=app:app db/migrate.py /app/db/migrate.py
-COPY --chown=app:app db/set_app_password.py /app/db/set_app_password.py
-RUN mkdir -p /app/uploads && chown app:app /app/uploads
+COPY --chown=app:app apps /app/apps
+RUN ln -s apps/api/api api && ln -s apps/api/dinebridge dinebridge
+COPY --chown=app:app database/migrations /app/database/migrations
+COPY --chown=app:app database/migrate.py /app/database/migrate.py
+COPY --chown=app:app database/set_app_password.py /app/database/set_app_password.py
+RUN ln -s database db && mkdir -p /app/uploads && chown app:app /app/uploads
 
 USER app
 EXPOSE 8000

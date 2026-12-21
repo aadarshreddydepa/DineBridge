@@ -10,8 +10,8 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from api.games import store as games_store
-from db.migrate import apply_migrations, connection_options
-from db.set_app_password import set_password
+from database.migrate import apply_migrations, connection_options
+from database.set_app_password import set_password
 from tests.factory import make_restaurant, set_ctx
 
 
@@ -22,7 +22,7 @@ def _is_local_host(host):
 
 @pytest.fixture(scope="session")
 def django_db_setup():
-    """Rebuild the test database from db/migrations as the owner. Django creates nothing."""
+    """Rebuild the test database from database/migrations as the owner. Django creates nothing."""
     name = settings.DATABASES["default"]["NAME"]
     if not name.endswith("_test"):
         pytest.exit(f"Refusing to rebuild database {name!r}: name must end in _test")

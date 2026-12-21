@@ -1,0 +1,21 @@
+handle /assets/* {
+    root * /srv
+    file_server
+}
+@staff path /staff /staff/*
+handle @staff {
+    root * /srv
+    rewrite * /staff/index.html
+    file_server
+}
+@admin path /admin /admin/*
+handle @admin {
+    root * /srv
+    rewrite * /admin/index.html
+    file_server
+}
+handle {
+    root * /srv
+    try_files {path} /index.html
+    file_server
+}

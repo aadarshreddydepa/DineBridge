@@ -1,0 +1,11 @@
+@staff path /staff /staff/* /assets/staff/*
+handle @staff {
+    reverse_proxy staff-portal:8080
+}
+@admin path /admin /admin/* /assets/admin/*
+handle @admin {
+    reverse_proxy admin-portal:8080
+}
+handle {
+    reverse_proxy guest-portal:8080
+}
