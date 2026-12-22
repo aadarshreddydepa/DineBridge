@@ -11,6 +11,6 @@ services:
     environment:
       APP_DOMAIN: ":80"
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:${LOCAL_PORTAL_PORT:-5173}:80"
     volumes:
       - media_data:/srv/uploads:ro
