@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useWorkspace, Workspace } from '@dinebridge/workspace/Workspace'
 import Account from '@dinebridge/workspace/Account'
-import { CreditCard, UtensilsCrossed, X } from 'lucide-react'
+import { CreditCard, Printer, UtensilsCrossed, X } from 'lucide-react'
 import type { Act, FloorTable, QueueLine, Tasks } from '@dinebridge/workspace/types'
 import { QRCodeSVG } from 'qrcode.react'
 import { api, ApiError } from '@dinebridge/api-client'
@@ -212,7 +212,7 @@ export default function StaffApp() {
     overlays={<>
     {sheetTable && <TableSheet table={sheetTable} tables={tables} tasks={tasks} me={user} canManage={canManage} now={now} busy={busy} act={act} onClose={() => setSheetTableId('')} onAddOrder={table => { setSheetTableId(''); setOrderTableId(table.id) }} onViewQr={table => { setSheetTableId(''); void viewQr(table) }} onRotateQr={table => { setSheetTableId(''); void rotateQr(table) }} />}
     {orderTable && <StaffOrder outletId={outletId} table={orderTable} config={config} onClose={() => setOrderTableId('')} onPlaced={order => { setOrderTableId(''); setNotice(`Order ${order.display_ref} is with the kitchen.`); void refresh(outletId, true) }} />}
-    {qr && <div className="staff-qr-backdrop"><div className="staff-qr-modal"><button className="staff-qr-close" onClick={() => setQr(null)} aria-label="Close QR"><X size={19} /></button><div className="staff-qr-print"><div className="staff-qr-logo"><UtensilsCrossed size={18} /> DineBridge</div><h2>{outlet?.brand_name}</h2><p>Scan to order · {qr.label}</p><QRCodeSVG value={qr.url} size={230} level="H" includeMargin /><strong>{qr.label}</strong><small>Keep this code at the table. Regenerate it if it is lost or copied.</small></div><button className="staff-primary" onClick={() => window.print()}>Print table QR</button><p className="staff-qr-hint">You can view and print the current QR again from this table.</p></div></div>}
+    {qr && <TableQR brand={outlet.brand_name} label={qr.label} url={qr.url} onClose={() => setQr(null)} />}
     </>}>
         {shown === 'floor' && <FloorView outlet={outlet} me={user} tables={tables} tasks={tasks} config={config} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
         {shown === 'kitchen' && <KitchenView key={outletId} queue={queue} tasks={tasks} now={now} busy={busy} streamLive={streamLive} alert={kitchenAlert} act={act} />}
@@ -220,11 +220,38 @@ export default function StaffApp() {
         {user.games_enabled && (shown === 'floor' || shown === 'waiter' && outlet.roles.includes('WAITER')) &&
           <Suspense fallback={null}><GamesPanel key={outletId} outletId={outletId} canManage={canManage}
             eventVersion={gameEventVersion} /></Suspense>}
-        {shown === 'tables' && <><DiningTables tables={tables} selectedId={selectedTable?.id || null} canManage={canManage} onSelect={table => void openTable(table)} onCreate={createTable} onDelete={deleteTable} onError={setError} />
+        {shown === 'tables' && <>{tasks && <DiningTables key={outletId} tables={tables} selectedId={selectedTable?.id || null} canManage={canManage} onSelect={table => void openTable(table)} onCreate={createTable} onDelete={deleteTable} onError={setError} />}
           {selectedTable && <section className="staff-panel visit-panel"><div className="staff-panel-head"><div><span className="staff-kicker">TABLE DETAILS</span><h2>{selectedTable.label}</h2></div><div className="staff-head-actions">{canManage && <><button disabled={busy} onClick={() => void viewQr(selectedTable)}>View / print QR</button><button disabled={busy} onClick={() => void rotateQr(selectedTable)}>Regenerate QR</button></>}<button onClick={() => { setSelectedTableId(null); setDetail(null) }} aria-label="Close table"><X size={18} /></button></div></div>{detail ? <><div className="visit-summary"><div><small>STATUS</small><strong>{detail.reconciliation.status}</strong></div><div><small>ORDERS</small><strong>{detail.reconciliation.order_count}</strong></div><div><small>EFFECTIVE SUBTOTAL</small><strong>{money(detail.reconciliation.effective_subtotal_paise)}</strong></div><div><small>ITEMS OPEN</small><strong>{detail.reconciliation.outstanding_units}</strong></div></div>{detail.orders.map(order => <div className="visit-order" key={order.id}><div><strong>Order {order.display_ref}</strong><small>{new Date(order.placed_at || '').toLocaleString()}</small></div>{order.lines.map(line => <p key={line.id}>{line.quantity} × {line.item_name} · {line.variant_name}</p>)}{!order.seen_at && <button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/orders/${order.id}/seen`, {}), 'Order acknowledged.', reloadDetail)}>Acknowledge order</button>}</div>)}{billsHere ? <VisitBill key={detail.visit_id} visitId={detail.visit_id} me={user} canBill={canBill} canManage={canManage} tick={tick} busy={busy} act={act} onChanged={() => void reloadDetail().catch(() => {})} onClosed={() => { setDetail(null); setSelectedTableId(null) }} /> : canBill && <div className="billing-actions">{detail.reconciliation.status === 'OPEN' && <button className="staff-primary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/checkout`, {}), 'Checkout started.', reloadDetail)}><CreditCard size={17} /> Start checkout</button>}{detail.reconciliation.status === 'CHECKOUT' && <><button className="staff-secondary" disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/cancel-checkout`, {}), 'Ordering resumed.', reloadDetail)}>Return to ordering</button><form className="billing-form" onSubmit={event => { event.preventDefault(); void action(() => api.post(`/api/v1/staff/visits/${detail.visit_id}/complete-billing`, { external_bill_ref: billRef, external_total_paise: Math.round(Number(billAmount) * 100), payment_method_label: billMethod }), 'Billing completed. Table is ready for the next visit.', async () => { setDetail(null); setSelectedTableId(null) }) }}><h3>Complete external POS bill</h3><p>Serve or cancel every item and resolve requests first. The POS remains the payment source of truth.</p><input value={billRef} onChange={event => setBillRef(event.target.value)} placeholder="POS bill reference" required /><input type="number" min="0" step="0.01" value={billAmount} onChange={event => setBillAmount(event.target.value)} placeholder="Total paid (₹)" required /><input value={billMethod} onChange={event => setBillMethod(event.target.value)} placeholder="Payment method" required /><button className="staff-primary" disabled={busy}>Confirm completed bill</button></form></>}</div>}</> : <div className="staff-empty compact">{selectedVisitId ? 'Loading the visit…' : 'This table has no active visit.'}</div>}</section>}
           {billsHere && canBill && <BillsList outletId={outletId} me={user} canBill={canBill} canManage={canManage} tick={tick} busy={busy} act={act} />}
           {billsHere && canBill && user.payments_enabled && <OnlinePaymentHistory canManage={canManage} key={outletId} outletId={outletId} tick={tick} />}
-          <section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">GUEST CARE</span><h2>Service requests</h2></div><span className="staff-muted">{requests.length} open</span></div>{requests.length ? requests.map(request => <div className="request-row" key={request.id}><span className="queue-table">{request.table_label}</span><span><strong>{request.kind === 'BILL' ? 'Bill requested' : 'Waiter requested'}</strong><small>{new Date(request.requested_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span><button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/service-requests/${request.id}/resolve`, {}), 'Request resolved.', reloadDetail)}>Resolve</button></div>) : <div className="staff-empty compact">No open service requests.</div>}</section></>}
+          {requests.length > 0 && <section className="staff-panel"><div className="staff-panel-head"><div><span className="staff-kicker">GUEST CARE</span><h2>Service requests</h2></div><span className="staff-muted">{requests.length} open</span></div>{requests.map(request => <div className="request-row" key={request.id}><span className="queue-table">{request.table_label}</span><span><strong>{request.kind === 'BILL' ? 'Bill requested' : 'Waiter requested'}</strong><small>{new Date(request.requested_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span><button disabled={busy} onClick={() => void action(() => api.post(`/api/v1/staff/service-requests/${request.id}/resolve`, {}), 'Request resolved.', reloadDetail)}>Resolve</button></div>)}</section>}</>}
         {shown === 'account' && <Account outletId={outletId} userId={user.id} canManage={canManage} isOwner={outlet.roles.includes('OWNER')} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
   </Workspace>
+}
+
+function TableQR({ brand, label, url, onClose }: {
+  brand: string; label: string; url: string; onClose: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+
+  return <dialog ref={ref} className="staff-qr-backdrop" aria-label={`Table QR for ${label}`}
+    onCancel={onClose} onClick={event => { if (event.target === event.currentTarget) onClose() }}>
+    <div className="staff-qr-modal">
+      <button className="staff-qr-close" onClick={onClose} aria-label="Close QR"><X size={19} /></button>
+      <div className="staff-qr-print">
+        <div className="staff-qr-logo"><UtensilsCrossed size={18} aria-hidden="true" /> DineBridge</div>
+        <h2>{brand}</h2>
+        <strong>{label}</strong>
+        <QRCodeSVG value={url} size={230} level="H" includeMargin title={`Order at ${label}`} />
+        <p>Scan to order</p>
+      </div>
+      <button className="staff-primary" onClick={() => window.print()}><Printer size={17} /> Print table QR</button>
+      <p className="staff-qr-hint">Keep this code at the table. Regenerate it if lost or copied.</p>
+    </div>
+  </dialog>
 }

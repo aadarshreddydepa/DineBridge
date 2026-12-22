@@ -163,6 +163,12 @@ test('catalogue and table controls validate, save, edit and delete only new test
   await dialog.getByLabel('Table name').fill('Terrace 42')
   await button('Save table').click()
   await page.evaluate(() => { window.print = () => document.body.dataset.printed = 'true' })
+  const desktop = page.viewportSize()!
+  await page.setViewportSize({ width: 320, height: 640 })
+  const logo = await page.locator('.staff-qr-logo').boundingBox()
+  const close = await button('Close QR').boundingBox()
+  expect(logo!.x + logo!.width).toBeLessThan(close!.x)
+  await page.setViewportSize(desktop)
   await button('Print table QR').click()
   await expect(page.locator('body')).toHaveAttribute('data-printed', 'true')
   await button('Close QR').click()
@@ -225,4 +231,16 @@ test('catalogue and table controls validate, save, edit and delete only new test
     await expect(page.locator((await link.getAttribute('href'))!)).toBeInViewport()
   }
   await expectNoSidewaysScroll(page)
+})
+
+test('empty Tables offers first-table setup only to managers and hides empty requests', async ({ browser }) => {
+  for (const role of ['owner', 'cashier'] as const) {
+    const page = await staffPage(browser, tenant, role)
+    await page.route('**/outlets/*/tables', route => route.fulfill({ json: { tables: [] } }))
+    await page.route('**/outlets/*/service-requests', route => route.fulfill({ json: { requests: [] } }))
+    await page.goto('/staff/tables')
+    await expect(page.getByRole('heading', { name: role === 'owner' ? 'Add your first table' : 'No tables yet' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Service requests' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add table' })).toHaveCount(role === 'owner' ? 1 : 0)
+  }
 })

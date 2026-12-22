@@ -704,6 +704,24 @@ html[data-portal=staff] .staff-app .report-trend-selection input { accent-color:
 .staff-app[data-compact-sidebar=true] .portal-switch { justify-content:center; padding:0; }
 .staff-app[data-compact-sidebar=true] .portal-switch span { display:none; }
 
+.staff-app .first-table { max-width: 760px; margin-inline: auto; }
+.first-table h2 { margin: 0; }
+.first-table p { margin: 6px 0 0; line-height: 1.5; }
+.staff-app .first-table .staff-dialog-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px auto;
+  gap: 16px;
+  align-items: start;
+  margin-top: 20px;
+}
+.staff-app .first-table .staff-dialog-form label { min-width: 0; color: var(--portal-muted); }
+.staff-app .first-table .staff-dialog-form label > span { color: inherit; }
+.first-table-action { align-self: end; }
+.first-table-action button { width: 100%; }
+@media (max-width: 900px) {
+  .staff-app .first-table .staff-dialog-form { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Shared operations and administration header */
 .staff-app .staff-topbar {
   display:grid; grid-template-columns:minmax(max-content, 1fr) minmax(0, auto);
