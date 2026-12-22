@@ -378,9 +378,13 @@ def create_table(request, principal, outlet_id):
     raw = table_qr_token(table_id, nonce)
     with transaction.atomic():
         created = one("""INSERT INTO dining_table(id, tenant_id, outlet_id, label, seating_capacity, qr_token_hash, qr_nonce)
-                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, label, seating_capacity""",
+                         VALUES (%s, %s, %s, %s, %s, %s, %s)
+                         ON CONFLICT (outlet_id, label) WHERE active DO NOTHING
+                         RETURNING id, label, seating_capacity""",
                       [table_id, outlet["tenant_id"], outlet_id, serializer.validated_data["label"],
                        serializer.validated_data["seating_capacity"], hashlib.sha256(raw.encode()).digest(), nonce])
+        if created is None:
+            raise DomainError("TABLE_NAME_TAKEN", "This table name is already in use. Choose another name.", 409)
         audit(outlet["tenant_id"], outlet_id, principal.id, "table.created", "dining_table", created["id"])
     return Response({**created, "qr_url": table_qr_url(request, raw)}, status=201)
 

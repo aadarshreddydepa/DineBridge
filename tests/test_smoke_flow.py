@@ -143,6 +143,9 @@ def test_scan_order_serve_bill(client, alpha):
                      {"label": "T2", "seating_capacity": 6}, csrf)
     assert new_table.status_code == 201 and "/q/" in new_table.json()["qr_url"], new_table.content
     assert new_table.json()["seating_capacity"] == 6
+    duplicate = post(client, f"/api/v1/staff/outlets/{outlet['id']}/tables",
+                     {"label": "T2", "seating_capacity": 4}, csrf)
+    assert duplicate.status_code == 409 and duplicate.json()["code"] == "TABLE_NAME_TAKEN"
     current_qr = client.get(f"/api/v1/staff/tables/{new_table.json()['id']}/qr")
     assert current_qr.status_code == 200 and current_qr.json()["qr_url"] == new_table.json()["qr_url"], current_qr.content
     new_qr_path = urlsplit(new_table.json()["qr_url"]).path
@@ -155,6 +158,10 @@ def test_scan_order_serve_bill(client, alpha):
     assert client.get(f"/q/{qr_raw}").status_code == 302
     assert not any(row["label"] == "T2" for row in client.get(
         f"/api/v1/staff/outlets/{outlet['id']}/tables").json()["tables"])
+    replacement = post(client, f"/api/v1/staff/outlets/{outlet['id']}/tables",
+                       {"label": "T2", "seating_capacity": 4}, csrf)
+    assert replacement.status_code == 201 and replacement.json()["id"] != new_table.json()["id"]
+    assert client.get(new_qr_path).status_code == 404
     group = post(client, f"/api/v1/staff/variants/{variant['id']}/modifier-groups",
                  {"name": "Extras", "min_choices": 0, "max_choices": 1}, csrf)
     assert group.status_code == 201, group.content
