@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Armchair, BellRing, Clock3, Hourglass, List, Search, UserRoundSearch, Users } from 'lucide-react'
+import { Armchair, BellRing, Clock3, Hourglass, LayoutGrid, List, Search, UserRoundSearch, Users } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
 import type { Config } from '@dinebridge/types'
 import StaffModal from '@dinebridge/workspace/StaffModal'
@@ -40,6 +40,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
     table.label.toLowerCase().includes(search.trim().toLowerCase()) &&
     (filter === 'All' || (filter === 'In use' ? !!table.visit_id : tableState(table) === filter)))
   const duty = tasks?.duty || []
+  const dutyName = (entry: typeof duty[number]) => entry.full_name.trim() || (entry.user_id === me.id ? me.full_name.trim() : "") || "Team member"
   const all: { kind: TaskKind; task: AnyTask }[] = tasks ? [...tasks.requests.map(task => ({ kind: 'call' as const, task })), ...tasks.deliveries.map(task => ({ kind: 'delivery' as const, task }))] : []
   // What needs a manager: nobody has it, nobody answered in time, or its waiter has left.
   const attention: Entry[] = tasks ? all.flatMap(({ kind, task }): Entry[] => {
@@ -63,10 +64,11 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
   }
 
   return <section className="floor" data-testid="floor-view">
-    <header className="floor-head">
-      <h2>Service overview</h2>
-      <label className="duty-switch"><span>Accept new orders</span><button type="button" className="staff-setting-toggle" role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
-    </header>
+    <section className="staff-panel floor-overview">
+      <header className="floor-head">
+        <h2>Service overview</h2>
+        <label className="duty-switch"><span>Accept new orders</span><button type="button" className="staff-setting-toggle" role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
+      </header>
       <div className="floor-counts">
         <div className="occupancy">
           <strong><b data-testid="count-occupied">{inUse}</b> <small>/ {tables.length}</small></strong>
@@ -81,59 +83,80 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
         <div><UserRoundSearch aria-hidden /><strong data-testid="count-unassigned">{all.filter(entry => !entry.task.assigned_to_id).length}</strong><span>unassigned</span></div>
         <div><Clock3 aria-hidden /><strong>{oldest ? ageLabel(ageSeconds(oldest, now)) : '–'}</strong><span>longest wait</span></div>
       </div>
+      {tasks && !duty.length && <div data-testid="duty-list" className="floor-duty-note">
+        <Users size={18} aria-hidden />
+        <strong>Nobody is on duty</strong>
+        <span>Calls and ready food stay unassigned.</span>
+      </div>}
+    </section>
 
-    <h3 className="waiter-title"><BellRing size={17} aria-hidden /> Needs attention <small>{pending.length + attention.length}</small></h3>
-    <div className="task-list" data-testid="attention-list">
-      {pending.map(visit => { const table = tables.find(entry => entry.id === visit.table_id); return <div className={`attention-row ${tasks && ageSeconds(visit.started_at, now) >= tasks.timings.PENDING_WARN_SECONDS ? 'warn' : ''}`} key={visit.visit_id}>
-        <strong>{visit.table_label}</strong><span>Waiting for confirmation<small>{ageLabel(ageSeconds(visit.started_at, now))}</small></span>
-        <button type="button" className="task-minor" disabled={!table} onClick={() => table && onOpenTable(table)}>Review</button></div> })}
-      {attention.map(entry => <div className="attention-row late" key={entry.task.id} data-testid="attention-task">
-        <strong>{entry.task.table_label}</strong><span>{taskTitle(entry.kind, entry.task)}<small>{entry.why} · {ageLabel(ageSeconds(entry.task.created_at, now))}</small></span>
-        <button type="button" className="task-minor" data-testid="assign-task" disabled={busy} onClick={() => setAssigning(entry)}>{entry.task.assigned_to_id ? 'Reassign' : 'Assign'}</button></div>)}
-      {!pending.length && !attention.length && <div className="staff-empty compact">Nothing needs you right now.</div>}
-    </div>
-
-    <div className="floor-toolbar">
-      <h3 className="waiter-title">Tables <small aria-live="polite">{visibleTables.length}</small></h3>
-      <label className="table-search"><Search size={17} aria-hidden />
-        <input type="search" aria-label="Find a table" placeholder="Find a table" value={search} onChange={event => setSearch(event.target.value)} />
-      </label>
-      <div role="group" aria-label="Filter tables">
-        {filters.map(label => <button type="button" key={label} aria-pressed={filter === label}
-          onClick={() => setFilter(label)}>{label}</button>)}
+    {(pending.length > 0 || attention.length > 0) && <section className="staff-panel">
+      <h3 className="waiter-title"><BellRing size={17} aria-hidden /> Needs attention <small>{pending.length + attention.length}</small></h3>
+      <div className="task-list" data-testid="attention-list">
+        {pending.map(visit => { const table = tables.find(entry => entry.id === visit.table_id); return <div className={`attention-row ${tasks && ageSeconds(visit.started_at, now) >= tasks.timings.PENDING_WARN_SECONDS ? 'warn' : ''}`} key={visit.visit_id}>
+          <strong>{visit.table_label}</strong><span>Waiting for confirmation<small>{ageLabel(ageSeconds(visit.started_at, now))}</small></span>
+          <button type="button" className="task-minor" disabled={!table} onClick={() => table && onOpenTable(table)}>Review</button></div> })}
+        {attention.map(entry => <div className="attention-row late" key={entry.task.id} data-testid="attention-task">
+          <strong>{entry.task.table_label}</strong><span>{taskTitle(entry.kind, entry.task)}<small>{entry.why} · {ageLabel(ageSeconds(entry.task.created_at, now))}</small></span>
+          <button type="button" className="task-minor" data-testid="assign-task" disabled={busy} onClick={() => setAssigning(entry)}>{entry.task.assigned_to_id ? 'Reassign' : 'Assign'}</button></div>)}
       </div>
-      <button type="button" className="compact-toggle" title="Compact view" aria-label="Compact view"
-        aria-pressed={compact} onClick={() => setCompact(!compact)}><List size={20} /></button>
-    </div>
-    {!visibleTables.length && <p className="staff-muted" role="status">{tables.length ? 'No tables match this filter.' : 'No tables have been added yet.'}</p>}
-    <div className="floor-grid" data-compact={compact} data-testid="floor-grid">{visibleTables.map(table => {
-      const state = tableState(table)
-      const waiter = duty.find(entry => entry.user_id === table.waiter_id)
-      const since = table.status === 'PENDING' ? table.started_at : table.waiting_since
-      return <button type="button" className={`floor-tile ${stateClass(state)}`} key={table.id} data-testid="floor-tile" data-state={state} onClick={() => onOpenTable(table)}
-        onPointerMove={event => {
-          if (event.pointerType !== 'mouse') return
-          const tile = event.currentTarget
-          const bounds = tile.getBoundingClientRect()
-          tile.style.setProperty('--spot', `${event.clientX - bounds.left}px ${event.clientY - bounds.top}px`)
-        }}>
-        {!compact && <TablePlan seats={table.seating_capacity} />}
-        <strong>{table.label}</strong><em>{state}</em>
-        <span><Armchair size={15} aria-hidden /> {table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}{waiter ? ` · ${initials(waiter.full_name)}` : ''}{since ? ` · ${ageLabel(ageSeconds(since, now))}` : ''}</span>
-      </button>
-    })}</div>
+    </section>}
 
-    <h3 className="waiter-title">Team on duty</h3>
-    <div className="task-list" data-testid="duty-list">{duty.length ? duty.map(entry => <div className="attention-row" key={entry.user_id}>
-      <strong>{initials(entry.full_name)}</strong>
-      <span>{entry.full_name}{entry.user_id === me.id ? ' (you)' : ''}<small>{entry.table_ids.length ? tables.filter(table => entry.table_ids.includes(table.id)).map(table => table.label).join(', ') : 'No tables'} · {openTasksOf(entry.user_id)} open tasks</small></span>
-      <button type="button" className="task-minor" disabled={busy} onClick={() => { if (window.confirm(`Switch ${firstName(entry.full_name)} off duty? Their tables lose their waiter and their unanswered tasks return to the pool.`)) void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: false, user_id: entry.user_id }), `${firstName(entry.full_name)} is off duty.`) }}>Switch off</button>
-    </div>) : <div className="staff-empty compact">Nobody is on duty. Calls and ready food stay unassigned until someone is.</div>}</div>
+    <section className="staff-panel floor-tables">
+      <div className="floor-toolbar">
+        <h3 className="waiter-title">Tables <small aria-live="polite">{visibleTables.length}</small></h3>
+        <label className="table-search"><Search size={17} aria-hidden />
+          <input type="search" aria-label="Find a table" placeholder="Find a table" value={search} onChange={event => setSearch(event.target.value)} />
+        </label>
+        <div className="floor-filters" role="group" aria-label="Filter tables">
+          {filters.map(label => <button type="button" key={label} aria-pressed={filter === label}
+            onClick={() => setFilter(label)}>{label}</button>)}
+        </div>
+        <select className="floor-filter-select" aria-label="Filter tables" value={filter}
+          onChange={event => setFilter(event.target.value as typeof filter)}>
+          {filters.map(label => <option key={label}>{label}</option>)}
+        </select>
+        <div className="floor-view-switch" role="group" aria-label="Table view" data-list={compact}>
+          <button type="button" aria-label="Grid view" aria-pressed={!compact} onClick={() => setCompact(false)}>
+            <LayoutGrid size={17} aria-hidden />
+          </button>
+          <button type="button" aria-label="List view" aria-pressed={compact} onClick={() => setCompact(true)}>
+            <List size={18} aria-hidden />
+          </button>
+        </div>
+      </div>
+      {!visibleTables.length && <p className="staff-muted" role="status">{tables.length ? 'No tables match this filter.' : 'No tables have been added yet.'}</p>}
+      <div className="floor-grid" data-compact={compact} data-testid="floor-grid">{visibleTables.map(table => {
+        const state = tableState(table)
+        const waiter = duty.find(entry => entry.user_id === table.waiter_id)
+        const since = table.status === 'PENDING' ? table.started_at : table.waiting_since
+        return <button type="button" className={`floor-tile ${stateClass(state)}`} key={table.id} data-testid="floor-tile" data-state={state} onClick={() => onOpenTable(table)}
+          onPointerMove={event => {
+            if (event.pointerType !== 'mouse') return
+            const tile = event.currentTarget
+            const bounds = tile.getBoundingClientRect()
+            tile.style.setProperty('--spot', `${event.clientX - bounds.left}px ${event.clientY - bounds.top}px`)
+          }}>
+          {!compact && <TablePlan seats={table.seating_capacity} />}
+          <strong>{table.label}</strong><em>{state}</em>
+          <span><Armchair size={15} aria-hidden /> {table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}{waiter ? ` · ${initials(dutyName(waiter))}` : ''}{since ? ` · ${ageLabel(ageSeconds(since, now))}` : ''}</span>
+        </button>
+      })}</div>
+    </section>
+
+    {duty.length > 0 && <section className="staff-panel">
+      <h3 className="waiter-title">Team on duty</h3>
+      <div className="task-list" data-testid="duty-list">{duty.map(entry => <div className="attention-row" key={entry.user_id}>
+        <strong>{initials(dutyName(entry))}</strong>
+        <span>{dutyName(entry)}{entry.user_id === me.id ? ' (you)' : ''}<small>{entry.table_ids.length ? tables.filter(table => entry.table_ids.includes(table.id)).map(table => table.label).join(', ') : 'No tables'} · {openTasksOf(entry.user_id)} open tasks</small></span>
+        <button type="button" className="task-minor" disabled={busy} onClick={() => { if (window.confirm(`Switch ${firstName(dutyName(entry))} off duty? Their tables lose their waiter and their unanswered tasks return to the pool.`)) void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: false, user_id: entry.user_id }), `${firstName(dutyName(entry))} is off duty.`) }}>Switch off</button>
+      </div>)}</div>
+    </section>}
 
     {assigning && <StaffModal title={`${assigning.task.table_label}: ${taskTitle(assigning.kind, assigning.task)}`} onClose={() => setAssigning(null)}>
       <div className="task-list" data-testid="assign-dialog">
         {duty.map(entry => { const table = tables.find(candidate => candidate.id === assigning.task.table_id); return <button type="button" className="assign-option" key={entry.user_id} disabled={busy} onClick={() => assign(assigning, entry.user_id)}>
-          <strong>{entry.full_name}</strong><small>{openTasksOf(entry.user_id)} open tasks{table && entry.table_ids.includes(table.id) ? ' · their table' : ''}</small></button> })}
+          <strong>{dutyName(entry)}</strong><small>{openTasksOf(entry.user_id)} open tasks{table && entry.table_ids.includes(table.id) ? ' · their table' : ''}</small></button> })}
         {!duty.length && <p className="sf-hint">Nobody is on duty to give this to.</p>}
         {assigning.task.assigned_to_id && <button type="button" className="staff-secondary sf-wide" disabled={busy} onClick={() => assign(assigning, null)}>Unassign</button>}
       </div>

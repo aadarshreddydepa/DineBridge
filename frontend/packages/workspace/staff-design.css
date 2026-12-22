@@ -461,7 +461,7 @@
 .staff-app .staff-topbar h1, .staff-app .staff-panel h2, .staff-app .floor h2 { font-weight: 650; letter-spacing: -.022em; }
 .staff-app .staff-topbar h1 { font-size: var(--text-title); }
 .staff-app :is(.table-card-main, .floor-tile) strong { font-size: var(--text-label); letter-spacing: -.015em; }
-.staff-app .floor-tile { border-radius: 12px; gap: 8px; padding: 14px; }
+.staff-app .floor-tile { border-radius: 12px; }
 .staff-app .floor-tile:not(.free) { background: color-mix(in srgb, var(--tint) 78%, white); border-color: transparent; }
 .staff-app .floor-tile.dining, .staff-app .floor-tile.seated { --state: #075c58; --tint: #cceee9; }
 .staff-app .floor-tile:not(.free) em { background: var(--state); color: white; }
