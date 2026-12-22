@@ -58,7 +58,7 @@ function Administration({ workspace, user, outlet }: {
     return () => window.clearInterval(timer)
   }, [shown, streamLive])
 
-  async function refresh(notify = false) {
+  async function refresh() {
     const seq = ++sequence.current
     try {
       // Public outlet configuration alone cannot detect a revoked session or a lost role.
@@ -85,7 +85,6 @@ function Administration({ workspace, user, outlet }: {
         setTaxCategories(data.tax_categories || [])
         setDefaultTaxCategoryId(data.default_tax_category_id ?? null)
       }
-      if (notify) setNotice('Workspace refreshed.')
     } catch (failure) {
       if (seq !== sequence.current) return
       if ((failure as ApiError).status === 401) setUser(null)
@@ -100,7 +99,7 @@ function Administration({ workspace, user, outlet }: {
     finally { setBusy(false) }
   }
 
-  return <Workspace workspace={workspace} streamLive={streamLive} onRefresh={() => refresh(true)}>
+  return <Workspace workspace={workspace} polling={stream === 'down'}>
         {shown === 'menu' && <MenuStudio key={outletId} outlet={outlet} catalogue={catalogue} taxCategories={taxCategories} defaultTaxCategoryId={defaultTaxCategoryId} onChanged={() => refresh()} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
         {shown === 'account' && <Account outletId={outletId} userId={user.id} canManage isOwner={outlet.roles.includes('OWNER')} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
         {shown === 'reports' && <Suspense fallback={<p role="status">Loading reports…</p>}><Reports key={outletId} outletId={outletId} name={reportRoute.name} filters={reportRoute.filters} onNavigate={navigateReport}

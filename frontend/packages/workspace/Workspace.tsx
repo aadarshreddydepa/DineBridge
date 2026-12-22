@@ -1,7 +1,7 @@
 import type { Outlet, StaffUser, View } from './types'
 import ThemeToggle from '@dinebridge/ui/ThemeToggle'
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, PanelLeftClose, PanelLeftOpen, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, LogOut, Menu as MenuIcon, ArrowLeftRight, RefreshCw, Settings2, Store, Users } from 'lucide-react'
+import { ArrowRight, PanelLeftClose, PanelLeftOpen, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, LogOut, Menu as MenuIcon, ArrowLeftRight, WifiOff, Settings2, Store, Users } from 'lucide-react'
 import { api, ApiError } from '@dinebridge/api-client'
 import StaffModal, { StaffToastContext, StaffToasts } from './StaffModal'
 import NoAccess from './NoAccess'
@@ -187,23 +187,17 @@ export function useWorkspace(admin: boolean) {
     notice, setNotice, error, setError }
 }
 
-export function Workspace({ workspace, streamLive, kitchenCount = 0, onRefresh, children, overlays }: {
+export function Workspace({ workspace, polling, kitchenCount = 0, children, overlays }: {
   workspace: ReturnType<typeof useWorkspace>
-  streamLive: boolean
+  polling: boolean
   kitchenCount?: number
-  onRefresh: () => Promise<void>
   children: ReactNode
   overlays?: ReactNode
 }) {
-  const { admin, user, outlet, outlets, outletId, setOutletId, views, shown, canManage,
+  const { admin, user, outlet, outlets, setOutletId, views, shown, canManage,
     pageHeading, setSection, compact, toggleSidebar, reportsExpanded, setReportsExpanded,
     reportRoute, navigateReport, switchOutletOpen, setSwitchOutletOpen, logout,
     notice, setNotice, error, setError } = workspace
-  const [manualRefresh, setManualRefresh] = useState(false)
-  async function refreshWorkspace() {
-    setManualRefresh(true)
-    try { await onRefresh() } finally { setManualRefresh(false) }
-  }
   if (!user || !outlet || !views.length) return workspace.fallback()
   const destination = admin ? 'Operations' : 'Administration'
   const switchPortal = () => window.location.assign(admin ? '/staff' : '/admin')
@@ -252,7 +246,22 @@ export function Workspace({ workspace, streamLive, kitchenCount = 0, onRefresh, 
           <button onClick={() => void logout()} aria-label="Sign out" title="Sign out"><LogOut size={17} /></button>
         </div>
       </aside>
-    <div className="staff-workspace"><header className="staff-topbar"><h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1><div className="staff-top-actions"><ThemeToggle /><span className="sync-indicator" data-live={streamLive} title={streamLive ? 'Receiving live updates' : 'Checking for updates every 10 seconds'}>{streamLive ? 'Live' : 'Polling'}</span><div className="staff-outlet-identity"><Store size={17} /><span><strong>{outlet?.brand_name || "Restaurant"}</strong><small>{outlet?.name || "Outlet"}</small></span>{outlets.length > 1 && <button onClick={() => setSwitchOutletOpen(true)}>Switch</button>}</div>{shown !== 'reports' && <button className="staff-refresh" onClick={() => void refreshWorkspace()} disabled={manualRefresh || !outletId} aria-busy={manualRefresh} aria-label="Refresh workspace" title="Refresh workspace"><RefreshCw size={18} /></button>}</div></header>
+    <div className="staff-workspace">
+      <header className="staff-topbar">
+        <div className="workspace-title">
+          <span>{admin ? 'Administration' : 'Operations'}</span>
+          <h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1>
+        </div>
+        <div className="workspace-tools">
+          <div className="staff-outlet-identity">
+            <Store size={18} aria-hidden />
+            <span><strong>{outlet.brand_name || 'Restaurant'}</strong><small>{outlet.name || 'Outlet'}</small></span>
+            {outlets.length > 1 && <button type="button" onClick={() => setSwitchOutletOpen(true)}>Switch</button>}
+          </div>
+          <ThemeToggle />
+        </div>
+        {polling && <span className="workspace-polling" role="status"><WifiOff size={15} aria-hidden />Checking for updates every 10 seconds</span>}
+      </header>
       {!outlet && <div className="staff-empty">No active outlet is assigned to this staff account.</div>}
       {outlet && <main className="staff-main"><StaffToasts />
         {children}

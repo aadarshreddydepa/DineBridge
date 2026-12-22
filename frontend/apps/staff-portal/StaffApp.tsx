@@ -109,7 +109,7 @@ export default function StaffApp() {
     return () => window.clearInterval(timer)
   }, [outletId, user?.id, streamLive])
 
-  async function refresh(id: string, quiet = false, notify = false) {
+  async function refresh(id: string, quiet = false) {
     const seq = ++refreshSeq.current
     refreshing.current += 1
     try {
@@ -134,7 +134,6 @@ export default function StaffApp() {
       setTables(tableData.tables); setQueue(queueData.lines); setRequests(requestData.requests); setConfig(outletConfig); setTasks(taskData)
       // A background refresh leaves the message of a refused tap on screen (it dismisses itself).
       if (!quiet) setError('')
-      if (notify && id === outletNow.current && seq === refreshSeq.current) setNotice('Workspace refreshed.')
     } catch (failure) {
       // A revoked or expired session: return to sign-in instead of repeating an error every poll.
       if ((failure as ApiError).status === 401) { setUser(null); return }
@@ -209,8 +208,7 @@ export default function StaffApp() {
   }
 
   if (!user || !outlet) return workspace.fallback()
-  return <Workspace workspace={workspace} streamLive={streamLive} kitchenCount={ticketsOf(queue).length}
-    onRefresh={() => refresh(outletId, true, true)}
+  return <Workspace workspace={workspace} polling={streamStatus === 'down'} kitchenCount={ticketsOf(queue).length}
     overlays={<>
     {sheetTable && <TableSheet table={sheetTable} tables={tables} tasks={tasks} me={user} canManage={canManage} now={now} busy={busy} act={act} onClose={() => setSheetTableId('')} onAddOrder={table => { setSheetTableId(''); setOrderTableId(table.id) }} onViewQr={table => { setSheetTableId(''); void viewQr(table) }} onRotateQr={table => { setSheetTableId(''); void rotateQr(table) }} />}
     {orderTable && <StaffOrder outletId={outletId} table={orderTable} config={config} onClose={() => setOrderTableId('')} onPlaced={order => { setOrderTableId(''); setNotice(`Order ${order.display_ref} is with the kitchen.`); void refresh(outletId, true) }} />}
