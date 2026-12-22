@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useState } from 'react'
 import { Armchair, BellRing, Clock3, Hourglass, LayoutGrid, List, Search, UserRoundSearch, Users } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
@@ -56,9 +57,9 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
 
   const openTasksOf = (userId: string) => all.filter(entry => entry.task.assigned_to_id === userId).length
   const assign = (entry: Entry, userId: string | null) => { setAssigning(null); void act(() => api.post(taskPath(entry.kind, entry.task.id, 'assign'), { user_id: userId }), userId ? 'Assigned.' : 'Back in the pool.') }
-  function toggleOrdering() {
+  async function toggleOrdering() {
     const next = !config?.ordering_enabled
-    if (window.confirm(next ? 'Let guests order from their phones again?' : 'Pause ordering from guests\' phones? They can still browse and call a waiter; staff can still enter orders.')) {
+    if ((await confirmAction(next ? 'Resume ordering' : 'Pause ordering', next ? 'Guests will be able to order from their phones again.' : 'Guests can still browse and call a waiter. Staff can still enter orders.'))) {
       void act(() => api.patch(`/api/v1/staff/outlets/${outlet.id}/ordering`, { ordering_enabled: next }), `Ordering ${next ? 'enabled' : 'paused'}.`)
     }
   }
@@ -149,7 +150,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
       <div className="task-list" data-testid="duty-list">{duty.map(entry => <div className="attention-row" key={entry.user_id}>
         <strong>{initials(dutyName(entry))}</strong>
         <span>{dutyName(entry)}{entry.user_id === me.id ? ' (you)' : ''}<small>{entry.table_ids.length ? tables.filter(table => entry.table_ids.includes(table.id)).map(table => table.label).join(', ') : 'No tables'} · {openTasksOf(entry.user_id)} open tasks</small></span>
-        <button type="button" className="task-minor" disabled={busy} onClick={() => { if (window.confirm(`Switch ${firstName(dutyName(entry))} off duty? Their tables lose their waiter and their unanswered tasks return to the pool.`)) void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: false, user_id: entry.user_id }), `${firstName(dutyName(entry))} is off duty.`) }}>Switch off</button>
+        <button type="button" className="task-minor" disabled={busy} onClick={async () => { if ((await confirmAction('Switch off duty', `${dutyName(entry)}’s tables and unanswered tasks will become unassigned.`))) void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: false, user_id: entry.user_id }), `${firstName(dutyName(entry))} is off duty.`) }}>Switch off</button>
       </div>)}</div>
     </section>}
 

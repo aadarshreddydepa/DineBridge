@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
 import './games-panel.css'
@@ -33,8 +34,8 @@ export default function GamesPanel({ outletId, canManage, eventVersion }: {
     return () => { live = false }
   }, [path, revision, eventVersion])
 
-  async function moderate(route: string, confirmation: string) {
-    if (busy || !window.confirm(confirmation)) return
+  async function moderate(route: string, label: string, confirmation: string) {
+    if (busy || !(await confirmAction(label, confirmation, { danger: true }))) return
     setBusy(true)
     try { await api.post(route, {}); setError(''); refresh() }
     catch (failure) { setError((failure as Error).message) }
@@ -58,11 +59,11 @@ export default function GamesPanel({ outletId, canManage, eventVersion }: {
             : 'Waiting for players'}</small></div>
         <div className="games-panel-actions">
           <button type="button" className="staff-secondary" disabled={busy} onClick={() => void moderate(
-            `${path}/matches/${match.match_id}/end`, 'End this game?',
+            `${path}/matches/${match.match_id}/end`, 'End game', 'This ends the current game for all participants.',
           )}>End game</button>
           {(match.table_ids || [match.table_id]).map((table, index) => <button type="button" key={table}
             className="staff-secondary" disabled={busy} onClick={() => void moderate(
-              `/api/v1/staff/tables/${table}/games/block`, `Remove ${match.tables[index]} from games for the rest of its visit?`,
+              `/api/v1/staff/tables/${table}/games/block`, 'Remove from games', `${match.tables[index]} will be unable to play for the rest of this visit.`,
             )}>{match.tables.length === 1 ? 'Remove table from games' : `Remove ${match.tables[index]} from games`}</button>)}
         </div>
       </li>)}

@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useState } from 'react'
 import { api, apiUrl } from '@dinebridge/api-client'
 import { paiseFrom } from '@dinebridge/ui/money'
@@ -73,8 +74,8 @@ export default function OnlinePaymentSettings({ outletId, canEdit, reloadKey }: 
         <p className="staff-muted">Last signed webhook {account?.last_webhook_at ? new Date(account.last_webhook_at).toLocaleString() : 'has not arrived yet'}.</p>
         {revealed && <><label>Webhook secret shown once<input readOnly value={revealed} /></label>
           <button type="button" className="staff-secondary" onClick={() => setRevealed('')}>Hide webhook secret</button></>}
-        {canEdit && <button type="button" className="staff-secondary" disabled={busy} onClick={() => {
-          if (window.confirm('Generate a new webhook secret? Update it in Razorpay when it appears.'))
+        {canEdit && <button type="button" className="staff-secondary" disabled={busy} onClick={async () => {
+          if ((await confirmAction('Replace webhook secret', 'Update Razorpay with the new secret immediately to keep receiving payment updates.', { danger: true })))
             void save(() => api.post<Config>(`${root}/gateway-accounts/webhook-secret`, { expected_version: settings.version }), 'Webhook secret rotated.')
         }}>Rotate webhook secret</button>}
       </div>

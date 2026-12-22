@@ -40,8 +40,8 @@ test('an unassigned call shows on the tile and in Needs attention, and the manag
 
 test('the manager sees who is on duty and can switch them off', async () => {
   await expect(manager.getByTestId('duty-list')).toContainText('Ravi Kumar')
-  manager.once('dialog', dialog => void dialog.accept())
   await manager.getByTestId('duty-list').getByRole('button', { name: 'Switch off' }).click()
+  await manager.getByRole('alertdialog').getByRole('button', { name: 'Switch off duty', exact: true }).click()
   await expect(manager.getByTestId('duty-list')).toContainText('Nobody is on duty')
   await expect(manager.getByTestId('attention-task')).toContainText('Unassigned')   // Ravi's unanswered call is back in the pool
   await expect(waiter.getByTestId('off-duty')).toBeVisible({ timeout: 5_000 })
@@ -75,18 +75,18 @@ test('a party is seated, moved to a free table and the table released, all from 
   await expect(manager.getByTestId('floor-grid')).toHaveAttribute('data-compact', 'false')
   await search.clear()
   await tile('T6').click()
-  manager.once('dialog', dialog => void dialog.accept())
   await manager.getByTestId('release-table').click()
+  await manager.getByRole('alertdialog').getByRole('button', { name: 'Release table', exact: true }).click()
   await expect(tile('T6')).toHaveAttribute('data-state', 'Free')
 })
 
 test('pausing guest ordering asks first, and the gate is chosen in Settings', async () => {
-  manager.once('dialog', dialog => void dialog.accept())
   await manager.getByTestId('ordering-switch').click()
+  await manager.getByRole('alertdialog').getByRole('button', { name: 'Pause ordering', exact: true }).click()
   await expectSwitchPosition(manager.getByTestId('ordering-switch'), false)
   expect((await config()).ordering_enabled).toBe(false)
-  manager.once('dialog', dialog => void dialog.accept())
   await manager.getByTestId('ordering-switch').click()
+  await manager.getByRole('alertdialog').getByRole('button', { name: 'Resume ordering', exact: true }).click()
   await expectSwitchPosition(manager.getByTestId('ordering-switch'), true)
 
   await openView(manager, 'Settings')

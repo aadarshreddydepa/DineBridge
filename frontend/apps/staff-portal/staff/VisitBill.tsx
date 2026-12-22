@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useRef, useState } from 'react'
 import { CreditCard, Download, Printer, Share2 } from 'lucide-react'
 import { api, apiUrl } from '@dinebridge/api-client'
@@ -87,11 +88,11 @@ export default function VisitBill({ expectedBillId, visitId, me, canBill, canMan
   const lineName = (id: string | null) => preview?.lines.find(line => line.order_line_id === id)?.item_name
   const standing = bill ? bill.payments.filter(payment => payment.amount_paise > 0 && !payment.reversed) : []
 
-  function issue() {
+  async function issue() {
     if (!preview) return
     // A bill cannot be edited once it has its number: the total is confirmed first, and sent
     // along, so a bill that changed meanwhile is refused (409 BILL_CHANGED) instead of issued.
-    if (!window.confirm(`Issue the bill for ${rupees(preview.total_paise)}? It takes the next bill number and cannot be changed afterwards.`)) return
+    if (!(await confirmAction('Issue bill', `Issue the bill for ${rupees(preview.total_paise)}? This uses the next bill number. The bill cannot be edited once issued.`))) return
     void run(() => api.post<VisitBillData>(`${visit}/bill`, {
       expected_total_paise: preview.total_paise,
       ...(buyer.name.trim() ? { buyer_name: buyer.name.trim() } : {}), ...(buyer.gstin.trim() ? { buyer_gstin: buyer.gstin.trim().toUpperCase() } : {}),
@@ -103,8 +104,8 @@ export default function VisitBill({ expectedBillId, visitId, me, canBill, canMan
     const link = await run(() => api.post<{ url: string; expires_at: string }>(`/api/v1/staff/bills/${bill.id}/share-links`, {}), '', true)
     if (link?.url) setOpen({ kind: 'share', link })
   }
-  function revoke() {
-    if (!bill || !window.confirm('Stop every link to this bill? Links already sent to the guest will no longer open it.')) return
+  async function revoke() {
+    if (!bill || !(await confirmAction('Revoke links', 'All shared links to this bill will stop working, including links already sent to guests.', { danger: true }))) return
     void run(() => api.delete(`/api/v1/staff/bills/${bill.id}/share-links`), 'Every link to this bill has stopped working.')
   }
 
@@ -126,7 +127,7 @@ export default function VisitBill({ expectedBillId, visitId, me, canBill, canMan
           <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => void run(() => api.post(`${visit}/cancel-checkout`, {}), 'Ordering resumed.')} data-testid="back-to-ordering">Back to ordering</button>
           <button type="button" className="staff-secondary vb-action" onClick={() => setBuyerOpen(!buyerOpen)} aria-expanded={buyerOpen || data.buyer_details_required} data-testid="buyer-toggle">Bill in a company name</button>
           {blockers.includes('NO_BILLABLE_UNITS') && canManage
-            ? <button type="button" className="staff-primary vb-action" disabled={busy} onClick={() => { if (window.confirm('Close this table without a bill? Everything on it was cancelled.')) void run(() => api.post(`${visit}/close-empty`, {}), 'Table closed without a bill.') }} data-testid="close-empty">Close without a bill</button>
+            ? <button type="button" className="staff-primary vb-action" disabled={busy} onClick={async () => { if ((await confirmAction('Close without a bill', 'All items were cancelled. This will close the table.'))) void run(() => api.post(`${visit}/close-empty`, {}), 'Table closed without a bill.') }} data-testid="close-empty">Close without a bill</button>
             : <button type="button" className="staff-primary vb-action" disabled={busy || !preview || blockers.length > 0 || buyerMissing} onClick={issue} data-testid="issue-bill">Issue bill{preview ? ` · ${rupees(preview.total_paise)}` : ''}</button>}
         </>}
       </div>}
@@ -156,8 +157,8 @@ export default function VisitBill({ expectedBillId, visitId, me, canBill, canMan
       </li>)}</ul>}
       {!!data.online_pending_paise && <p className="vb-hint">Online payment in progress for {rupees(data.online_pending_paise)}.</p>}
       {data.tips.filter(tip => tip.amount_paise > 0 && !tip.reversed).map(tip => <p className="vb-hint" key={tip.id} data-testid="tip-row">Tip {rupees(tip.amount_paise)} ({METHOD_LABEL[tip.method] || tip.method}): {tip.shares.map(share => `${firstName(share.full_name)} ${rupees(share.amount_paise)}`).join(', ')}
-        {canManage && tip.method.endsWith('_ONLINE') && <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => {
-          const reason = window.prompt(`Why are you returning this ${rupees(tip.amount_paise)} tip to its original payment method?`)?.trim()
+        {canManage && tip.method.endsWith('_ONLINE') && <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={async () => {
+          const reason = (await confirmAction('Return tip', `Return ${rupees(tip.amount_paise)} to the original payment method.`, { reason: true, danger: true }))
           if (reason) void run(() => api.post(`/api/v1/staff/bills/${bill.id}/tips/${tip.id}/refund`, { reason }, crypto.randomUUID()), 'Tip return requested.')
         }}>Return tip</button>}</p>)}
     </>}

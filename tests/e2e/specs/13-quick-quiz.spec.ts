@@ -40,8 +40,8 @@ test('two guests answer a quiz independently and the manager can end it from Flo
   await openView(manager, 'Floor')
   const panel = manager.getByRole('region', { name: 'Table games' })
   await expect(panel).toContainText('T1 · Quick Quiz')
-  manager.once('dialog', dialog => void dialog.accept())
   await panel.getByRole('button', { name: 'End game' }).click()
+  await manager.getByRole('alertdialog').getByRole('button', { name: 'End game', exact: true }).click()
   await expect(one).toHaveCount(0)
   for (const guest of [first, second]) {
     await expect(guest.getByTestId('result')).toContainText('The restaurant has ended this game.')

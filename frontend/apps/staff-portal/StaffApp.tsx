@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useWorkspace, Workspace } from '@dinebridge/workspace/Workspace'
 import Account from '@dinebridge/workspace/Account'
@@ -194,8 +195,9 @@ export default function StaffApp() {
     } catch (failure) { setError((failure as Error).message) }
   }
   async function rotateQr(table: Table) {
-    if (!window.confirm('Regenerate this table QR? The previous QR will immediately stop working, including any printed copies. You must print and place the new QR at the table.')) return
+    if (!(await confirmAction('Regenerate QR', 'The current code and all printed copies will stop working immediately. Print the new code and place it at the table.', { danger: true }))) return
     setBusy(true); setError('')
+    setSheetTableId('')
     try { const result = await api.post<{ qr_url: string }>(`/api/v1/staff/tables/${table.id}/rotate-qr`, {}); setQr({ url: result.qr_url, label: table.label }); setNotice('QR regenerated. The previous QR no longer works; print the new one.') }
     catch (failure) { setError((failure as Error).message) }
     finally { setBusy(false) }
@@ -210,7 +212,7 @@ export default function StaffApp() {
   if (!user || !outlet) return workspace.fallback()
   return <Workspace workspace={workspace} polling={streamStatus === 'down'} kitchenCount={ticketsOf(queue).length}
     overlays={<>
-    {sheetTable && <TableSheet table={sheetTable} tables={tables} tasks={tasks} me={user} canManage={canManage} now={now} busy={busy} act={act} onClose={() => setSheetTableId('')} onAddOrder={table => { setSheetTableId(''); setOrderTableId(table.id) }} onViewQr={table => { setSheetTableId(''); void viewQr(table) }} onRotateQr={table => { setSheetTableId(''); void rotateQr(table) }} />}
+    {sheetTable && <TableSheet table={sheetTable} tables={tables} tasks={tasks} me={user} canManage={canManage} now={now} busy={busy} act={act} onClose={() => setSheetTableId('')} onAddOrder={table => { setSheetTableId(''); setOrderTableId(table.id) }} onViewQr={table => { setSheetTableId(''); void viewQr(table) }} onRotateQr={rotateQr} />}
     {orderTable && <StaffOrder outletId={outletId} table={orderTable} config={config} onClose={() => setOrderTableId('')} onPlaced={order => { setOrderTableId(''); setNotice(`Order ${order.display_ref} is with the kitchen.`); void refresh(outletId, true) }} />}
     {qr && <TableQR brand={outlet.brand_name} label={qr.label} url={qr.url} onClose={() => setQr(null)} />}
     </>}>

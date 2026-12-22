@@ -228,8 +228,8 @@ test('the table sheet opens, seats and releases a table', async () => {
   await expect(sheet.getByTestId('table-state')).toContainText('Seated')
   await expectTapTargets(waiter.locator('.staff-modal'), 'button, select')
   await expectNoSidewaysScroll(waiter)
-  waiter.once('dialog', dialog => void dialog.accept())
   await sheet.getByTestId('release-table').click()
+  await waiter.getByRole('alertdialog').getByRole('button', { name: 'Release table', exact: true }).click()
   await expect(waiter.getByTestId('table-sheet')).toHaveCount(0)
   const tables = (await (await owner.request.get(`/api/v1/staff/outlets/${tenant.outlet_id}/tables`)).json()).tables
   expect(tables.find((entry: { id: string }) => entry.id === tableOf(tenant, 'T5').id).visit_id).toBeNull()

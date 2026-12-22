@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type ApiError } from '@dinebridge/api-client'
 import type { BillingSettings, BillingSettingsResponse, BillTemplate, TaxCategory } from '@dinebridge/types/billing'
@@ -85,10 +86,10 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
     if (invalid || !dirty || stale) return
     void patch({ ...changes, ...(turningOn ? { acknowledge_service_charge_notice: true } : {}) }, 'Tax and billing settings saved.')
   }
-  function switchMode() {
+  async function switchMode() {
     if (dinebridge) {
-      if (window.confirm('Go back to billing on your own system? Staff will enter the external bill reference again. Bills already issued stay as they are.')) void patch({ billing_mode: 'EXTERNAL' }, 'This outlet bills on its own system again.')
-    } else if (window.confirm('Bill from DineBridge? From now on DineBridge issues this outlet\'s GST bills, and the external-bill form disappears from the Tables screen.')) {
+      if ((await confirmAction('Use external billing', 'Staff will enter bill references from your own system. Existing bills will stay unchanged.'))) void patch({ billing_mode: 'EXTERNAL' }, 'This outlet bills on its own system again.')
+    } else if ((await confirmAction('Use DineBridge billing', 'DineBridge will issue GST bills for this outlet. The external bill form will disappear from Tables.'))) {
       void patch({ billing_mode: 'DINEBRIDGE' }, 'DineBridge now issues this outlet\'s bills.')
     }
   }

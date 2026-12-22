@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
 import type { Order } from '@dinebridge/types'
@@ -63,8 +64,8 @@ export default function TableSheet({ table, tables, tasks, me, canManage, now, b
       <div className="sheet-actions">
         {!table.visit_id && <button type="button" className="staff-primary sf-wide" data-testid="open-table" disabled={busy} onClick={() => void act(() => api.post(`/api/v1/staff/tables/${table.id}/open`, {}), `${table.label} is open.`)}>Open table</button>}
         {onAddOrder && (!table.visit_id || table.status === 'OPEN') && <button type="button" className="staff-primary sf-wide" data-testid="add-order" disabled={busy} onClick={() => onAddOrder(table)}>Add order</button>}
-        {canRelease && <button type="button" className="staff-secondary sf-wide" data-testid="release-table" disabled={busy} onClick={() => {
-          if (window.confirm(`Release ${table.label}? Only possible while nothing is on order. Guests will have to scan again.`)) void act(() => api.post(`/api/v1/staff/visits/${table.visit_id}/void`, { reason: 'Table released' }), `${table.label} released.`).then(done => { if (done) onClose() })
+        {canRelease && <button type="button" className="staff-secondary sf-wide" data-testid="release-table" disabled={busy} onClick={async () => {
+          if ((await confirmAction('Release table', `Guests at ${table.label} will need to scan again. You can only release a table with no orders.`))) void act(() => api.post(`/api/v1/staff/visits/${table.visit_id}/void`, { reason: 'Table released' }), `${table.label} released.`).then(done => { if (done) onClose() })
         }}>Release table</button>}
       </div>
 

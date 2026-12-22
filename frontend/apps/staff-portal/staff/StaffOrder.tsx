@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowLeft, ShoppingBag } from 'lucide-react'
 import { api, ApiError } from '@dinebridge/api-client'
@@ -43,9 +44,9 @@ export default function StaffOrder({ outletId, table, config, onClose, onPlaced 
   function changeQuantity(key: string, change: number) {
     setCart(current => current.map(line => line.key === key ? { ...line, quantity: Math.min(20, line.quantity + change) } : line).filter(line => line.quantity > 0))
   }
-  function close() {
+  async function close() {
     if (sending.current) return
-    if (!cart.length || window.confirm(`Leave without sending the order for ${table.label}?`)) onClose()
+    if (!cart.length || (await confirmAction('Discard order', `Your unsent items for ${table.label} will be lost.`, { danger: true }))) onClose()
   }
   async function submit() {
     if (sending.current || !cart.length) return

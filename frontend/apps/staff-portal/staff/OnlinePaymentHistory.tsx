@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
 import { rupees } from '@dinebridge/ui/money'
@@ -66,14 +67,14 @@ export default function OnlinePaymentHistory({ outletId, tick, canManage }: { ca
           {row.cleared ? 'Money returned. The accounting entry is incomplete.' :
             `Check the return with the provider before taking further action. ${row.refund_error || ''}`}
           {canManage && row.cleared && ['CREDIT_NOTE', 'TIP'].includes(row.kind) &&
-            <button className="staff-secondary" disabled={busy} onClick={() => {
-              if (window.confirm('Finalize accounting for this confirmed return? No money will be sent.')) void action(row, 'recover')
+            <button className="staff-secondary" disabled={busy} onClick={async () => {
+              if ((await confirmAction('Finalize return', 'This updates the accounting record for the confirmed return. No money will be sent.'))) void action(row, 'recover')
             }}>Finalize return</button>}
         </div>}
         {['CREATED', 'PENDING', 'EXPIRED'].includes(row.status) && <button type="button" className="staff-secondary"
           disabled={busy} onClick={() => void action(row, 'recheck')}>Check again</button>}
         {['CREATED', 'PENDING'].includes(row.status) && <button type="button" className="staff-secondary"
-          disabled={busy} onClick={() => { if (window.confirm('Cancel this payment attempt?')) void action(row, 'cancel') }}>Cancel attempt</button>}
+          disabled={busy} onClick={async () => { if ((await confirmAction('Cancel attempt', 'This will cancel the selected payment attempt.', { danger: true }))) void action(row, 'cancel') }}>Cancel attempt</button>}
       </li>)}</ul>}
       <div className="staff-head-actions">
         <button className="staff-secondary" disabled={page === 1} onClick={() => { setRows([]); setPage(page - 1) }}>Previous</button>

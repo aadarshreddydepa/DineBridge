@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ImagePlus, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
@@ -127,12 +128,12 @@ export default function MenuStudio({ outlet, catalogue, taxCategories, defaultTa
     finally { setBusy(false) }
   }
   async function deleteCategory(id: string, name: string) {
-    if (!window.confirm(`Delete ${name}? Move or remove its dishes first.`)) return
+    if (!(await confirmAction('Delete category', `Delete ${name}? Move or remove its dishes first.`, { danger: true }))) return
     try { await api.delete(`/api/v1/staff/categories/${id}`); await onChanged(); onNotify('Category deleted.') }
     catch (failure) { onNotify((failure as Error).message, 'error') }
   }
   async function deleteItem(id: string, name: string) {
-    if (!window.confirm(`Remove ${name} from the menu? Existing order history is kept.`)) return
+    if (!(await confirmAction('Remove dish', `Remove ${name} from the menu? Existing order history will be kept.`, { danger: true }))) return
     try { await api.delete(`/api/v1/staff/items/${id}`); await onChanged(); onNotify('Dish removed from the menu.') }
     catch (failure) { onNotify((failure as Error).message, 'error') }
   }

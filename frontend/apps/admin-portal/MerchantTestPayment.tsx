@@ -1,3 +1,4 @@
+import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@dinebridge/api-client'
 import { loadGateway, type Callback } from '@dinebridge/api-client/razorpay'
@@ -84,7 +85,7 @@ export default function MerchantTestPayment({ path, mode }: { path: string; mode
   async function checkout() {
     if (busy || modalOpen.current) return
     const confirmLive = mode === 'LIVE' && !pending
-    if (confirmLive && !window.confirm('Open a live ₹1.00 charge? Once captured, it is automatically queued for a full refund.')) return
+    if (confirmLive && !(await confirmAction('Charge ₹1.00', 'This is a live payment. Once captured, it will be queued for a full refund.'))) return
     setBusy(true); setError(''); setNotice('')
     try {
       let attempt = payment

@@ -37,8 +37,9 @@ async function servedTable(browser: Browser, label: string, dish: string, quanti
 }
 // "Issue bill" asks once more, with the total, before the bill takes its number.
 async function issueOnScreen(page: Page, panel: ReturnType<Page['getByTestId']>, total: string) {
-  page.once('dialog', dialog => { expect(dialog.message()).toContain(`Issue the bill for ${total}`); void dialog.accept() })
   await panel.getByTestId('issue-bill').click()
+  await expect(page.getByRole('alertdialog')).toContainText(`Issue the bill for ${total}`)
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Issue bill', exact: true }).click()
 }
 
 test('the owner completes the legal profile, chooses the tax rate and switches billing on', async () => {
@@ -72,8 +73,8 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   await expect(owner.getByTestId('billing-missing')).toHaveCount(0)
   await expect(settings.getByTestId('next-invoice-number')).toHaveText(/Next bill: INV\/\d{4}\/000001/)
   expect((await config()).billing.mode).toBe('EXTERNAL')
-  owner.once('dialog', dialog => void dialog.accept())                  // "the external-bill form disappears"
   await toggle.click()
+  await owner.getByRole('alertdialog').getByRole('button', { name: 'Use DineBridge billing', exact: true }).click()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
   expect((await config()).billing).toMatchObject({ mode: 'DINEBRIDGE', prices_include_tax: false, legal: { gstin: SELLER.gstin, fssai_number: SELLER.fssai } })
 })
