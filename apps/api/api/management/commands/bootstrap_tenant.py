@@ -3,6 +3,8 @@
 from getpass import getpass
 
 from django.contrib.auth.hashers import make_password
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -24,8 +26,12 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         password = getpass("Owner password: ")
         confirm = getpass("Confirm password: ")
-        if len(password) < 12 or password != confirm:
-            raise CommandError("Passwords must match and contain at least 12 characters.")
+        if password != confirm:
+            raise CommandError("Passwords must match.")
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            raise CommandError(" ".join(exc.messages)) from exc
         email = options["owner_email"].strip().lower()
         if one("SELECT id FROM staff_user WHERE lower(email) = %s", [email]):
             raise CommandError("Owner email already exists.")

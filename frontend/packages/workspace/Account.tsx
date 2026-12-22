@@ -1,3 +1,4 @@
+import { newPasswordRules, passwordHint } from './passwordRules'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
 import { rupees } from '@dinebridge/ui/money'
@@ -131,7 +132,8 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
       <div className="staff-panel-head"><div><span className="staff-kicker">YOUR ACCOUNT</span><h2>Password and devices</h2></div></div>
       <form className="account-stack" onSubmit={changePassword}>
         <label>Current password<input type="password" autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} required /></label>
-        <label>New password (12+ characters)<input type="password" autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} required minLength={12} /></label>
+        <p className="staff-muted" id="password-rules">{passwordHint}</p>
+        <label>New password<input type="password" autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} {...newPasswordRules} /></label>
         <button type="submit" className="account-button" disabled={busy}>Change password</button>
         <span className="staff-muted">Changing your password signs you out on every device.</span>
         <button type="button" className="account-button quiet" disabled={busy} onClick={() => void signOut()}>Sign out</button>

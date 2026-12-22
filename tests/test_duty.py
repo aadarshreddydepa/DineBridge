@@ -181,7 +181,7 @@ def test_signing_out_of_every_device_ends_duty_and_returns_unanswered_work(alpha
 def test_changing_the_password_ends_duty_and_returns_unanswered_work(alpha):
     ravi_id, ravi, request_id = waiter_with_work(alpha)
     changed = post(ravi, "/api/v1/staff/password/change",
-                   {"current": "correct-horse-battery", "new": "a-much-longer-passphrase"})
+                   {"current": "correct-horse-battery", "new": "New!9key"})
     assert changed.status_code == 200, changed.content
     assert_off_duty_and_pooled(alpha, ravi_id, request_id)
 
@@ -193,7 +193,7 @@ def test_a_reset_link_ends_duty_too_though_nobody_is_signed_in_when_it_is_used(a
     link = post(staff_client(alpha.owner_email), f"/api/v1/staff/memberships/{membership}/reset-link", {})
     assert link.status_code == 200, link.content
     token = link.json()["reset_url"].split("token=")[1]
-    done = post(Client(), "/api/v1/staff/password/setup", {"token": token, "password": "a-much-longer-passphrase"})
+    done = post(Client(), "/api/v1/staff/password/setup", {"token": token, "password": "New!9key"})
     assert done.status_code == 200, done.content
     assert ravi.get("/api/v1/staff/me").status_code == 401
     assert_off_duty_and_pooled(alpha, ravi_id, request_id)

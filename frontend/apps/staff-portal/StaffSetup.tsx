@@ -1,3 +1,4 @@
+import { newPasswordRules, passwordHint } from '@dinebridge/workspace/passwordRules'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
 import '@dinebridge/workspace/account.css'
@@ -26,8 +27,9 @@ export default function StaffSetup() {
     <h1>{done ? 'Password saved' : 'Choose your password'}</h1>
     {done ? <><p>You can now sign in to the staff portal.</p><a className="account-button" style={{ display: 'inline-grid', placeItems: 'center', textDecoration: 'none' }} href="/staff">Go to sign in</a></> :
       <form className="account-stack" onSubmit={submit}>
-        <label>New password (12+ characters)<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} required minLength={12} /></label>
-        <label>Repeat password<input type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} required minLength={12} /></label>
+        <p className="staff-muted" id="password-rules">{passwordHint}</p>
+        <label>New password<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} {...newPasswordRules} /></label>
+        <label>Repeat password<input type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} {...newPasswordRules} /></label>
         {error && <span className="setup-error" role="alert">{error}</span>}
         <button type="submit" className="account-button" disabled={busy || !token}>Save password</button>
       </form>}

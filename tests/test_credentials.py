@@ -1,12 +1,23 @@
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
 from django.test import Client
 
 from api.security.context import TenantContext
 from api.security.credentials import CredentialService
 from tests.factory import PASSWORD, login, make_staff, post
 
-NEW_PASSWORD = "a-much-longer-passphrase"
+NEW_PASSWORD = "New!9key"
+
+
+@pytest.mark.parametrize("weak", ["Abc!123", "abc!1234", "ABC!1234", "Abc!abcd", "Abcd1234", "Abc 1234"])
+def test_staff_password_requirements(weak):
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError
+
+    with pytest.raises(ValidationError):
+        validate_password(weak)
 
 
 def _token(url):
@@ -42,6 +53,8 @@ def test_changing_password_signs_out_every_device(alpha):
     login(phone, alpha.owner_email)
     wrong = post(laptop, "/api/v1/staff/password/change", {"current": "not-it", "new": NEW_PASSWORD}, csrf)
     assert wrong.status_code == 403
+    weak = post(laptop, "/api/v1/staff/password/change", {"current": PASSWORD, "new": "lowercase!1"}, csrf)
+    assert weak.status_code == 422 and weak.json()["code"] == "WEAK_PASSWORD"
     changed = post(laptop, "/api/v1/staff/password/change", {"current": PASSWORD, "new": NEW_PASSWORD}, csrf)
     assert changed.status_code == 200, changed.content
     assert phone.get("/api/v1/staff/me").status_code == 401
@@ -76,6 +89,6 @@ def test_changing_password_voids_an_outstanding_reset_link(client, alpha):
     csrf = login(client, alpha.owner_email)
     changed = post(client, "/api/v1/staff/password/change", {"current": PASSWORD, "new": NEW_PASSWORD}, csrf)
     assert changed.status_code == 200, changed.content
-    stale = post(client, "/api/v1/staff/password/setup", {"token": token, "password": "another-long-passphrase"}, csrf)
+    stale = post(client, "/api/v1/staff/password/setup", {"token": token, "password": "Another-long-passphrase9"}, csrf)
     assert stale.status_code == 410 and stale.json()["code"] == "LINK_INVALID", stale.content
     login(Client(), alpha.owner_email, NEW_PASSWORD)

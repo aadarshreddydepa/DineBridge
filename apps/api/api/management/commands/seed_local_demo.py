@@ -10,6 +10,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from psycopg.types.json import Jsonb
 
+from api.security.passwords import generate_seed_password
 from api.db import execute, one
 
 
@@ -31,7 +32,7 @@ class Command(BaseCommand):
             raise CommandError("Local demo seeding is disabled when DJANGO_DEBUG=0.")
         if one("SELECT id FROM tenant WHERE slug = 'olive-ember-demo'"):
             raise CommandError("The local demo already exists; its QR tokens cannot be recovered. Rotate them in the staff portal.")
-        password = secrets.token_urlsafe(18)
+        password = generate_seed_password()
         owner_email = "demo-owner@local.invalid"
         if one("SELECT id FROM staff_user WHERE lower(email) = %s", [owner_email]):
             raise CommandError("The demo owner email already exists.")

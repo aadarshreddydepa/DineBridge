@@ -18,6 +18,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from api.security.passwords import generate_seed_password
 from api.db import execute, one
 from api.table_qr import table_qr_token
 
@@ -59,7 +60,7 @@ class Command(BaseCommand):
             raise CommandError(f"End-to-end seeding refuses the database host {host!r}: it is not local. "
                                "Set E2E_SEED_REMOTE=1 if that database is a throwaway one.")
         suffix = uuid.uuid4().hex[:8]
-        password = secrets.token_urlsafe(18)
+        password = generate_seed_password()
         hashed = make_password(password)
         with transaction.atomic():
             tenant = one("INSERT INTO tenant(slug, legal_name) VALUES (%s, %s) RETURNING id",
