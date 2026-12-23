@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { CircleCheck, Coffee } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
 import StaffModal from '@dinebridge/workspace/StaffModal'
+import { ticketsOf } from './KitchenView'
 import { PendingCard, TaskCard, canTake, taskPath, type TaskKind } from './TaskCard'
 import { tableState } from './TableSheet'
-import type { Act, AnyTask, DeliveryTask, FloorTable, Outlet, ReadyLine, StaffUser, Tasks } from '@dinebridge/workspace/types'
+import type { Act, AnyTask, DeliveryTask, FloorTable, Outlet, QueueLine, ReadyLine, StaffUser, Tasks } from '@dinebridge/workspace/types'
 import { firstName } from './time'
 import { useTaskAlert } from './useTaskAlert'
 
@@ -15,8 +16,8 @@ const servedLines = (task: DeliveryTask) => Object.fromEntries(task.lines.map(li
 const oldestFirst = (a: Entry, b: Entry) => a.task.created_at.localeCompare(b.task.created_at)
 
 // The waiter's phone: what is mine to do now, what anyone may take, and my tables.
-export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, playAlert, onOpenTable }: {
-  outlet: Outlet; me: StaffUser; tables: FloorTable[]; tasks: Tasks | null; now: number; busy: boolean
+export default function WaiterView({ queue, outlet, me, tables, tasks, now, busy, act, playAlert, onOpenTable }: {
+  queue: QueueLine[]; outlet: Outlet; me: StaffUser; tables: FloorTable[]; tasks: Tasks | null; now: number; busy: boolean
   act: Act; playAlert: () => void; onOpenTable: (table: FloorTable) => void
 }) {
   const [tab, setTab] = useState<'tasks' | 'tables'>('tasks')
@@ -30,6 +31,8 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
   const answered = mine.filter(entry => entry.task.status === 'ACKNOWLEDGED').sort(oldestFirst)
   const grabs = tasks ? all.filter(entry => entry.task.assigned_to_id !== me.id && canTake(entry.kind, entry.task, me.id, now, tasks.timings)).sort(oldestFirst) : []
   const myTables = tables.filter(table => table.waiter_id === me.id)
+  const myVisits = new Set(myTables.map(table => table.visit_id))
+  const cooking = ticketsOf(queue.filter(line => myVisits.has(line.visit_id) && line.queued_qty + line.preparing_qty > 0))
   const pendingMine = tasks?.pending_visits.filter(visit => visit.waiter_id === me.id) || []
   // A table to confirm whose waiter is nobody, or nobody on duty, is anyone's to confirm.
   const pendingOpen = tasks?.pending_visits.filter(visit => visit.waiter_id !== me.id && !duty.some(entry => entry.user_id === visit.waiter_id)) || []
@@ -78,7 +81,21 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
           <h3 className="waiter-title">Up for grabs</h3>
           <div className="task-list" data-testid="grab-list">{pendingOpen.map(pendingCard)}{grabs.map(card)}</div>
         </>}
-        {!assigned && !available && <p className="waiter-clear" role="status"><CircleCheck size={17} aria-hidden />No pending tasks</p>}
+        {cooking.length > 0 && <>
+          <h3 className="waiter-title">In the kitchen</h3>
+          <div className="task-list">{cooking.map(ticket =>
+            <article key={ticket.orderId} className="waiter-progress">
+              <header><strong>{ticket.tableLabel}</strong><span>Order {ticket.displayRef}</span></header>
+              {ticket.lines.map(line => <div key={line.line_id}>
+                <span>{line.item_name}{line.variant_name !== 'Regular' && ` (${line.variant_name})`}</span>
+                <small>
+                  {line.queued_qty > 0 && <span>{line.queued_qty} queued</span>}
+                  {line.preparing_qty > 0 && <span>{line.preparing_qty} preparing</span>}
+                </small>
+              </div>)}
+            </article>)}</div>
+        </>}
+        {!assigned && !available && !cooking.length && <p className="waiter-clear" role="status"><CircleCheck size={17} aria-hidden />No pending tasks</p>}
       </> : <div className="task-list" data-testid="my-tables">{myTables.length ? myTables.map(table => <button type="button" className="waiter-table" key={table.id} onClick={() => onOpenTable(table)}><strong>{table.label}</strong><span>{tableState(table)}</span></button>) : <div className="staff-empty compact">You have no tables. Take some under Tasks → Edit.</div>}</div>}
     </>}
     {editing && <StaffModal title="My tables" onClose={() => setEditing(false)}>
