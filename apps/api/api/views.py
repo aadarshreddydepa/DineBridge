@@ -63,10 +63,19 @@ def csrf_cookie(request):
 @guest_route(["GET"])
 def customer_access(request, principal):
     access = principal.access
-    table = one("SELECT label FROM dining_table WHERE id = %s AND active", [access["table_id"]])
+    # Seed the stream restart key using the same scan generation as guest_visit.
+    # An already open visit should not trigger a second subscription on page load.
+    table = one(
+        """SELECT t.label, v.id AS visit_id FROM dining_table t
+           LEFT JOIN dining_visit v ON v.table_id = t.id AND v.visit_number = %s
+                                    AND v.status = ANY(%s)
+           WHERE t.id = %s AND t.active""",
+        [access["expected_visit_number"], services.ACTIVE_VISIT, access["table_id"]],
+    )
     if not table:
         raise DomainError("ACCESS_EXPIRED", "Scan the table QR code again.", 401)
-    return Response({"access_id": access["id"], "outlet_id": access["outlet_id"], "table_label": table["label"]})
+    return Response({"access_id": access["id"], "outlet_id": access["outlet_id"], "table_label": table["label"],
+                     "visit_id": table["visit_id"]})
 
 
 @public_route(["GET"], tenant_from="outlet")

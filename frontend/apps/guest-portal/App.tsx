@@ -68,6 +68,7 @@ export default function App() {
   const [staleBill, setStaleBill] = useState(false)
   const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'games'>('menu')
   // The one snapshot of this table: its visit, every order of it, and its calls.
+  const initialVisit = useRef('')
   const [tableView, setTableView] = useState<TableView | null>(null)
   // The table's estimate or bill, where DineBridge issues the outlet's bills (GET /api/v1/bill).
   const [guestBill, setGuestBill] = useState<GuestBill | null>(null)
@@ -97,14 +98,10 @@ export default function App() {
   useEffect(() => {
     if (demo || !outletId) return
     let live = true
-    Promise.all([api.config(outletId), api.menu(outletId)]).then(([cfg, catalog]) => {
-      if (!live) return
-      setConfig(cfg); setMenu(catalog); setLoading(false)
-      document.title = `${cfg.display_name} · Menu`
-    }).catch((error: Error) => { if (live) { setLoadError(error.message); setLoading(false) } })
     api.access().then(access => { if (live && access.outlet_id === outletId) { bindAccess(access.access_id)
       const key = `dinebridge:cart:${outletId}:${access.access_id}`
       setStorageKey(key); setCart(readCart(key))
+      initialVisit.current = access.visit_id ?? ''
       knownLabel.current = access.table_label; setHasAccess(true); setTableLabel(access.table_label) } }).catch((error: ApiError) => {
       if (!live) return
       if (error.status === 401) setAccessRefused(true)
@@ -146,11 +143,38 @@ export default function App() {
 
   // restartKey: the server reads the table's visit once, when the stream opens. While the table has
   // no visit the stream carries only menu changes, so it is reopened as soon as a visit appears.
-  const visitId = tableView?.visit?.id || ''
+  const visitId = tableView ? tableView.visit?.id ?? '' : initialVisit.current
   const streamStatus = useEventStream(hasAccess && !demo ? '/api/v1/events/stream' : null, onStreamEvent, { restartKey: visitId, pauseWhenHidden: true })
+  // Subscribe before reading the first snapshot so there is no gap for missed
+  // updates and no second bootstrap on stream.open. Never block on a slow stream.
+  const menuRequest = useRef(0)
+  const [snapshotReady, setSnapshotReady] = useState(false)
+  const subscribed = useRef(false)
+  useEffect(() => {
+    if (demo || !accessChecked || snapshotReady) return
+    if (!hasAccess || document.hidden || typeof EventSource === 'undefined' || import.meta.env.VITE_EVENT_STREAMS === '0') {
+      setSnapshotReady(true)
+      return
+    }
+    const timer = window.setTimeout(() => setSnapshotReady(true), 800)
+    return () => window.clearTimeout(timer)
+  }, [accessChecked, hasAccess, snapshotReady])
+
+  useEffect(() => {
+    if (!snapshotReady || !outletId) return
+    let live = true
+    const request = ++menuRequest.current
+    Promise.all([api.config(outletId), api.menu(outletId)]).then(([cfg, catalog]) => {
+      if (!live) return
+      if (request === menuRequest.current) { setConfig(cfg); setMenu(catalog) }
+      setLoading(false)
+      document.title = `${cfg.display_name} · Menu`
+    }).catch((error: Error) => { if (live) { setLoadError(error.message); setLoading(false) } })
+    return () => { live = false }
+  }, [snapshotReady])
+
   // Only this boolean drives the poll below, so connecting/down flips of a failing stream do not restart it.
   const streamLive = streamStatus === 'live'
-  const menuRequest = useRef(0)
   function refreshMenu() {
     const request = ++menuRequest.current
     api.menu(outletId).then(next => {
@@ -158,30 +182,49 @@ export default function App() {
     }).catch(() => { if (request === menuRequest.current) setStaleMenu(true) })
   }
   useEffect(() => {
-    if (demo || !outletId) return
+    if (!snapshotReady || !outletId || (streamLive && !staleMenu)) return
     const pollMenu = () => {
-      if (document.hidden) return
-      refreshMenu()
+      if (!document.hidden && !streamWork.current.menu) refreshMenu()
     }
-    const onVisible = () => { if (!document.hidden && !streamLive) pollMenu() }
-    const timer = window.setInterval(pollMenu, streamLive ? 120000 : 30000)
+    const timer = window.setInterval(pollMenu, 30000)
+    // A subscribed guest resyncs on reconnect. Public menus have no stream.
+    const onVisible = () => { if (!hasAccess) pollMenu() }
     document.addEventListener('visibilitychange', onVisible)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
-  }, [streamLive])
+  }, [snapshotReady, streamLive, staleMenu, hasAccess])
 
   const streamWork = useRef({ timer: 0, menu: false, orders: false })
   useEffect(() => () => window.clearTimeout(streamWork.current.timer), [])
   useEffect(() => {
-    if (demo || !hasAccess) return
-    void refreshTable()
+    if (snapshotReady && hasAccess) void refreshTable()
+  }, [snapshotReady, hasAccess])
+
+  // A table response can beat the initial config. Fetch just the bill in
+  // that case instead of reading the entire table a second time.
+  useEffect(() => {
+    if (!hasAccess || demo || !billsHere || !tableView) return
+    const request = tableRequest.current
+    api.bill().then(found => {
+      if (request === tableRequest.current) { setGuestBill(found); setStaleBill(false) }
+    }).catch(() => { if (request === tableRequest.current) setStaleBill(true) })
+  }, [hasAccess, billsHere, tableView])
+
+  // Stream opens already trigger a resync. Changing the polling interval must
+  // not also fetch the table on each heartbeat transition or visit change.
+  useEffect(() => {
+    if (!snapshotReady || !hasAccess) return
     // Every 15 seconds until the table has a visit (another phone, or the team, may start it) and
     // whenever the stream is down; once a minute as a safety net while it is live.
-    const timer = window.setInterval(() => void refreshTable(), streamLive && visitId ? 60000 : 15000)
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !streamWork.current.orders && !orderLoading) void refreshTable()
+    }, streamLive && visitId ? 60000 : 15000)
     return () => window.clearInterval(timer)
-  }, [hasAccess, streamLive, visitId, billsHere])
+  }, [snapshotReady, hasAccess, streamLive, visitId, orderLoading])
 
   function closeIntro() { setIntroOpen(false); sessionStorage.setItem(`dinebridge:intro:${demo ? 'demo' : outletId}`, '1') }
   async function refreshTable() {
+    // This read also covers changes queued before it started.
+    streamWork.current.orders = false
     const request = ++tableRequest.current
     setOrderLoading(true)
     try {
@@ -192,7 +235,6 @@ export default function App() {
       if (knownLabel.current && view.table_label !== knownLabel.current) setServiceMessage(`You are now at ${view.table_label}.`)
       knownLabel.current = view.table_label
       setTableLabel(view.table_label); setTableView(view); setOrderError('')
-      if (billsHereNow.current) api.bill().then(found => { if (request === tableRequest.current) { setGuestBill(found); setStaleBill(false) } }).catch(() => { if (request === tableRequest.current) setStaleBill(true) })
       lastVisitStatus.current = view.visit?.status || ''
       lastVisitLive.current = view.orders.some(order => order.lines.some(line => line.cancelled_qty < line.quantity))
     } catch (error) {
@@ -221,6 +263,10 @@ export default function App() {
   }
   function onStreamEvent(event: StreamEvent) {
     // A burst of events (a reconnect can replay several) becomes one refetch of each kind.
+    if (event.type === 'stream.open' && !subscribed.current) {
+      subscribed.current = true
+      if (!snapshotReady) { setSnapshotReady(true); return }
+    }
     const work = streamWork.current
     // A stream that opens or resumes may have missed anything: menu changes too, since the
     // stream is closed while the tab is hidden.

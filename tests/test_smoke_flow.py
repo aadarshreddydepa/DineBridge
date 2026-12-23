@@ -36,6 +36,7 @@ def test_scan_order_serve_bill(client, alpha):
     assert qr.status_code == 302 and "db_access" in qr.cookies, qr.content
     access = client.get("/api/v1/access")
     assert access.status_code == 200 and access.json()["table_label"] == "T1", access.content
+    assert access.json()["visit_id"] is None
     assert str(access.json()["outlet_id"]) == str(outlet["id"]), access.content
     set_ctx(r.tenant_id)
     assert one("SELECT count(*) AS n FROM dining_visit WHERE table_id = %s", [table["id"]])["n"] == 0
@@ -61,6 +62,7 @@ def test_scan_order_serve_bill(client, alpha):
     conflict = post(client, "/api/v1/orders", changed_payload, csrf, HTTP_IDEMPOTENCY_KEY="smoke-order-one")
     assert conflict.status_code == 409 and conflict.json()["code"] == "IDEMPOTENCY_CONFLICT", conflict.content
     visit_id = order["visit_id"]
+    assert client.get("/api/v1/access").json()["visit_id"] == visit_id
     line_id = order["lines"][0]["id"]
 
     login(client, r.owner_email)
