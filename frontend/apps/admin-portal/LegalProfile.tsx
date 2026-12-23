@@ -18,7 +18,7 @@ const REGISTRATION: { value: RegistrationType; label: string; detail: string }[]
 ]
 const formOf = (profile: LegalProfile): Form => ({
   registration_type: profile.registration_type, legal_name: profile.legal_name, trade_name: profile.trade_name,
-  gstin: profile.gstin || '', pan: profile.pan || '', fssai_number: profile.fssai_number,
+  gstin: profile.gstin || '', pan: profile.registration_type === 'UNREGISTERED' ? profile.pan || '' : '', fssai_number: profile.fssai_number,
   address_line1: profile.address_line1, address_line2: profile.address_line2 || '', city: profile.city,
   state_code: profile.state_code, pincode: profile.pincode, phone: profile.phone || '', email: profile.email || '',
   certificates: profile.certificates || [], bill_header: profile.bill_header || '', bill_footer: profile.bill_footer || '',
@@ -65,9 +65,7 @@ export default function LegalProfilePanel({ outlet, outlets, canEdit, onSaved, o
     const gstin = text.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 15)
     setForm(current => {
       const next = { ...current, gstin }
-      // A complete, well-formed GSTIN says which state and which PAN.
       if (gstin.length === 15 && !gstinProblem(gstin, '')) {
-        next.pan = gstin.slice(2, 12)
         if (loaded?.states.some(state => state.code === gstin.slice(0, 2))) next.state_code = gstin.slice(0, 2)
       }
       return next
@@ -92,8 +90,8 @@ export default function LegalProfilePanel({ outlet, outlets, canEdit, onSaved, o
     sending.current = true
     setBusy(true); setError('')
     const body: LegalProfileInput = {
-      // A registered seller's PAN is characters 3 to 12 of the GSTIN, whatever was typed before.
-      ...form, gstin: registered ? form.gstin : null, pan: (registered ? form.gstin.slice(2, 12) : form.pan) || null,
+      // The API derives PAN from the validated GSTIN for registered sellers.
+      ...form, gstin: registered ? form.gstin : null, pan: registered ? null : form.pan || null,
       certificates: form.certificates.filter(entry => entry.label.trim() && entry.number.trim()),
       expected_version: loaded?.profile?.version ?? null,
     }
@@ -123,7 +121,8 @@ export default function LegalProfilePanel({ outlet, outlets, canEdit, onSaved, o
           {gstinError ? <small className="staff-field-error" data-testid="gstin-error">{gstinError}</small> : <small>Checked for its format and check character only, not whether the registration is active.</small>}</label>}
         <div className="staff-form-pair"><label>Legal name<input value={form.legal_name} onChange={event => set('legal_name', event.target.value)} maxLength={200} required data-testid="profile-legal-name" /></label>
           <label>Trade name (printed largest)<input value={form.trade_name} onChange={event => set('trade_name', event.target.value)} maxLength={200} required data-testid="profile-trade-name" /></label></div>
-        <div className="staff-form-pair"><label>PAN{registered ? ' (from the GSTIN)' : ' (optional)'}<input value={form.pan} onChange={event => set('pan', event.target.value.toUpperCase())} maxLength={10} pattern="[A-Z]{5}[0-9]{4}[A-Z]" readOnly={registered} /></label>
+        <div className={registered ? undefined : 'staff-form-pair'}>
+          {!registered && <label>PAN (optional)<input value={form.pan} onChange={event => set('pan', event.target.value.toUpperCase())} maxLength={10} pattern="[A-Z]{5}[0-9]{4}[A-Z]" /></label>}
           <label>FSSAI licence or registration number<input value={form.fssai_number} onChange={event => set('fssai_number', event.target.value.replace(/\D/g, '').slice(0, 14))} inputMode="numeric" pattern="[0-9]{14}" title="14 digits" required data-testid="profile-fssai" /></label></div>
         <label>Address line 1<input value={form.address_line1} onChange={event => set('address_line1', event.target.value)} maxLength={200} required data-testid="profile-address" /></label>
         <label>Address line 2<input value={form.address_line2} onChange={event => set('address_line2', event.target.value)} maxLength={200} /></label>

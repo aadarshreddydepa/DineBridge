@@ -49,6 +49,7 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   await expect(owner.getByTestId('billing-missing')).toContainText('legal profile')
 
   const profile = owner.getByTestId('legal-profile')
+  await expect(profile.getByLabel(/^PAN/)).toHaveCount(0)
   await profile.getByTestId('profile-gstin').fill('29ABCDE1234F1ZX')    // one character off
   await expect(profile.getByTestId('gstin-error')).toContainText('check character')
   await expect(profile.getByTestId('save-profile')).toBeDisabled()
