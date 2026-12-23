@@ -7,10 +7,12 @@ import { useEventStream, type StreamEvent } from '@dinebridge/api-client/useEven
 import { demoConfig, demoMenu } from './demo'
 import type { CartLine, Config, Menu, MenuItem, TableView, Variant } from '@dinebridge/types'
 import type { GuestBill } from '@dinebridge/types/billing'
+import { confirmAction } from '@dinebridge/ui/confirmAction'
+import RequestEditor from './RequestEditor'
 import CallWaiter from './CallWaiter'
 import TableOrders from './TableOrders'
 import GamesEntry from './GamesEntry'
-import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } from '@dinebridge/ui/MenuBrowser'
+import { CartSheet, ItemSheet, MenuList, addToCart, cartLineKey, orderPayload } from '@dinebridge/ui/MenuBrowser'
 
 const params = new URLSearchParams(window.location.search)
 const outletId = params.get('outlet') || ''
@@ -46,7 +48,22 @@ export default function App() {
   const [tableLabel, setTableLabel] = useState(demo ? 'Table 08' : '')
   const [hasAccess, setHasAccess] = useState(demo)
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null)
-  function openDish(item: MenuItem) {
+  const [selectedLineKey, setSelectedLineKey] = useState<string>()
+  const [editingLine, setEditingLine] = useState<CartLine | null>(null)
+  const [cartOpen, setCartOpen] = useState(window.location.hash === '#basket')
+  function openBasket() {
+    window.history.pushState({ basket: true }, '', '#basket')
+    setCartOpen(true)
+  }
+  function closeBasket() {
+    if (window.history.state?.basket) window.history.back()
+    else {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      setCartOpen(false)
+    }
+  }
+  function openDish(item: MenuItem, line?: CartLine) {
+    setSelectedLineKey(line?.key)
     if (!selectedItem) window.history.pushState({ dishOpen: true }, '')
     setSelectedItem(item)
   }
@@ -55,12 +72,15 @@ export default function App() {
     if (window.history.state?.dishOpen) window.history.back()
   }
   useEffect(() => {
-    const leaveDish = () => setSelectedItem(null)
+    const leaveDish = () => {
+      setEditingLine(null)
+      setSelectedItem(null)
+      setCartOpen(window.location.hash === '#basket')
+    }
     window.addEventListener('popstate', leaveDish)
     return () => window.removeEventListener('popstate', leaveDish)
   }, [])
 
-  const [cartOpen, setCartOpen] = useState(false)
   const [storageKey, setStorageKey] = useState(initialKey)
   const [cart, setCart] = useState<CartLine[]>(() => initialKey ? readCart(initialKey) : [])
   const [accessChecked, setAccessChecked] = useState(demo)
@@ -133,13 +153,11 @@ export default function App() {
     } catch { setSubmitError('Browser storage is unavailable. Allow site data to order.') }
   }, [cart, storageKey])
   useEffect(() => {
-    if (!cartOpen && !selectedItem) return
+    if (!selectedItem) return
     const oldOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && cartOpen) setCartOpen(false) }
-    window.addEventListener('keydown', escape)
-    return () => { document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', escape) }
-  }, [cartOpen, selectedItem])
+    return () => { document.body.style.overflow = oldOverflow }
+  }, [selectedItem])
 
   // restartKey: the server reads the table's visit once, when the stream opens. While the table has
   // no visit the stream carries only menu changes, so it is reopened as soon as a visit appears.
@@ -294,8 +312,26 @@ export default function App() {
     })
     setSubmitError('')
   }
-  function changeQuantity(key: string, change: number) {
-    if (submitBusy) return
+  function saveRequest(notes: string) {
+    const line = cart.find(entry => entry.key === editingLine?.key)
+    if (!line || submitBusy) return 'Your basket changed. Please reopen the item.'
+    const key = cartLineKey(line.offeringId, line.optionIds, notes)
+    if (key === line.key) return
+    const match = cart.find(entry => entry.key === key)
+    if (match && match.quantity + line.quantity > 20) return 'Matching requests can have at most 20 portions. Reduce the quantity first.'
+    setCart(match
+      ? cart.filter(entry => entry !== line).map(entry => entry === match ? { ...entry, quantity: entry.quantity + line.quantity } : entry)
+      : cart.map(entry => entry === line ? { ...entry, key, notes } : entry))
+    if (selectedLineKey === line.key) setSelectedLineKey(key)
+    setSubmitError('')
+  }
+  async function changeQuantity(key: string, change: number) {
+    const target = cart.find(line => line.key === key)
+    if (submitBusy || !target) return
+    if (target.quantity + change <= 0) {
+      if (cart.length === 1 && !await confirmAction('Remove last item', `Removing ${target.itemName} will empty your basket.`, { danger: true })) return
+      if (selectedItem && selectedLineKey === key) closeDish()
+    }
     setCart(current => current.map(line => line.key === key ? { ...line, quantity: Math.min(20, line.quantity + change) } : line).filter(line => line.quantity > 0))
     setSubmitError('')
   }
@@ -312,7 +348,7 @@ export default function App() {
       localStorage.setItem(pendingKey, JSON.stringify({ signature, id }))
       await api.post('/api/v1/orders', payload, id)
       localStorage.removeItem(pendingKey)
-      setCart([]); setCartOpen(false); setActiveTab('orders')
+      setCart([]); closeBasket(); setActiveTab('orders')
       await refreshTable()
     } catch (error) {
       const failure = error as ApiError
@@ -350,7 +386,7 @@ export default function App() {
   }
   // Under STAFF_OPENS the basket waits on the phone until the team has opened the table.
   async function askToOpen() {
-    if (await callTeam('WAITER')) { setCartOpen(false); setServiceMessage('We have asked the team to open your table. Your basket is kept; order as soon as they have.') }
+    if (await callTeam('WAITER')) { closeBasket(); setServiceMessage('We have asked the team to open your table. Your basket is kept; order as soon as they have.') }
   }
 
   const canPlay = !!config?.games?.enabled && hasAccess && !demo
@@ -359,7 +395,6 @@ export default function App() {
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0)
   const waiterCall = tableView?.requests.find(request => request.kind === 'WAITER') || null
   const mustAskFirst = tableView?.visit_gate === 'STAFF_OPENS' && tableView.visit?.status !== 'OPEN' && tableView.visit?.status !== 'CHECKOUT'
-  const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
   const theme = { '--brand': config?.primary_color || '#263b32', '--accent': config?.accent_color || '#d97a55' } as CSSProperties
   const currency = config?.currency || 'INR'
   const brandTagline = typeof config?.presentation?.tagline === 'string' ? config.presentation.tagline : 'EAT WELL. FEEL GOOD.'
@@ -373,13 +408,14 @@ export default function App() {
   if (loadError || !config || !menu) return <div className="setup-screen"><div className="setup-card"><span className="eyebrow">COULD NOT LOAD MENU</span><h1>Let's try that again.</h1><p>{loadError || 'This menu is unavailable right now.'}</p><button className="primary-button" onClick={() => window.location.reload()}>Retry <ArrowRight size={18} /></button></div></div>
 
   return <div className="app" style={theme}>
+    <div className="guest-content" hidden={cartOpen}>
     {introOpen && <Intro name={config.display_name} onClose={closeIntro} />}
     <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions"><ThemeToggle />
       <div className="guest-table-actions">
         {tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}
         {hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}
       </div>
-      {canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
+      {canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={openBasket} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
       {(staleMenu || staleBill) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
@@ -404,6 +440,7 @@ export default function App() {
         <section id="menu-section" className="menu-section"><div className="section-heading"><div><span className="eyebrow">THE MENU</span><h2>What sounds good?</h2></div><span className="section-squiggle">✦</span></div>{(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
           {menu.categories.some(group => group.items.length)
             ? <MenuList guestMenu menu={menu} currency={currency} cart={cart} onSelect={openDish}
+                basket={{ change: changeQuantity, open: openBasket, busy: submitBusy }}
                 onQuickAdd={(item, variant) => addItem(item, variant, [], '', 1)} />
             : <div className="guest-menu-empty" role="status">
                 <UtensilsCrossed size={22} aria-hidden />
@@ -414,9 +451,17 @@ export default function App() {
       </> : <TableOrders view={tableView} bill={guestBill} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} onPaymentChange={() => void api.bill().then(setGuestBill).catch(() => {})} />}
     </main>
     <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
-    {cartCount > 0 && tab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
-    <nav className={canPlay ? 'mobile-nav with-games' : 'mobile-nav'} aria-label="Main navigation"><button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>{canPlay && <button type="button" data-testid="play-tab" className={tab === 'games' ? 'active' : ''} onClick={() => setActiveTab('games')}><Gamepad2 size={19} /><span>Play</span></button>}<button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
-    {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} page={{ menu, onSelect: openDish }} onClose={closeDish} onAdd={addItem} />}
-    {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
+    <nav className={canPlay ? 'mobile-nav with-games' : 'mobile-nav'} aria-label="Main navigation"><button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>{canPlay && <button type="button" data-testid="play-tab" className={tab === 'games' ? 'active' : ''} onClick={() => setActiveTab('games')}><Gamepad2 size={19} /><span>Play</span></button>}<button onClick={openBasket}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
+    </div>
+    {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} page={{
+      menu, onSelect: openDish, onEdit: setEditingLine, fromBasket: cartOpen,
+      line: cart.find(entry => entry.key === selectedLineKey), onQuantity: changeQuantity,
+    }} onClose={closeDish} onAdd={addItem} />}
+    {editingLine && <RequestEditor line={editingLine} onSave={saveRequest} onClose={() => setEditingLine(null)} />}
+    {cartOpen && <CartSheet cart={cart} onEdit={setEditingLine} onBrowse={() => { setActiveTab('menu'); closeBasket() }} onInspect={line => {
+      const dish = menu.categories.flatMap(group => group.items).find(item => item.id === line.itemId)
+      if (dish) openDish(dish, line)
+      else setSubmitError('This dish is no longer on the menu. Please remove it from your basket.')
+    }} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={closeBasket} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
   </div>
 }

@@ -28,7 +28,7 @@ html[data-theme] .theme-toggle:hover { border-color:var(--highlight); }
 html[data-theme] :focus-visible { outline:3px solid var(--highlight); outline-offset:2px; }
 html[data-theme] .reset-menu { color:var(--highlight); padding:8px 0; background:none; border:0; min-height:44px; font-weight:650; }
 html[data-theme] .app .categories button.active,
-html[data-theme] .app :is(.dish-bottom button,.primary-button,.floating-cart button) {
+html[data-theme] .app :is(.dish-bottom button,.primary-button) {
   background:var(--action); color:var(--on-action); border-color:transparent;
 }
 html[data-theme] .app .dish-bottom button { border-radius:13px; width:44px; height:44px; }
@@ -78,7 +78,6 @@ html[data-theme] .app .dish-card { border-radius:18px; }
   html[data-theme=dark] body .app .hero-copy button { background:var(--action); color:var(--on-action); }
   html[data-theme=dark] body .app .hero-photo img { border-radius:18px; }
   html[data-theme=dark] body .app .hero-stamp { background:#161616e6; color:white; }
-  html[data-theme=dark] body .app .floating-cart button strong { color:var(--on-action); }
 }
 @media screen {
   html[data-theme=dark] body :is(.app .games-off,.app .games-result,.app .games-players li,.app .games-scores li,

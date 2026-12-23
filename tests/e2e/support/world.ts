@@ -306,8 +306,9 @@ export async function expectFullText(locator: Locator) {
 // A guest's order through the menu itself: dish, "Add", basket, "Place order". Returns the order.
 export async function orderOnScreen(guest: Page, dish: string, expectStatus = 201) {
   await guest.locator('.dish-card', { hasText: dish }).locator('.dish-name').click()
+  await guest.getByRole('button', { name: 'Increase quantity' }).click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
-  await guest.locator('.floating-cart button').click()
+  await guest.locator('.header-cart').click()
   const placed = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/orders' && response.request().method() === 'POST')
   await guest.locator('.cart-sheet .checkout-button').click()
   const response = await placed
