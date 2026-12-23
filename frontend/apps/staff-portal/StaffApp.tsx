@@ -219,7 +219,7 @@ export default function StaffApp() {
         {shown === 'floor' && <FloorView outlet={outlet} me={user} tables={tables} tasks={tasks} config={config} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
         {shown === 'kitchen' && <KitchenView key={outletId} queue={queue} tasks={tasks} now={now} busy={busy} streamLive={streamLive} alert={kitchenAlert} act={act} />}
         {shown === 'waiter' && <WaiterView outlet={outlet} me={user} tables={tables} tasks={tasks} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
-        {user.games_enabled && (shown === 'floor' || shown === 'waiter' && outlet.roles.includes('WAITER')) &&
+        {user.games_enabled && shown === 'floor' &&
           <Suspense fallback={null}><GamesPanel key={outletId} outletId={outletId} canManage={canManage}
             eventVersion={gameEventVersion} /></Suspense>}
         {shown === 'tables' && <>{tasks && <DiningTables key={outletId} tables={tables} selectedId={selectedTable?.id || null} canManage={canManage} onSelect={table => void openTable(table)} onCreate={createTable} onDelete={deleteTable} onError={setError} />}

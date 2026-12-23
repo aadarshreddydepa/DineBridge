@@ -1,3 +1,4 @@
+import { mockWaiter } from '../support/mockWaiter'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 1280]) {
@@ -30,16 +31,7 @@ for (const width of [320, 1280]) {
 }
 
 test('account keeps password fields in a dismissible dialog', async ({ page }) => {
-  const responses: Record<string, object> = {
-    me: { id: 'staff', full_name: 'Test waiter' },
-    outlets: { outlets: [{ id: 'local', brand_name: 'Restaurant', name: 'Local', roles: ['WAITER'] }] },
-    'my-tips': { amount_paise: 0, date: '2026-12-23' },
-    tables: { tables: [] }, queue: { lines: [] }, 'service-requests': { requests: [] },
-  }
-  await page.route('**/api/v1/**', route => {
-    const name = new URL(route.request().url()).pathname.split('/').pop()!
-    return route.fulfill({ json: responses[name] ?? {} })
-  })
+  await mockWaiter(page)
   await page.goto('/staff/account')
   const trigger = page.getByRole('button', { name: 'Change password' })
   const current = page.getByLabel('Current password')
