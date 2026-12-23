@@ -17,6 +17,7 @@ for (const width of [320, 393, 1414]) {
       display_ref: 'Entrance-1-1', queued_qty: 0, preparing_qty: 2 })
     await mockWaiter(page, {
       outlets: { outlets: [{ id: 'local', brand_name: 'Local Restaurant', name: 'Hyderabad', roles: ['KITCHEN'] }] },
+      progress: { moved: [{ line_id: 'a', revision: 2 }] }, undo: {}, csrf: { csrf_token: 'test' },
       queue: { lines }, tasks: { timings: {}, deliveries: multiple ? [
         { id: 'pass', table_label: 'T3', created_at: time, lines: [{ ready_qty: 1, item_name: 'Coffee' }] },
       ] : [] },
@@ -28,9 +29,15 @@ for (const width of [320, 393, 1414]) {
     await expect(board.locator('.kds-lines li').filter({ hasText: 'Avocado' }).locator('.kds-note')).toHaveText('No onion, allergy')
     if (width !== 320) await page.getByRole('button', { name: 'Use light mode' }).click()
     if (process.env.KDS_SCREENSHOTS) await page.screenshot({ path: '/tmp/kitchen-'+width+'.png', animations: 'disabled' })
+    const undo = board.getByRole('button', { name: 'Undo', exact: true })
+    await expect(undo).toHaveCount(0)
+    await board.getByTestId('ticket-all').first().click()
+    await expect(board.locator('.kds-head').getByRole('button', { name: 'Undo' })).toBeVisible()
     const overflow = await board.locator('.kds-head, .kds-filters, .kds-ticket, .kds-line, .kds-pass').evaluateAll(
       els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className))
     expect(overflow).toEqual([])
+    await undo.click()
+    await expect(undo).toHaveCount(0)
     await board.getByRole('button', { name: /Cooking/ }).click()
     await expect(board.getByTestId('ticket')).toHaveCount(multiple ? 1 : 0)
   })

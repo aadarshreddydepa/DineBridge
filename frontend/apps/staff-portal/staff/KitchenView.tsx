@@ -122,6 +122,10 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
       </div>
       <div className="kds-head-actions">
         <span className="staff-muted" data-testid="stream-status">{streamLive ? 'Live' : 'Updates every 10 seconds'}</span>
+        {undoable && <button type="button" className="tap kds-undo" aria-label="Undo"
+          title={`Undo — ${undoable.label}`} disabled={busy} onClick={() => void undo()}>
+          <Undo2 size={17} aria-hidden /><span>Undo</span>
+        </button>}
         <button type="button" className="tap" onClick={alert.toggle} aria-pressed={!alert.muted} aria-label={alert.muted ? 'Turn the new-order sound on' : 'Turn the new-order sound off'}>{alert.muted ? <BellOff size={20} /> : <Bell size={20} />}<span>{alert.muted ? 'Sound off' : 'Sound on'}</span></button>
       </div>
     </header>
@@ -178,7 +182,6 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
     </section>}
     </div>
 
-    {undoable && <div className="kds-undo" role="status" data-testid="undo-bar"><span>{undoable.label}</span><button type="button" onClick={() => void undo()}><Undo2 size={18} /> Undo</button></div>}
     {partial && <StaffModal title={`${partial.item_name}: how many?`} onClose={() => setPartial(null)}>
       <div className="kds-stepper">
         <button type="button" className="tap" onClick={() => setAmount(Math.max(1, amount - 1))} disabled={amount <= 1} aria-label="One fewer">−</button>

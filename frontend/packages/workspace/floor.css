@@ -50,8 +50,6 @@
 .kds-pass li em{font-style:normal;font-weight:700}
 .kds-pass li.late{background:#f5f0e9;box-shadow:inset 3px 0 var(--service-clay)}
 .kds-pass li.late em{color:#8d4936}
-.kds-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:14px;background:#1f2f27;color:#fff;border-radius:14px;padding:8px 8px 8px 18px;font-size:var(--text-label);max-width:calc(100vw - 24px);box-shadow:0 12px 30px #0003}
-.kds-undo button{min-height:48px;min-width:96px;border:0;border-radius:10px;background:#fff;color:#1f2f27;font-size:var(--text-label);font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .kds-stepper{display:flex;align-items:center;justify-content:center;gap:24px;margin:8px 0 18px}
 .kds-stepper strong{font-size:var(--text-title);min-width:64px;text-align:center}
 @media(max-width:600px){.kds-grid{grid-template-columns:1fr}.kds-head{flex-wrap:wrap}.kds-head-actions{margin-left:auto}}
@@ -441,6 +439,8 @@
   padding: 0 12px; border: 1px solid var(--portal-border); border-radius: 10px;
   color: var(--portal-ink); background: var(--portal-surface); font-size: var(--text-body); font-weight: 600;
 }
+.kds-head-actions .kds-undo { border-color: transparent; background: transparent; color: var(--highlight); }
+.kds-head-actions .kds-undo:hover { background: var(--portal-soft); }
 .kds-head-actions .tap[aria-pressed=true] svg { color: var(--highlight); }
 .kds-layout { display: grid; align-items: start; gap: 16px; }
 .kds-layout > * { min-width: 0; }
@@ -514,13 +514,14 @@ html[data-theme=dark] .kds-layout .kds-pass li.late em { background: #382617; co
   .kds .kds-head, .kds .kds-layout > section { padding: 8px; }
   .kds .kds-layout h3 { margin: 4px 4px 10px; }
   .kds-head-actions :is(.staff-muted, .tap span), .kds-filters button svg { display: none; }
+  .kds-head-actions { gap: 2px; }
   .kds-head-actions .tap { width: 44px; padding: 0; }
   .kds-filters { flex: 1; }
   .kds-filters button { flex: 1; padding: 0 3px; gap: 4px; font-size: 13px; }
 }
 @container (max-width: 370px) {
   .kds .kds-head { padding: 4px; gap: 3px; }
-  .kds-filters button { flex-direction: column; gap: 1px; padding: 3px 0; font-size: 12px; }
+  .kds-filters button { min-width: 0; overflow-wrap: anywhere; flex-direction: column; gap: 1px; padding: 3px 0; font-size: 12px; }
   .kds-filters b { background: transparent; padding: 0; }
   .kds-layout .kds-line { padding: 10px 8px; gap: 3px 7px; }
   .kds-layout .kds-line-action { padding: 6px 8px; }

@@ -32,11 +32,11 @@ test('a ticket shows the table, quantity, dish and note large enough to read fro
   await expect(kitchen.getByTestId('stream-status')).toHaveText('Live')
 })
 
-test('a mis-tap is undone from the snackbar, and the ticket buttons move the whole order', async () => {
+test('a mis-tap is undone from the toolbar, and the ticket buttons move the whole order', async () => {
   const line = ticket('T1').getByTestId('ticket-line')
   await line.click()
   await expect(line.locator('.kds-stage')).toHaveText('2 cooking')
-  await kitchen.getByTestId('undo-bar').getByRole('button', { name: 'Undo' }).click()
+  await kitchen.locator('.kds-head').getByRole('button', { name: 'Undo' }).click()
   await expect(line.locator('.kds-stage')).toHaveText('2 to start')
 
   await ticket('T1').getByTestId('ticket-all').click()   // Start all
