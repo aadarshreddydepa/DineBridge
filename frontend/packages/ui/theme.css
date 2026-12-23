@@ -59,7 +59,7 @@ html[data-theme] .app .dish-card { border-radius:18px; }
     .app .cart-line-bottom strong,.app .dish-bottom strong,.app .call-waiter,.app .section-heading h2,.app .guest-bill-toggle,
     .sheet .quantity button,.sheet .cart-line-bottom strong,.sheet .variant-choice,.app .games-button) { color:var(--ink); }
   html[data-theme=dark] body :is(.app .category-heading,.sheet .cart-line,.app .order-item,.bill-view *,.app .order-total) { border-color:var(--line); }
-  html[data-theme=dark] body :is(.app .table-pill,.app .call-waiter,.app .header-play,.app .diet-options,.app .help-art,
+  html[data-theme=dark] body :is(.app .table-pill,.app .header-play,.app .diet-options,.app .help-art,
     .app .image-fallback,.app .help-banner button,.app .games-button,.app .table-total,.sheet .call-chips button) {
     background:var(--soft); color:var(--ink); border-color:var(--line);
   }

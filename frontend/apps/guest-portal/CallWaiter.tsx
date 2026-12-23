@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BellRing, X } from 'lucide-react'
+import { Bell, BellRing, X } from 'lucide-react'
 import type { GuestRequest } from '@dinebridge/types'
 import './guest-table.css'
 
@@ -30,7 +30,7 @@ export default function CallWaiter({ request, sending, disabled, onCall, onBill 
   }, [sheetOpen])
   if (!request) {
     return <button type="button" className="call-waiter" data-testid="call-waiter" disabled={disabled || sending}
-      onClick={() => void onCall().then(sent => { if (sent) setOpen(true) })}><BellRing size={17} /><span>{sending ? 'Calling…' : 'Call waiter'}</span></button>
+      onClick={() => void onCall().then(sent => { if (sent) setOpen(true) })}><Bell size={17} aria-hidden /><span>{sending ? 'Calling…' : 'Call waiter'}</span></button>
   }
   const answered = request.status === 'ACKNOWLEDGED'
   return <>

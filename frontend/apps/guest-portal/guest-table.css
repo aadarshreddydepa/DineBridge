@@ -1,7 +1,11 @@
 /* The guest's call button and status pill, the call sheet, and the table-wide order list.
    This file is loaded before styles.css: a rule here that must win over one there is written
    with one more class than the rule it overrides. */
-.call-waiter{min-height:44px;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--brand);background:var(--brand);color:#fff;border-radius:100px;padding:0 14px;font:inherit;font-size:var(--text-body);font-weight:700;white-space:nowrap}
+.call-waiter{min-height:44px;display:inline-flex;align-items:center;gap:7px;border:1px solid color-mix(in srgb,var(--ink) 28%,var(--paper));background:transparent;color:var(--ink);border-radius:100px;padding:0 14px;font:inherit;font-size:var(--text-body);font-weight:600;white-space:nowrap}
+@media (hover:hover) {
+  .call-waiter:not(.pill):enabled:hover { border-color:var(--highlight); }
+}
+.call-waiter:not(.pill):enabled:active { background:var(--soft); }
 .call-waiter svg{flex:none}
 /* The words are cut with an ellipsis when the pill runs out of room; they never wrap. */
 .call-waiter span{min-width:0;overflow:hidden;text-overflow:ellipsis}
