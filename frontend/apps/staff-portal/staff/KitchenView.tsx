@@ -112,22 +112,22 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
   const active = stages.find(stage => stage.label === filter) ?? stages[0]
   const deliveries = tasks?.deliveries ?? []
   const warnAfter = tasks?.timings.DELIVERY_WARN_SECONDS ?? 120
-  return <section className="kds" data-testid="kitchen-view" aria-busy={!tasks}>
+  return <section className={tickets.length <= 1 && !deliveries.length ? "kds single" : "kds"} data-testid="kitchen-view" aria-busy={!tasks}>
     <header className="kds-head">
-      <h2>Kitchen board</h2>
+      <div className="kds-filters" role="group" aria-label="Filter kitchen tickets">
+        {stages.map(({ label, icon: Icon, rows }) => <button type="button" key={label}
+          aria-pressed={label === filter} onClick={() => setFilter(label)}>
+          <Icon size={18} aria-hidden /><span>{label}</span><b>{rows.length}</b>
+        </button>)}
+      </div>
       <div className="kds-head-actions">
         <span className="staff-muted" data-testid="stream-status">{streamLive ? 'Live' : 'Updates every 10 seconds'}</span>
         <button type="button" className="tap" onClick={alert.toggle} aria-pressed={!alert.muted} aria-label={alert.muted ? 'Turn the new-order sound on' : 'Turn the new-order sound off'}>{alert.muted ? <BellOff size={20} /> : <Bell size={20} />}<span>{alert.muted ? 'Sound off' : 'Sound on'}</span></button>
       </div>
     </header>
-    <div className="kds-layout">
+    <div className={deliveries.length ? "kds-layout has-pass" : "kds-layout"}>
       <section className="kds-prep" aria-label="Preparation">
-        <div className="kds-filters" role="group" aria-label="Filter kitchen tickets">
-          {stages.map(({ label, icon: Icon, rows }) => <button type="button" key={label}
-            aria-pressed={label === filter} onClick={() => setFilter(label)}>
-            <Icon size={18} aria-hidden /><span>{label}</span><b>{rows.length}</b>
-          </button>)}
-        </div>
+        <h3><ChefHat size={18} aria-hidden />Preparation <b>{active.rows.length}</b></h3>
     {active.rows.length ? <div className="kds-grid">{active.rows.map(ticket => {
       const startable = ticket.lines.some(line => line.queued_qty > 0)
       const urgency = ticketUrgency(ticket, now)
@@ -144,7 +144,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
           <div className="kds-line-row">
             <button type="button" className="kds-line" data-testid="ticket-line" disabled={busy || !cooking(line)} onClick={() => tapLine(line)} onPointerDown={() => pressStart(line)} onPointerUp={() => window.clearTimeout(pressTimer.current)} onPointerLeave={() => window.clearTimeout(pressTimer.current)} onPointerCancel={() => window.clearTimeout(pressTimer.current)}>
               <span className="kds-qty">{cooking(line) || line.ready_qty}</span>
-              <span className="kds-item">{line.item_name}<small>{line.variant_name}</small>{line.modifiers.map(modifier => <small key={modifier.group_name + modifier.option_name}>+ {modifier.option_name}</small>)}</span>
+              <span className="kds-item">{line.item_name}{line.variant_name !== 'Regular' && <small>{line.variant_name}</small>}{line.modifiers.map(modifier => <small key={modifier.group_name + modifier.option_name}>+ {modifier.option_name}</small>)}</span>
               <span className="kds-stage">{[
                 line.queued_qty > 0 && `${line.queued_qty} to start`,
                 line.preparing_qty > 0 && `${line.preparing_qty} cooking`,
@@ -164,9 +164,9 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
     </div> : <div className="staff-empty"><ChefHat size={32} /><h3>All clear in the kitchen</h3><p>New orders show up here on their own.</p></div>}
 
       </section>
-    <section className="kds-pass" data-testid="pass">
+    {deliveries.length > 0 && <section className="kds-pass" data-testid="pass">
       <h3><HandPlatter size={20} /> At the pass <b>{deliveries.length}</b></h3>
-      {deliveries.length ? <ul>{deliveries.map(task => {
+      <ul>{deliveries.map(task => {
         const waited = ageSeconds(task.created_at, now)
         return <li key={task.id} className={!task.assigned_to_id && waited >= warnAfter ? 'late' : ''}>
           <strong>{task.table_label}</strong>
@@ -174,8 +174,8 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
           <div className="pass-items">{task.lines.map((line, index) => <span key={index}>{line.ready_qty} × {line.item_name}</span>)}</div>
           <em>{task.assigned_to_id ? `${firstName(task.assigned_to_name)}${task.status === 'ACKNOWLEDGED' ? ' is coming' : ''}` : 'No runner'}</em>
         </li>
-      })}</ul> : <p className="staff-muted">Nothing is waiting to be carried.</p>}
-    </section>
+      })}</ul>
+    </section>}
     </div>
 
     {undoable && <div className="kds-undo" role="status" data-testid="undo-bar"><span>{undoable.label}</span><button type="button" onClick={() => void undo()}><Undo2 size={18} /> Undo</button></div>}

@@ -439,11 +439,11 @@
 .staff-app .staff-refresh { border-color: #dae6df; color: #10634f; border-radius: 14px; }
 .staff-app .staff-mobile-nav button.active { color: #0c4939; background: #ddf2e7; }
 .staff-app .staff-panel { border-radius: 18px; }
-.staff-app .kds-ticket-head { background: #f2f8f4; }
+.staff-app .kds-ticket-head { background: var(--portal-surface); }
 .staff-app .kds-ticket.late .kds-ticket-head { background: #fff0e5; }
 .staff-app .kds-ticket.warn .kds-ticket-head { background: #fff8e5; }
 .staff-app .kds-ticket .kds-lines { border-top-style: dashed; }
-.staff-app .kds-ticket .kds-qty { font-size:var(--text-title); min-width: 32px; color: #10634f; background: #e9f5ef; text-align: center; padding: 4px 0; border-radius: 8px; }
+.staff-app .kds-ticket .kds-qty { font-size:var(--text-title); min-width: 32px; color: var(--portal-ink); background: var(--portal-soft); text-align: center; padding: 2px 0; border-radius: 8px; }
 .staff-app .kds-ticket .kds-all { border-radius: 11px; }
 @media (prefers-reduced-motion:no-preference) {
   .staff-refresh:hover svg { transform: rotate(90deg); }

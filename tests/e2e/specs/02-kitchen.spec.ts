@@ -76,7 +76,7 @@ test('a new order sounds once, and the display works on a phone with thumb-sized
   kitchen = await staffPage(browser, tenant, 'kitchen')
   await expect(ticket('T2')).toBeVisible()
   await expect(kitchen.getByTestId('stream-status')).toHaveText('Live')
-  await kitchen.locator('.kds-head h2').click()  // a tap unlocks sound
+  await kitchen.getByRole('button', { name: /All tickets/ }).click()  // a tap unlocks sound
   const before = await beeps(kitchen)
   const guest = await guestPage(browser, tenant, 'T3')
   await orderByApi(guest, tenant)
