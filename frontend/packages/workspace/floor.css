@@ -529,3 +529,77 @@ html[data-portal=staff] .staff-app .floor-toolbar .floor-view-switch button {
   button.db-picker.floor-filter-select { width:112px; }
 }
 html[data-theme=dark] .staff-app .floor-toolbar .table-search input[type=search] { background:transparent; }
+
+/* Keep shift controls and table status visible above the task queue. */
+.staff-app .waiter {
+  max-width: 920px;
+  font-size: var(--text-body);
+  color: var(--portal-ink);
+}
+.staff-app .waiter .waiter-head {
+  padding: 0;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  margin: 0 0 12px;
+}
+.waiter .waiter-tabs {
+  flex: 1 1 150px;
+  max-width: 320px;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--portal-soft);
+}
+.staff-app .waiter .waiter-tabs button {
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  color: var(--portal-muted);
+}
+.staff-app .waiter .waiter-tabs button.active {
+  background: var(--portal-surface);
+  color: var(--highlight);
+  box-shadow: 0 1px 4px #10182818;
+}
+.staff-app .waiter .waiter-tabs b, .waiter-section-head small {
+  padding: 2px 6px;
+  margin-left: 3px;
+  border-radius: 12px;
+  background: var(--selection);
+  color: var(--highlight);
+  font-size: var(--text-caption);
+}
+.waiter .duty-switch { gap: 7px; }
+.waiter-assigned, .waiter-clear {
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  background: var(--portal-surface);
+  padding: 0 12px 12px;
+}
+.staff-app .waiter :is(h2,h3,.waiter-table strong,.task-what) { font-size: var(--text-label); }
+.staff-app .waiter .waiter-title { margin: 14px 0 7px; }
+.waiter-assigned .task-minor { color: var(--highlight); background: transparent; border: 0; padding: 0 6px; }
+.waiter .waiter-chips { gap: 6px; }
+.waiter .waiter-chips button {
+  display: grid;
+  align-content: center;
+  text-align: left;
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--portal-ink);
+  background: var(--portal-soft);
+}
+.waiter-chips small { font-size: var(--text-caption); font-weight: 500; color: var(--portal-muted); }
+.waiter-clear { display: flex; gap: 8px; align-items: center; margin: 10px 0; padding-block: 12px; color: var(--portal-muted); }
+.waiter-clear svg { color: var(--highlight); }
+.waiter .task-list { gap: 8px; }
+.waiter .task-card { gap: 7px; padding: 11px; border-radius: 12px; }
+.waiter .task-table { font-size: var(--text-section); }
+.waiter .waiter-table { min-height: 48px; padding: 6px 12px; overflow-wrap: anywhere; }

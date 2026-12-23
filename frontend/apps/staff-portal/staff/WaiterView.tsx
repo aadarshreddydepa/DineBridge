@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Coffee } from 'lucide-react'
+import { CircleCheck, Coffee } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
 import StaffModal from '@dinebridge/workspace/StaffModal'
 import { PendingCard, TaskCard, canTake, taskPath, type TaskKind } from './TaskCard'
@@ -33,6 +33,8 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
   const pendingMine = tasks?.pending_visits.filter(visit => visit.waiter_id === me.id) || []
   // A table to confirm whose waiter is nobody, or nobody on duty, is anyone's to confirm.
   const pendingOpen = tasks?.pending_visits.filter(visit => visit.waiter_id !== me.id && !duty.some(entry => entry.user_id === visit.waiter_id)) || []
+  const assigned = pendingMine.length + waiting.length + answered.length
+  const available = pendingOpen.length + grabs.length
   useTaskAlert(!tasks ? null : onDuty ? [...waiting.map(entry => entry.task.id), ...pendingMine.map(visit => visit.visit_id)] : [], playAlert)
 
   const card = ({ kind, task }: Entry) => tasks && <TaskCard key={task.id} kind={kind} task={task} me={me.id} now={now} timings={tasks.timings} busy={busy}
@@ -46,20 +48,37 @@ export default function WaiterView({ outlet, me, tables, tasks, now, busy, act, 
 
   return <section className="waiter" data-testid="waiter-view">
     <header className="waiter-head">
-      <div><span className="staff-kicker">{outlet.brand_name}</span><h2>{outlet.name}</h2></div>
+      {onDuty ? <div className="waiter-tabs" role="tablist" aria-label="Waiter views">
+        <button type="button" role="tab" aria-selected={tab === 'tasks'} className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>
+          Tasks{assigned > 0 && <b>{assigned}</b>}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'tables'} className={tab === 'tables' ? 'active' : ''} onClick={() => setTab('tables')}>Tables</button>
+      </div> : <h2>My shift</h2>}
       <label className="duty-switch"><span>{onDuty ? 'On duty' : 'Off duty'}</span>
         <button type="button" className="staff-setting-toggle" role="switch" aria-checked={onDuty} aria-label="On duty" data-testid="duty-switch" disabled={busy || !tasks}
           onClick={() => void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: !onDuty }), onDuty ? 'You are off duty.' : 'You are on duty.')}><span /></button></label>
     </header>
     {!onDuty ? <div className="staff-empty waiter-off" data-testid="off-duty"><Coffee size={28} aria-hidden />Go on duty to receive tasks.</div> : <>
-      <div className="waiter-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'tasks'} className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>Tasks{waiting.length + pendingMine.length > 0 && <b>{waiting.length + pendingMine.length}</b>}</button><button type="button" role="tab" aria-selected={tab === 'tables'} className={tab === 'tables' ? 'active' : ''} onClick={() => setTab('tables')}>Tables</button></div>
       {tab === 'tasks' ? <>
-        <div className="waiter-section-head"><h3>My tables</h3><button type="button" className="task-minor" data-testid="edit-tables" onClick={() => setEditing(true)}>Edit</button></div>
-        <div className="waiter-chips">{myTables.length ? myTables.map(table => <button type="button" key={table.id} onClick={() => onOpenTable(table)}>{table.label}</button>) : <span className="sf-hint">No tables yet. Tap Edit to take some.</span>}</div>
-        <h3 className="waiter-title">Now</h3>
-        <div className="task-list" data-testid="now-list">{pendingMine.map(pendingCard)}{waiting.map(card)}{answered.map(card)}{!pendingMine.length && !mine.length && <div className="staff-empty compact">Nothing waiting for you.</div>}</div>
-        <h3 className="waiter-title">Up for grabs</h3>
-        <div className="task-list" data-testid="grab-list">{pendingOpen.map(pendingCard)}{grabs.map(card)}{!pendingOpen.length && !grabs.length && <div className="staff-empty compact">Nothing unassigned.</div>}</div>
+        <section className="waiter-assigned">
+          <div className="waiter-section-head">
+            <h3>My tables <small>{myTables.length}</small></h3>
+            <button type="button" className="task-minor" data-testid="edit-tables" onClick={() => setEditing(true)}>Edit</button>
+          </div>
+          <div className="waiter-chips">{myTables.length ? myTables.map(table =>
+            <button type="button" key={table.id} onClick={() => onOpenTable(table)}>
+              {table.label}<small>{tableState(table)}</small>
+            </button>) : <span className="sf-hint">Tap Edit to select your tables.</span>}</div>
+        </section>
+        {assigned > 0 && <>
+          <h3 className="waiter-title">Now</h3>
+          <div className="task-list" data-testid="now-list">{pendingMine.map(pendingCard)}{waiting.map(card)}{answered.map(card)}</div>
+        </>}
+        {available > 0 && <>
+          <h3 className="waiter-title">Up for grabs</h3>
+          <div className="task-list" data-testid="grab-list">{pendingOpen.map(pendingCard)}{grabs.map(card)}</div>
+        </>}
+        {!assigned && !available && <p className="waiter-clear" role="status"><CircleCheck size={17} aria-hidden />No pending tasks</p>}
       </> : <div className="task-list" data-testid="my-tables">{myTables.length ? myTables.map(table => <button type="button" className="waiter-table" key={table.id} onClick={() => onOpenTable(table)}><strong>{table.label}</strong><span>{tableState(table)}</span></button>) : <div className="staff-empty compact">You have no tables. Take some under Tasks → Edit.</div>}</div>}
     </>}
     {editing && <StaffModal title="My tables" onClose={() => setEditing(false)}>

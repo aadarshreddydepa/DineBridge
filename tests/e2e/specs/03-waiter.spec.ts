@@ -33,7 +33,7 @@ test('off duty the waiter sees only the switch; on duty they take their tables',
 })
 
 test('a call from the waiter\'s table: On my way, then Done, and the guest is told a first name only', async ({ browser }) => {
-  await waiter.locator('.waiter-head h2').click()  // a tap unlocks sound
+  await waiter.getByRole('tab', { name: /Tasks/ }).click()  // a tap unlocks sound
   const before = await beeps(waiter)
   const guest = await guestPage(browser, tenant, 'T1')   // has only scanned: nothing ordered
   await guest.getByTestId('call-waiter').click()
