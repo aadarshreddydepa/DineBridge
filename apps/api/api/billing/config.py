@@ -29,7 +29,16 @@ def _plain(row):
 def _lock_outlet_config(outlet_id):
     """Every configuration write of an outlet takes this lock first. Issuing a bill holds the same
     row FOR SHARE, so a mode switch and an issue never interleave."""
+    # Order submission holds the outlet FOR SHARE. Guests have read-only
+    # access to billing settings, so serialize changes on the outlet itself.
+    one("SELECT id FROM outlet WHERE id = %s FOR UPDATE", [outlet_id])
     return one("SELECT * FROM outlet_billing_settings WHERE outlet_id = %s FOR UPDATE", [outlet_id])
+
+
+def _require_settled_orders(outlet_id):
+    if one("""SELECT 1 FROM dining_visit v JOIN orders o ON o.visit_id = v.id
+              WHERE v.outlet_id = %s AND v.status IN ('PENDING','OPEN','CHECKOUT') LIMIT 1""", [outlet_id]):
+        raise DomainError("ACTIVE_ORDERS", "Finish active tables before changing tax or rounding rules.", 409)
 
 
 # --- legal profile -----------------------------------------------------------------------------
@@ -77,6 +86,8 @@ def save_legal_profile(tenant_id, outlet_id, actor_id, data):
         if version != expected:
             raise DomainError("REVISION_CONFLICT", "The legal profile was changed by someone else. Reload and try again.",
                               409, {"version": version})
+        if current and any(current[k] != values[k] for k in ("state_code", "registration_type")):
+            _require_settled_orders(outlet_id)
         if current:
             assignments = ", ".join(f"{field} = %s" for field in values)
             saved = one(f"""UPDATE outlet_legal_profile SET {assignments}, version = version + 1, updated_at = now(),
@@ -169,6 +180,10 @@ def save_settings(tenant_id, outlet_id, actor_id, data):
             raise DomainError("REVISION_CONFLICT", "The settings were changed by someone else. Reload and try again.",
                               409, {"version": current["version"]})
         merged = {**current, **{field: data[field] for field in fields}}
+        if any(current[k] != merged[k] for k in ("prices_include_tax", "round_to_rupee")):
+            _require_settled_orders(outlet_id)
+        if merged["prices_include_tax"] and not current["prices_include_tax"]:
+            raise DomainError("EXCLUSIVE_PRICES_REQUIRED", "Enter menu prices before tax.", 422)
         category_id = merged["default_tax_category_id"]
         if "default_tax_category_id" in data and category_id is not None and not one(
                 "SELECT id FROM tax_category WHERE id = %s AND tenant_id = %s AND active", [category_id, tenant_id]):

@@ -49,7 +49,14 @@ def profile_row(r, registration_type="REGULAR", **overrides):
 def enable_billing(r, registration_type="REGULAR", profile=None, **settings):
     """Put the outlet in DINEBRIDGE mode: a legal profile, GST5 as the default category, and any
     outlet_billing_settings columns given as keyword arguments."""
-    profile_row(r, registration_type, **(profile or {}))
+    set_ctx(r.tenant_id, r.owner_id)
+    if one("SELECT 1 FROM outlet_legal_profile WHERE outlet_id = %s", [r.outlet_id]):
+        updates = {"registration_type": registration_type,
+                   "gstin": None if registration_type == "UNREGISTERED" else GSTIN, **(profile or {})}
+        assignments = ", ".join(f"{key} = %s" for key in updates)
+        execute(f"UPDATE outlet_legal_profile SET {assignments} WHERE outlet_id = %s", [*updates.values(), r.outlet_id])
+    else:
+        profile_row(r, registration_type, **(profile or {}))
     values = {"billing_mode": "DINEBRIDGE", "default_tax_category_id": category(r), **settings}
     assignments = ", ".join(f"{column} = %s" for column in values)
     execute(f"UPDATE outlet_billing_settings SET {assignments} WHERE outlet_id = %s", [*values.values(), r.outlet_id])

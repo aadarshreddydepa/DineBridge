@@ -100,6 +100,14 @@ def qr_bootstrap(request, token):
     return response
 
 
+@guest_route(["POST"], limit=limits.BASKET_QUOTE)
+def basket_quote(request, principal):
+    serializer = OrderInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    _, quote = services._validate_lines(principal.access["outlet_id"], serializer.validated_data["lines"], lock=False)
+    return Response(quote)
+
+
 @guest_route(["GET", "POST"], limit=limits.ORDER, allow_revoked_for=("POST",))
 def orders(request, principal):
     access = principal.access

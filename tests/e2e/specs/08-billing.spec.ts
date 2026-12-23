@@ -11,7 +11,7 @@ let owner: Page
 let manager: Page
 let cashier: Page
 test.beforeAll(async ({ browser }) => {
-  tenant = seedTenant()
+  tenant = seedTenant({ withoutBilling: true })
   owner = await staffPage(browser, tenant, 'owner')
   manager = await staffPage(browser, tenant, 'manager')
   cashier = await staffPage(browser, tenant, 'cashier')

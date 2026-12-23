@@ -14,6 +14,15 @@ For production, use HTTPS, `DJANGO_DEBUG=0`, matching frontend/API site domains 
 
 ## Customer and public routes
 
+An outlet needs a legal profile and a default tax category before it can accept orders.
+Guests can still browse the menu while `billing_ready` is false. New outlets enter
+prices before tax. Request a quote when basket quantities, portions or modifiers
+change. Editing a kitchen note leaves the price unchanged.
+
+The quote covers one basket. New orders retain their submitted prices and tax
+categories. A shared invoice combines the table's orders and applies any billing
+adjustments and rounding across the invoice.
+
 | Method | Route | Purpose |
 | --- | --- | --- |
 | GET | `/healthz` | Database-backed health check. With `DJANGO_DEBUG=0` it returns 503 `{"status":"unsafe_database_role"}` when the API is connected as a database role that can bypass row-level security (a superuser or the table owner), unless `ALLOW_OWNER_DB_ROLE=1`. |
@@ -23,7 +32,8 @@ For production, use HTTPS, `DJANGO_DEBUG=0`, matching frontend/API site domains 
 | GET | `/api/v1/outlets/{outlet_id}/config` | Effective brand/outlet identity, colors and asset URLs. |
 | GET | `/api/v1/outlets/{outlet_id}/menu` | Available menu with portions, prices, modifiers and serving estimates. |
 | GET | `/q/{token}` | Exchange permanent table QR for browser capability and redirect. |
-| POST | `/api/v1/orders` | Place order; exact retry returns 200, new order returns 201. |
+| POST | `/api/v1/basket/quote` | Send the order lines to preview this basket before submission. Returns the item subtotal, split tax, rounding, total in paise and a revision. No visit or order is created. |
+| POST | `/api/v1/orders` | Send the preview revision as `quote_revision` with the lines. A stale revision returns 409 `QUOTE_CHANGED` for review. Place order; exact retry returns 200, new order returns 201. |
 | GET | `/api/v1/orders` | Every order of this table's current visit, oldest first, whichever phone or team member placed it. Each has `placed_from_this_phone`, `source` (`CUSTOMER` or `STAFF`) and `held`. Empty when the table has no visit. |
 | GET | `/api/v1/orders/{order_id}` | Any order of this table's current visit. 404 `ORDER_NOT_FOUND` for an order of another table or of an earlier visit. |
 | POST | `/api/v1/service-requests` | `{kind, reasons?, note?}`: call the team. `kind` is `WAITER` or `BILL`; `reasons` are any of `WATER`, `CUTLERY`, `OTHER`; `note` has at most 120 characters. Allowed as soon as the table has been scanned and while ordering is paused. If the table has no visit the call starts one: `OPEN` when the visit gate is `NONE`, otherwise `PENDING`. One active call per visit and kind: the first answers 201; a second tap, or a second phone, gets the same call back with 200, its new `reasons` merged in (a `note` is kept only if the call had none). `kind: "BILL"` needs a confirmed visit with at least one order (409 `NOTHING_TO_BILL`). 409 `TABLE_UNAVAILABLE` when the table, outlet, brand or tenant is inactive; 409 `VISIT_CLOSED` when the visit this phone scanned for has ended. The answer is `{id, kind, status, reasons, note, requested_at, acknowledged_name}`; `acknowledged_name` is null until a waiter has answered. |

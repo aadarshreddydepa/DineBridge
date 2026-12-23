@@ -24,6 +24,17 @@ DISHES = [
 ]
 
 
+def seed_demo_billing(tenant_id, outlet_id):
+    """Only for disposable demo and browser-test outlets."""
+    execute("""INSERT INTO outlet_legal_profile(outlet_id, tenant_id, registration_type, legal_name,
+                   trade_name, fssai_number, address_line1, city, state_code, pincode)
+               VALUES (%s, %s, 'UNREGISTERED', 'Demo Kitchen', 'Demo Kitchen',
+                       '12345678901234', 'Demo Road', 'Hyderabad', '36', '500001')""", [outlet_id, tenant_id])
+    execute("""UPDATE outlet_billing_settings SET default_tax_category_id =
+               (SELECT id FROM tax_category WHERE tenant_id = %s AND code = 'GST5')
+               WHERE outlet_id = %s""", [tenant_id, outlet_id])
+
+
 class Command(BaseCommand):
     help = "Seed a disposable local restaurant, owner, menu and QR tables (DEBUG only)"
 
@@ -53,6 +64,7 @@ class Command(BaseCommand):
                 [owner_email, make_password(password)],
             )
             execute("INSERT INTO staff_membership(user_id, tenant_id, role) VALUES (%s, %s, 'OWNER')", [user["id"], tenant["id"]])
+            seed_demo_billing(tenant["id"], outlet["id"])
             categories = {}
             for number, name in enumerate(("Signatures", "Small Plates", "Drinks")):
                 categories[name] = one(

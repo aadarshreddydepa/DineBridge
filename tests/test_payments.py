@@ -463,13 +463,14 @@ def test_a_context_without_a_staff_member_writes_nothing_through_the_billing_ser
     assert execute("UPDATE bill SET status = 'PAID', paid_at = now() WHERE id = %s", [bill_id]) == 0
 
 
-def test_nothing_of_a_bill_reaches_the_log(alpha, caplog):
+def test_nothing_of_a_bill_reaches_the_log(raw_outlet, caplog):
     """A whole evening at INFO, the production level: the profile, a bill with buyer details, a
     refused payment, a payment with a tip, a reversal. No GSTIN, name, address, amount, reference
     or reason is in any record: neither in its message nor in the fields attached to it."""
     import json
     import logging
     import re
+    alpha = raw_outlet
     caplog.set_level(logging.INFO)
     owner = staff_client(alpha.owner_email)
     profile = {"registration_type": "REGULAR", "legal_name": "Smoke Foods Private Limited", "trade_name": "Smoke Kitchen",

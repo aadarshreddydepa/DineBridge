@@ -19,6 +19,8 @@ def outlet_config(outlet_id):
     row = one(
         """SELECT o.id, o.tenant_id, o.brand_id, o.slug, o.name, o.address,
                   o.timezone, o.currency, o.ordering_enabled, o.delay_message,
+                  EXISTS (SELECT 1 FROM outlet_billing_settings bs JOIN outlet_legal_profile lp USING (outlet_id)
+                          WHERE bs.outlet_id = o.id AND bs.default_tax_category_id IS NOT NULL) AS billing_ready,
                   o.menu_version, o.active, t.active AS tenant_active, b.active AS brand_active,
                   o.kitchen_parallelism, o.avg_unit_minutes, o.visit_gate,
                   coalesce(obo.display_name, b.display_name) AS display_name,
@@ -46,6 +48,7 @@ def outlet_config(outlet_id):
         row[f"{field}_url"] = _asset_url(row.pop(f"{field}_key"))
     row.pop("tenant_active")
     row.pop("brand_active")
+    row["ordering_enabled"] = row["ordering_enabled"] and row["billing_ready"]
     row["billing"] = billing_config.public_billing(outlet_id)
     return row
 

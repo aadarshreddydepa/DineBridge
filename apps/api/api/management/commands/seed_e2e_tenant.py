@@ -19,6 +19,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from api.security.passwords import generate_seed_password
+from api.management.commands.seed_local_demo import seed_demo_billing
 from api.db import execute, one
 from api.table_qr import table_qr_token
 
@@ -50,6 +51,9 @@ def is_local_host(host):
 class Command(BaseCommand):
     help = "Seed a throwaway restaurant for the Playwright suite and print its details as JSON (DEBUG, E2E_SEED=1, local database)"
 
+    def add_arguments(self, parser):
+        parser.add_argument("--without-billing", action="store_true")
+
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError("End-to-end seeding is disabled when DJANGO_DEBUG=0.")
@@ -79,6 +83,8 @@ class Command(BaseCommand):
                            VALUES (%s, %s, %s, %s, %s)""",
                         [user, tenant, None if role == "OWNER" else outlet, role, active])
                 staff[key] = {"email": email, "full_name": full_name, "id": str(user)}
+            if not options["without_billing"]:
+                seed_demo_billing(tenant, outlet)
             categories = {}
             for order, name in enumerate(dict.fromkeys(dish[0] for dish in DISHES)):
                 categories[name] = one("""INSERT INTO menu_category(tenant_id, brand_id, name, display_order)

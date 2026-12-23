@@ -44,9 +44,9 @@ export async function closeAll() {
 
 // Each spec file seeds its own restaurant in beforeAll, so no spec depends on another's leftovers
 // and no account meets an earlier run's login limit.
-export function seedTenant(): Tenant {
+export function seedTenant(options: { withoutBilling?: boolean } = {}): Tenant {
   const command = process.env.E2E_SEED_COMMAND || 'docker compose run --rm -T -e E2E_SEED=1 ops python manage.py seed_e2e_tenant'
-  const output = execSync(command, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+  const output = execSync(command + (options.withoutBilling ? ' --without-billing' : ''), { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
   return JSON.parse(output.slice(output.indexOf('{'))) as Tenant
 }
 
@@ -195,7 +195,7 @@ export async function enableBilling(owner: Page, tenant: Tenant, settings: Recor
   const profile = await call(owner, 'PUT', `${base}/legal-profile`, {
     registration_type: 'REGULAR', legal_name: 'E2E Foods Private Limited', trade_name: 'E2E Kitchen', gstin: SELLER.gstin, pan: 'ABCDE1234F',
     fssai_number: SELLER.fssai, address_line1: '12 MG Road', address_line2: '', city: 'Bengaluru', state_code: '29', pincode: '560001',
-    phone: '', email: '', certificates: [], bill_header: '', bill_footer: '', bill_logo_asset_id: null, serves_alcohol: false, expected_version: null,
+    phone: '', email: '', certificates: [], bill_header: '', bill_footer: '', bill_logo_asset_id: null, serves_alcohol: false, expected_version: 1,
   })
   expect(profile.status(), 'legal profile').toBe(200)
   const current = await (await owner.request.get(`${base}/billing-settings`)).json()

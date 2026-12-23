@@ -10,6 +10,7 @@ from django.utils import timezone
 from psycopg.types.json import Jsonb
 
 from api import eta
+from api.billing import tax
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.context import TenantContext
@@ -105,7 +106,7 @@ def _canonical_hash(payload):
     ).digest()
 
 
-def _selected_modifiers(outlet_id, variant_id, option_ids):
+def _selected_modifiers(outlet_id, variant_id, option_ids, *, lock=True):
     groups = all_rows(
         """SELECT id, name, min_choices, max_choices FROM modifier_group
            WHERE variant_id = %s AND active ORDER BY id""",
@@ -119,7 +120,7 @@ def _selected_modifiers(outlet_id, variant_id, option_ids):
            JOIN modifier_group mg ON mg.id = mo.group_id AND mg.active
            WHERE om.outlet_id = %s AND om.option_id = ANY(%s)
              AND om.available AND mg.variant_id = %s
-           ORDER BY om.id FOR UPDATE OF om""",
+           ORDER BY om.id""" + (" FOR UPDATE OF om" if lock else ""),
         [outlet_id, option_ids, variant_id],
     ) if option_ids else []
     if len(selected) != len(option_ids):
@@ -181,35 +182,67 @@ def _check_key(idempotency_key):
         raise DomainError("IDEMPOTENCY_KEY_REQUIRED", "Provide an Idempotency-Key header of 8 to 200 characters.", 400)
 
 
-def _validate_lines(outlet_id, lines):
-    """Check every requested line against the live menu, under row locks. Returns (validated, subtotal)."""
+def ordering_settings(outlet_id):
+    settings = one(
+        """SELECT s.default_tax_category_id, s.prices_include_tax, s.round_to_rupee,
+                  p.registration_type, st.uses_utgst
+           FROM outlet_billing_settings s
+           JOIN outlet_legal_profile p USING (outlet_id)
+           JOIN gst_state st ON st.code = p.state_code
+           WHERE s.outlet_id = %s AND s.default_tax_category_id IS NOT NULL""", [outlet_id])
+    if not settings:
+        raise DomainError("BILLING_SETUP_REQUIRED",
+                          "Complete the legal profile and select a default tax category in Billing before taking orders.", 409)
+    return settings
+
+
+def basket_quote(validated, settings):
+    lines = [tax.Line(i, i, offer["price_paise"] + modifier_price, line["quantity"],
+                      offer["rate_bp"], offer["hsn_sac"])
+             for i, (line, offer, _, modifier_price) in enumerate(validated, 1)]
+    figures = tax.compute(lines, [], tax.Settings(settings["prices_include_tax"], settings["round_to_rupee"]),
+                          tax.Seller(settings["registration_type"], settings["uses_utgst"]))
+    result = {"subtotal_paise": figures.gross_paise, "cgst_paise": figures.cgst_paise,
+              "sgst_paise": figures.sgst_paise, "utgst_paise": figures.utgst_paise,
+              "uses_utgst": settings["uses_utgst"], "prices_include_tax": figures.prices_include_tax,
+              "round_off_paise": figures.round_off_paise, "total_paise": figures.total_paise,
+              "rates_bp": sorted({g.rate_bp for g in figures.groups})}
+    result["revision"] = _canonical_hash([result, [o["tax_id"] for _, o, _, _ in validated]]).hex()
+    return result
+
+
+def _validate_lines(outlet_id, lines, *, lock=True, expected_quote=None):
+    settings = ordering_settings(outlet_id)
+
     validated = []
-    subtotal = 0
     for line in sorted(lines, key=lambda value: str(value["offering_id"])):
         offer = one(
             """SELECT oo.id, oo.variant_id, oo.price_paise, oo.version,
                       oo.estimate_min_minutes, oo.estimate_max_minutes,
                       oo.active, oo.available,
                       iv.name AS variant_name, iv.active AS variant_active,
-                      mi.name AS item_name, mi.dietary_type, mi.allergens,
+                      mi.name AS item_name, mi.dietary_type, mi.allergens, tc.id AS tax_id, tc.rate_bp, tc.hsn_sac,
                       mi.active AS item_active, c.active AS category_active
                FROM outlet_offering oo
                JOIN item_variant iv ON iv.id = oo.variant_id
                JOIN menu_item mi ON mi.id = iv.item_id
                JOIN menu_category c ON c.id = mi.category_id
-               WHERE oo.id = %s AND oo.outlet_id = %s FOR UPDATE OF oo""",
-            [line["offering_id"], outlet_id],
+               JOIN tax_category tc ON tc.id = coalesce(mi.tax_category_id, %s)
+               WHERE oo.id = %s AND oo.outlet_id = %s""" + (" FOR UPDATE OF oo" if lock else ""),
+            [settings["default_tax_category_id"], line["offering_id"], outlet_id],
         )
         if not offer or not all(offer[k] for k in ("active", "available", "variant_active", "item_active", "category_active")):
             raise DomainError("ITEM_UNAVAILABLE", "An item is no longer available.", 409)
         if offer["version"] != line["expected_version"] or offer["price_paise"] != line["expected_price_paise"]:
             raise DomainError("PRICE_CHANGED", "Review the updated menu price before ordering.", 409,
                               {"offering_id": str(offer["id"]), "price_paise": offer["price_paise"], "version": offer["version"]})
-        selected = _selected_modifiers(outlet_id, offer["variant_id"], line["option_ids"])
+        selected = _selected_modifiers(outlet_id, offer["variant_id"], line["option_ids"], lock=lock)
         modifier_price = sum(option["price_delta_paise"] for option in selected)
-        subtotal += (offer["price_paise"] + modifier_price) * line["quantity"]
         validated.append((line, offer, selected, modifier_price))
-    return validated, subtotal
+    quote = basket_quote(validated, settings)
+    if expected_quote is not None and expected_quote != quote["revision"]:
+        raise DomainError("QUOTE_CHANGED", "The bill changed. Review the updated total before ordering.", 409)
+    return validated, quote
 
 
 def _insert_order(table, visit, validated, subtotal, idempotency_key, request_hash, *,
@@ -232,13 +265,13 @@ def _insert_order(table, visit, validated, subtotal, idempotency_key, request_ha
                                       dietary_type_snapshot, allergens_snapshot,
                                       base_unit_paise, modifier_unit_paise,
                                       quantity, queued_qty, notes,
-                                      estimate_min_minutes_snapshot, estimate_max_minutes_snapshot)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                      estimate_min_minutes_snapshot, estimate_max_minutes_snapshot, tax_category_id_snapshot)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                RETURNING id""",
             [table["tenant_id"], table["outlet_id"], order["id"], offer["id"],
              offer["item_name"], offer["variant_name"], offer["dietary_type"], Jsonb(offer["allergens"]),
              offer["price_paise"], modifier_price, line["quantity"], line["quantity"], line["notes"],
-             offer["estimate_min_minutes"], offer["estimate_max_minutes"]],
+             offer["estimate_min_minutes"], offer["estimate_max_minutes"], offer["tax_id"]],
         )
         for option in selected:
             execute(
@@ -288,7 +321,9 @@ def place_order(access, payload, idempotency_key):
             if waiting >= settings.SERVICE_TIMINGS["MAX_HELD_ORDERS"]:
                 raise DomainError("TOO_MANY_PENDING",
                                   "The team has not confirmed your table yet. Please ask a team member.", 409)
-        validated, subtotal = _validate_lines(table["outlet_id"], payload["lines"])
+        validated, quote = _validate_lines(table["outlet_id"], payload["lines"],
+                                           expected_quote=payload.get("quote_revision"))
+        subtotal = quote["subtotal_paise"]
 
         events = []
         if not visit:
@@ -332,7 +367,9 @@ def place_staff_order(table_id, actor_id, payload, idempotency_key):
                               {"visit_id": str(visit["id"])})
         if visit and visit["status"] == "CHECKOUT":
             raise DomainError("VISIT_IN_CHECKOUT", "Billing has started for this table.", 409)
-        validated, subtotal = _validate_lines(table["outlet_id"], payload["lines"])
+        validated, quote = _validate_lines(table["outlet_id"], payload["lines"],
+                                           expected_quote=payload.get("quote_revision"))
+        subtotal = quote["subtotal_paise"]
 
         events = []
         if not visit:

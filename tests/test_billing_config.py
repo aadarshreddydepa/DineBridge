@@ -1,11 +1,17 @@
 """Legal profile, tax categories and billing settings over the API: who may do what, what is
 checked, and that an outlet without a legal profile behaves exactly as before."""
+import pytest
 from django.test import Client
 
 from api import staff
 from api.db import all_rows, execute, one
 from tests import billing
-from tests.factory import event_types, member, patch, post, put, set_ctx, sibling_outlet, staff_client
+from tests.factory import make_restaurant, event_types, member, patch, post, put, set_ctx, sibling_outlet, staff_client
+
+@pytest.fixture
+def alpha():
+    return make_restaurant(configured=False)
+
 
 PROFILE = {"registration_type": "REGULAR", "legal_name": "Smoke Foods Private Limited",
            "trade_name": "Smoke Kitchen", "gstin": billing.GSTIN, "fssai_number": billing.FSSAI,
@@ -45,7 +51,7 @@ def test_the_owner_writes_the_legal_profile_and_only_the_till_reads_it(alpha):
     for role, name in (("WAITER", "ravi"), ("KITCHEN", "kavya")):
         _, client = member(alpha, role, name)
         assert client.get(profile_url(alpha)).status_code == 403, role
-    _, elsewhere = member(sibling_outlet(alpha), "MANAGER", "asha")   # a manager of another outlet
+    _, elsewhere = member(sibling_outlet(alpha, configured=False), "MANAGER", "asha")   # a manager of another outlet
     assert elsewhere.get(profile_url(alpha)).status_code == 403
 
     saved = put(owner, profile_url(alpha), PROFILE)
@@ -138,6 +144,8 @@ def test_billing_from_dinebridge_stays_off_until_the_profile_and_the_default_cat
 def test_the_mode_cannot_change_under_a_table_that_is_being_billed(alpha):
     owner = staff_client(alpha.owner_email)
     billing.profile_row(alpha)
+    execute("UPDATE outlet_billing_settings SET default_tax_category_id = %s WHERE outlet_id = %s",
+            [billing.category(alpha), alpha.outlet_id])
     order = billing.served_visit(alpha)   # in CHECKOUT under the external flow
     category = str(billing.category(alpha))
     refused = save(owner, alpha, billing_mode="DINEBRIDGE", default_tax_category_id=category)
@@ -172,7 +180,7 @@ def test_a_service_charge_is_switched_on_only_with_the_notice_acknowledged(alpha
 
 def test_two_outlets_with_one_gstin_need_different_prefixes(alpha):
     owner = staff_client(alpha.owner_email)
-    second = sibling_outlet(alpha)
+    second = sibling_outlet(alpha, configured=False)
     billing.enable_billing(alpha)
     billing.profile_row(second)   # the same legal entity in the same state: the same GSTIN
     refused = save(owner, second, billing_mode="DINEBRIDGE", default_tax_category_id=str(billing.category(alpha)))

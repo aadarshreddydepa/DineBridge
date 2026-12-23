@@ -18,6 +18,7 @@ class OrderLineInput(serializers.Serializer):
 
 
 class OrderInput(serializers.Serializer):
+    quote_revision = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
     lines = OrderLineInput(many=True)
 
     def validate_lines(self, value):

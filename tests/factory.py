@@ -31,7 +31,7 @@ class Restaurant:
     owner_email: str
 
 
-def make_restaurant(slug="alpha", display_name="Smoke Kitchen"):
+def make_restaurant(slug="alpha", display_name="Smoke Kitchen", *, configured=True):
     tenant_id, owner_id = uuid.uuid4(), uuid.uuid4()
     set_ctx(tenant_id, owner_id)
     execute("INSERT INTO tenant(id, slug, legal_name) VALUES (%s, %s, %s)", [tenant_id, slug, f"{slug} foods"])
@@ -56,8 +56,18 @@ def make_restaurant(slug="alpha", display_name="Smoke Kitchen"):
     execute("INSERT INTO staff_user(id, email, password, full_name) VALUES (%s, %s, %s, %s)",
             [owner_id, owner_email, make_password(PASSWORD), f"{slug} owner"])
     execute("INSERT INTO staff_membership(user_id, tenant_id, role) VALUES (%s, %s, 'OWNER')", [owner_id, tenant_id])
-    return Restaurant(tenant_id, brand["id"], outlet_id, category["id"], item["id"], variant["id"],
-                      offering["id"], table["id"], qr_raw, owner_id, owner_email)
+    restaurant = Restaurant(tenant_id, brand["id"], outlet_id, category["id"], item["id"], variant["id"],
+                            offering["id"], table["id"], qr_raw, owner_id, owner_email)
+    if configured:
+        configure_external(restaurant)
+    return restaurant
+
+
+def configure_external(r):
+    from tests import billing
+    billing.profile_row(r)
+    execute("UPDATE outlet_billing_settings SET default_tax_category_id = %s WHERE outlet_id = %s",
+            [billing.category(r), r.outlet_id])
 
 
 def make_outlet_row(tenant_id, brand_id, slug, visit_gate="NONE"):
@@ -68,7 +78,7 @@ def make_outlet_row(tenant_id, brand_id, slug, visit_gate="NONE"):
                [tenant_id, brand_id, slug, slug.title(), visit_gate])["id"]
 
 
-def sibling_outlet(restaurant, slug="two"):
+def sibling_outlet(restaurant, slug="two", *, configured=True):
     """A second outlet of the same tenant and brand, with its own offering and table. Returns the
     restaurant as seen from there: its outlet, offering, table and QR are the sibling's."""
     set_ctx(restaurant.tenant_id, restaurant.owner_id)
@@ -78,6 +88,8 @@ def sibling_outlet(restaurant, slug="two"):
                       VALUES (%s, %s, %s, %s, 29900, 30) RETURNING id""",
                    [restaurant.tenant_id, restaurant.brand_id, outlet_id, restaurant.variant_id])
     there = replace(restaurant, outlet_id=outlet_id, offering_id=offering["id"])
+    if configured:
+        configure_external(there)
     table_id, qr_raw = make_table(there, "S1")
     return replace(there, table_id=table_id, qr_raw=qr_raw)
 

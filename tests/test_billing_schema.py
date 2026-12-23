@@ -60,8 +60,9 @@ def test_an_item_can_only_point_at_a_tax_category_of_its_own_tenant(alpha, beta)
     refused("UPDATE menu_item SET tax_category_id = %s WHERE id = %s", [theirs, alpha.item_id])
 
 
-def test_every_outlet_has_billing_settings_and_starts_in_external_mode(alpha):
-    second = sibling_outlet(alpha)
+def test_every_outlet_has_billing_settings_and_starts_in_external_mode(raw_outlet):
+    alpha = raw_outlet
+    second = sibling_outlet(alpha, configured=False)
     set_ctx(alpha.tenant_id)
     rows = all_rows("""SELECT outlet_id, billing_mode, prices_include_tax, default_tax_category_id, round_to_rupee,
                               service_charge_enabled, service_charge_bp, tip_enabled, cashier_discount_limit_bp,
@@ -80,7 +81,8 @@ def test_every_outlet_has_billing_settings_and_starts_in_external_mode(alpha):
     assert billing.privileges("outlet_legal_profile") == READ_WRITE_NO_DELETE
 
 
-def test_dinebridge_mode_needs_a_legal_profile_and_a_default_tax_category(alpha):
+def test_dinebridge_mode_needs_a_legal_profile_and_a_default_tax_category(raw_outlet):
+    alpha = raw_outlet
     set_ctx(alpha.tenant_id, alpha.owner_id)
     switch = "UPDATE outlet_billing_settings SET billing_mode = 'DINEBRIDGE', default_tax_category_id = %s WHERE outlet_id = %s"
     refused(switch, [billing.category(alpha), alpha.outlet_id])           # no profile
@@ -93,7 +95,8 @@ def test_dinebridge_mode_needs_a_legal_profile_and_a_default_tax_category(alpha)
         refused(f"UPDATE outlet_billing_settings SET {assignment} WHERE outlet_id = %s", [alpha.outlet_id])
 
 
-def test_the_legal_profile_refuses_numbers_that_cannot_be_right(alpha):
+def test_the_legal_profile_refuses_numbers_that_cannot_be_right(raw_outlet):
+    alpha = raw_outlet
     for overrides in (
         {"gstin": "29ABCDE1234F1ZX"},                                  # wrong check character
         {"state_code": "27"},                                          # GSTIN of another state
@@ -126,13 +129,14 @@ def test_the_business_date_follows_the_outlets_clock_and_its_day_start(alpha):
     assert day() == "2026-03-31"   # still last night's service
 
 
-def test_a_guest_reads_the_three_settings_tables_and_only_staff_write_them(alpha):
+def test_a_guest_reads_the_three_settings_tables_and_only_staff_write_them(raw_outlet):
+    alpha = raw_outlet
     """The public config and the guest's estimate read all three with the tenant alone. Writing
     needs a signed-in member of the tenant: a guest's request cannot create a tax category or
     touch the restaurant's legal profile or billing settings, even through a bug in a route."""
     billing.profile_row(alpha)
     category_id = billing.category(alpha)
-    second = sibling_outlet(alpha)   # an outlet without a legal profile yet
+    second = sibling_outlet(alpha, configured=False)   # an outlet without a legal profile yet
     new_category = """INSERT INTO tax_category(tenant_id, code, name, rate_bp, hsn_sac)
                       VALUES (%s, 'GST0', 'Free of tax', 0, '996331')"""
     new_profile = """INSERT INTO outlet_legal_profile(outlet_id, tenant_id, registration_type, legal_name, trade_name,

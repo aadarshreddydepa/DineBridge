@@ -282,7 +282,8 @@ def test_cancelling_a_line_does_not_mark_its_order_seen(alpha):
 
 
 @override_settings(OLLAMA_MODEL="llama3.2:3b", OLLAMA_BASE_URL="http://localhost:11434", GROQ_API_KEY="unused")
-def test_local_draft_uses_outlet_and_scoped_category(client, alpha, beta):
+def test_local_draft_uses_outlet_and_scoped_category(client, raw_outlet, beta):
+    alpha = raw_outlet
     csrf = login(client, alpha.owner_email)
     path = f"/api/v1/staff/outlets/{alpha.outlet_id}/description-draft"
     body = {"title": "Lime Soda", "category_id": str(beta.category_id)}

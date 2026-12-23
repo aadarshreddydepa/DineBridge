@@ -58,14 +58,14 @@ def seller_of(outlet_id):
 
 
 def order_lines(visit_id, default_category_id):
-    """Every order line of the visit in the order a bill lists them. The tax category is resolved
-    now, not when the order was placed: the item's own, else the outlet default (which may be None)."""
+    """Every order line of the visit in the order a bill lists them. Only legacy lines need
+    the live category fallback."""
     return all_rows(
         """SELECT ol.id, ol.item_name_snapshot AS item_name, ol.variant_name_snapshot AS variant_name,
                   ol.base_unit_paise + ol.modifier_unit_paise AS unit_price_paise,
                   ol.quantity - ol.cancelled_qty AS quantity,
                   ol.queued_qty + ol.preparing_qty + ol.ready_qty AS outstanding,
-                  coalesce(mi.tax_category_id, %s) AS tax_category_id,
+                  coalesce(ol.tax_category_id_snapshot, mi.tax_category_id, %s) AS tax_category_id,
                   coalesce((SELECT string_agg(lm.option_name_snapshot, ', ' ORDER BY lm.id)
                             FROM line_modifier lm WHERE lm.line_id = ol.id), '') AS modifiers_text
            FROM order_line ol JOIN orders o ON o.id = ol.order_id

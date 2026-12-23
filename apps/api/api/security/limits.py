@@ -73,6 +73,7 @@ PASSWORD_CHANGE = Limit("password_change", 10, 900, fail_closed=True)  # keyed o
 STAFF_LINK_SENDER = Limit("staff_link_sender", 30, 3600, fail_closed=True)
 STAFF_LINK_RECIPIENT = Limit("staff_link_recipient", 5, 3600, fail_closed=True)
 QR_SCAN = Limit("qr_scan", 120, 60)
+BASKET_QUOTE = Limit("basket_quote", 60, 60)
 ORDER = Limit("order", 10, 60)
 SERVICE_REQUEST = Limit("service_request", 6, 60)
 # Keyed on the table: one device can mint an access per scan, so the per-phone limit alone does not

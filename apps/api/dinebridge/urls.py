@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/v1/outlets/<uuid:outlet_id>/config", views.outlet_config),
     path("api/v1/outlets/<uuid:outlet_id>/menu", views.outlet_menu),
     path("q/<str:token>", views.qr_bootstrap),
+    path("api/v1/basket/quote", views.basket_quote),
     path("api/v1/orders", views.orders),
     path("api/v1/orders/<uuid:order_id>", views.order_detail),
     path("api/v1/service-requests", views.service_requests),

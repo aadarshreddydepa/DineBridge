@@ -113,6 +113,8 @@ def outlet_ordering_update(request, principal, target, outlet_id):
                          updated_at = now() WHERE id = %s RETURNING id, ordering_enabled,
                          delay_message, menu_version, kitchen_parallelism, avg_unit_minutes, visit_gate""",
                       [*(data[field] for field in fields), outlet_id])
+        if data.get("ordering_enabled"):
+            services.ordering_settings(outlet_id)
         audit(outlet["tenant_id"], outlet_id, principal.id, "outlet.ordering_updated", "outlet", outlet_id)
         append_event(outlet["tenant_id"], outlet_id, "outlet.ordering_updated", {"outlet_id": str(outlet_id)})
     return Response(updated)

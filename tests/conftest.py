@@ -81,6 +81,11 @@ def client():
 
 
 @pytest.fixture
+def raw_outlet():
+    return make_restaurant(configured=False)
+
+
+@pytest.fixture
 def alpha():
     return make_restaurant("alpha")
 

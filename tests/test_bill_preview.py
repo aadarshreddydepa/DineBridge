@@ -50,27 +50,21 @@ def test_an_open_visit_has_an_estimate_and_says_what_stops_the_bill(alpha):
 
 
 def test_an_outlet_that_bills_elsewhere_has_no_estimate(alpha):
-    order = billing.served_visit(alpha)   # no legal profile, EXTERNAL mode: exactly as before this phase
-    body = staff_client(alpha.owner_email).get(bill_url(order["visit_id"])).json()
-    assert (body["mode"], body["preview"]) == ("EXTERNAL", None)
-    assert body["blockers"] == ["BILLING_MODE_EXTERNAL", "LEGAL_PROFILE_MISSING", "TAX_SETTINGS_MISSING"]
-    billing.profile_row(alpha)   # the owner can preview a bill before switching the outlet on
-    execute("UPDATE outlet_billing_settings SET default_tax_category_id = %s WHERE outlet_id = %s",
-            [billing.category(alpha), alpha.outlet_id])
+    order = billing.served_visit(alpha)
     body = staff_client(alpha.owner_email).get(bill_url(order["visit_id"])).json()
     assert body["blockers"] == ["BILLING_MODE_EXTERNAL"] and money(body["preview"]) == billing.BASE
 
 
-def test_the_rate_is_the_items_own_category_or_the_outlets_default_at_the_time_of_the_bill(alpha):
+def test_the_order_keeps_its_tax_category_when_the_menu_changes(alpha):
     billing.enable_billing(alpha)
     order = billing.served_visit(alpha)
     owner = staff_client(alpha.owner_email)
     set_ctx(alpha.tenant_id, alpha.owner_id)
     execute("UPDATE menu_item SET tax_category_id = %s WHERE id = %s", [billing.category(alpha, "GST18"), alpha.item_id])
     preview = owner.get(bill_url(order["visit_id"])).json()["preview"]
-    # 598.00 at 18%: 53.82 each half; 705.64 rounds to 706.00.
+    # The new 18% rate applies only to subsequent orders.
     assert (preview["lines"][0]["tax_rate_bp"], preview["cgst_paise"], preview["round_off_paise"],
-            preview["total_paise"]) == (1800, 5382, 36, 70600)
+            preview["total_paise"]) == (500, 1495, 10, 62800)
     set_ctx(alpha.tenant_id, alpha.owner_id)
     execute("UPDATE menu_item SET tax_category_id = NULL WHERE id = %s", [alpha.item_id])
     execute("UPDATE outlet_billing_settings SET prices_include_tax = true WHERE outlet_id = %s", [alpha.outlet_id])
