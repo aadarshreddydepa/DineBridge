@@ -1,5 +1,9 @@
 # Layer over compose.yaml before portals.yaml to use the built portals in place of Vite.
 services:
+  api:
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
   web:
     restart: unless-stopped
     build:

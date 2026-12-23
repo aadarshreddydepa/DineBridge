@@ -130,12 +130,12 @@ def test_scan_order_serve_bill(client, alpha):
     finally:
         if volume_file:
             volume_file.unlink(missing_ok=True)
-    with override_settings(GROQ_API_KEY=""):
+    with override_settings(OLLAMA_MODEL="", GROQ_API_KEY=""):
         no_ai = post(client, f"/api/v1/staff/outlets/{outlet['id']}/description-draft",
                      {"title": "Fresh Lime Soda", "draft": "Lime and soda"}, csrf)
         assert no_ai.status_code == 503 and no_ai.json()["code"] == "AI_NOT_CONFIGURED", no_ai.content
     fake_ai = {"choices": [{"message": {"content": "Fresh lime soda with a bright citrus finish."}}]}
-    with override_settings(GROQ_API_KEY="test"), mock_patch("api.ai_views.urlopen", return_value=io.BytesIO(json.dumps(fake_ai).encode())):
+    with override_settings(OLLAMA_MODEL="", GROQ_API_KEY="test"), mock_patch("api.ai_views.urlopen", return_value=io.BytesIO(json.dumps(fake_ai).encode())):
         drafted = post(client, f"/api/v1/staff/outlets/{outlet['id']}/description-draft",
                        {"title": "Fresh Lime Soda", "draft": "Lime and soda"}, csrf)
         assert drafted.status_code == 200 and drafted.json()["description"].startswith("Fresh lime"), drafted.content
@@ -277,3 +277,24 @@ def test_cancelling_a_line_does_not_mark_its_order_seen(alpha):
     set_ctx(alpha.tenant_id, alpha.owner_id)
     staff.progress_line(order["lines"][0]["id"], alpha.owner_id, "CANCELLED", 1, 1, "Out of stock", "QUEUED")
     assert one("SELECT seen_at FROM orders WHERE id = %s", [order["id"]])["seen_at"] is None
+
+
+@override_settings(OLLAMA_MODEL="llama3.2:3b", OLLAMA_BASE_URL="http://localhost:11434", GROQ_API_KEY="unused")
+def test_local_draft_uses_outlet_and_scoped_category(client, alpha, beta):
+    csrf = login(client, alpha.owner_email)
+    path = f"/api/v1/staff/outlets/{alpha.outlet_id}/description-draft"
+    body = {"title": "Lime Soda", "category_id": str(beta.category_id)}
+    with mock_patch("api.ai_views.urlopen") as model:
+        assert post(client, path, body, csrf).status_code == 422
+        model.assert_not_called()
+        body["category_id"] = str(alpha.category_id)
+        model.return_value = io.BytesIO(b'{"choices":[{"message":{"content":"Refreshing lime soda."}}]}')
+        result = post(client, path, body, csrf)
+        assert result.status_code == 200, result.content
+        request = model.call_args.args[0]
+        assert request.full_url == "http://localhost:11434/v1/chat/completions"
+        assert not request.has_header("Authorization")
+        payload = json.loads(request.data)
+        context = json.loads(payload["messages"][1]["content"])
+        assert context["category"] and context["outlet_hint"]
+        assert context["dish"] == "Lime Soda" and context["draft"] == ""

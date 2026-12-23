@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
@@ -71,19 +72,19 @@ export default function TableSheet({ table, tables, tasks, me, canManage, now, b
 
       <h3 className="sheet-heading">Waiter</h3>
       {canManage ? <label className="sf-field">Whose table is this?
-        <select data-testid="assign-waiter" value={waiter ? waiter.user_id : ''} disabled={busy} onChange={event => void setWaiter(event.target.value || null, 'Table assigned.')}>
+        <Picker data-testid="assign-waiter" value={waiter ? waiter.user_id : ''} disabled={busy} onChange={event => void setWaiter(event.target.value || null, 'Table assigned.')}>
           <option value="">Nobody</option>
           {duty.map(entry => <option key={entry.user_id} value={entry.user_id}>{entry.full_name} ({entry.table_ids.length} tables)</option>)}
-        </select></label>
+        </Picker></label>
         : table.waiter_id === me.id ? <button type="button" className="staff-secondary sf-wide" data-testid="drop-table" disabled={busy} onClick={() => void setWaiter(null, 'Table dropped.')}>Drop this table</button>
         : <button type="button" className="staff-secondary sf-wide" data-testid="take-table" disabled={busy || !onDuty || !!waiter} onClick={() => void setWaiter(me.id, `${table.label} is yours.`)}>{waiter ? `${firstName(waiter.full_name)} has this table` : onDuty ? 'Take this table' : 'Go on duty to take tables'}</button>}
 
       {canManage && (table.status === 'OPEN' || table.status === 'PENDING') && <>
         <h3 className="sheet-heading">Move the party</h3>
-        <div className="sheet-move"><select data-testid="move-target" value={moveTo} onChange={event => setMoveTo(event.target.value)} aria-label="Move to table">
+        <div className="sheet-move"><Picker data-testid="move-target" value={moveTo} onChange={event => setMoveTo(event.target.value)} aria-label="Move to table">
           <option value="">Choose a free table</option>
           {freeTables.map(other => <option key={other.id} value={other.id}>{other.label} ({other.seating_capacity} seats)</option>)}
-        </select>
+        </Picker>
         <button type="button" className="staff-primary" data-testid="move-table" disabled={busy || !moveTo} onClick={() => void act(() => api.post(`/api/v1/staff/visits/${table.visit_id}/move`, { to_table_id: moveTo }), 'Party moved. Their phones follow.').then(done => { if (done) onClose() })}>Move</button></div>
       </>}
 

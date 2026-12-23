@@ -22,33 +22,106 @@
 /* Thumb-sized: the actions of the table page, and "Call a waiter" under the menu. */
 .orders-page .order-actions button,.orders-page .secondary-button,.app .help-banner button{min-height:44px}
 .orders-page .back-link{min-height:44px;margin-bottom:6px}
-@media(max-width:600px){
-  .call-waiter{padding:0 11px;font-size:var(--text-caption)}
-  .call-waiter.pill{min-width:72px;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
-  /* A narrow header: the restaurant's name wraps first, then the pill's words are cut. The basket
-     and the logo keep their size, and nothing is pushed off the screen. */
-  .app .header-actions{min-width:0}
-  .app .header-cart,.app .brand-symbol{flex:none}
-  .app .brand-lockup{flex-shrink:20}
-  .app .header-cart{width:44px;height:44px;margin:0}
-  .app .header-inner{padding-inline:10px;gap:6px}
-  .app .header-actions{gap:3px}
-  .app .brand-lockup{min-width:0}
-  .app .site-header{height:auto;min-height:69px}
-  .app .header-inner{min-height:69px;padding-block:7px}
-  .app .header-cart .cart-badge{right:5px;top:1px}
+.guest-table-actions { display:contents; }
+@media (max-width:600px) {
+  .app { --guest-gutter:16px; }
+  .app .site-header { height:auto; }
+  .app .main-shell { padding-inline:var(--guest-gutter); padding-bottom:calc(148px + env(safe-area-inset-bottom)); }
+  html[data-portal=guest] .app .header-inner {
+    display:grid; grid-template-columns:minmax(0,1fr) 44px 44px;
+    align-items:center; gap:6px; padding:6px var(--guest-gutter);
+  }
+  .app .brand-lockup { min-width:0; gap:9px; }
+  .app .brand-symbol, .app .brand-logo { flex:none; width:36px; height:36px; }
+  .app .brand-name { font-size:16px; line-height:1.2; overflow-wrap:anywhere; }
+  .app .brand-subtitle { font-size:10px; letter-spacing:.13em; margin-top:3px; overflow-wrap:anywhere; }
+  .app .header-actions { display:contents; }
+  .header-actions .theme-toggle { grid-area:1/2; }
+  .app .header-cart {
+    grid-area:1/3; width:44px; height:44px; margin:0; border-radius:13px;
+    border:1px solid var(--line); color:var(--ink); background:var(--soft);
+  }
+  .app .header-cart .cart-badge { right:0; top:0; }
+  .header-actions .table-pill, .header-actions .call-waiter {
+    min-width:0; min-height:44px; padding:8px 12px;
+    justify-content:center; border-radius:12px; font-size:13px; gap:6px;
+    white-space:normal; overflow-wrap:anywhere; text-align:center;
+  }
+  .guest-table-actions:not(:empty) {
+    display:grid; grid-column:1/-1; grid-row:2;
+    grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px;
+  }
+  .header-actions .table-pill svg { flex:none; }
+  .app .help-banner {
+    margin-top:16px; padding:16px; gap:12px; display:grid;
+    grid-template-columns:auto minmax(0,1fr); min-height:0;
+  }
+  .app .help-banner button { grid-column:1/-1; margin:0; }
+  html[data-theme=light] .app :is(.section-heading,.help-banner) .eyebrow { color:var(--highlight); }
+  html[data-theme=light] .app .mobile-nav button:not(.active) { color:var(--muted); }
+  html[data-portal=guest] .app .main-shell .hero, .app .menu-section > .section-heading { display:none; }
+  .app .main-shell .menu-section { padding-top:12px; scroll-margin-top:110px; }
+  .app .menu-section .menu-filters {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-bottom:8px;
+  }
+  .app .menu-controls { display:contents; }
+  .app .menu-controls .search-box { grid-column:1/-1; }
+  .app .menu-controls .search-box, .app .diet-options {
+    min-width:0; min-height:44px; height:44px; border-radius:12px; margin:0;
+  }
+  .app .diet-options { padding:0; }
+  .app .diet-options button { min-height:44px; padding:0 4px; gap:4px; font-size:13px; border-radius:10px; }
+  .app .menu-controls .search-box input { font-size:16px; min-width:0; }
+
+  .app .category-block { margin-bottom:18px; }
+  .app .category-heading { margin:0; padding:6px 0 0; border:0; }
+  .app .category-heading h3 { font-size:19px; font-weight:750; letter-spacing:-.03em; }
+  .app .category-accent { display:none; }
+  .app .dish-grid { gap:0; }
+  html[data-portal=guest] body .app .dish-grid .dish-card[data-ordered] {
+    --photo:clamp(104px,33vw,146px);
+    position:relative; grid-template-columns:minmax(0,1fr) var(--photo); gap:14px;
+    align-items:start; min-height:0; padding:18px 0; border:0; border-bottom:1px solid var(--line);
+    border-radius:0; background:transparent; box-shadow:none; transform:none;
+  }
+  .app .dish-card .dish-image-button {
+    grid-area:1/2; z-index:1; height:var(--photo); min-height:0; margin-bottom:24px; border-radius:15px;
+  }
+  .app .dish-image-button .image-gloss { display:none; }
+  .app .dish-card .dish-content { grid-area:1/1; padding:0; position:static; }
+  .app .dish-topline { justify-content:flex-start; gap:8px; flex-wrap:wrap; }
+  .app .dish-topline .diet-badge {
+    background:none; padding:0; font-size:12px; color:var(--ink); font-weight:550;
+  }
+  .app .diet-badge .diet-dot { width:8px; height:8px; margin:3px; outline:1px solid currentColor; outline-offset:2px; color:#329f59; }
+  .app .diet-badge.non_vegetarian .diet-dot { color:#d75e39; }
+  .app .dish-content h4 { margin:7px 0 4px; font-size:clamp(16px,4.4vw,18px); line-height:1.23; font-weight:700; }
+  .app .dish-content p { order:1; margin:7px 0 0; font-size:13px; line-height:1.42; -webkit-line-clamp:2; }
+  .app .dish-bottom { padding:0; border:0; margin:0; justify-content:flex-start; gap:8px; }
+  .app .dish-bottom > div { display:flex; gap:4px; align-items:baseline; }
+  .app .dish-bottom strong { font-size:15px; margin:0; }
+  html[data-portal=guest] .app .dish-card .dish-bottom button {
+    position:absolute; top:calc(var(--photo) - 2px); right:calc((var(--photo) - 94px)/2);
+    display:flex; align-items:center; justify-content:center; gap:5px; width:94px; height:44px;
+    color:var(--highlight); background:var(--paper); border:1px solid var(--line);
+    box-shadow:0 3px 9px #0002; border-radius:11px;
+  }
+  .app .dish-card:not(:has(.dish-image-button)) .dish-bottom button { top:50%; transform:translateY(-50%); }
+  .app .dish-bottom .dish-add-label { display:inline; font-size:15px; font-weight:750; text-transform:uppercase; }
+  .app .dish-bottom button svg { width:15px; }
+  .app .empty-results { padding:20px 10px; }
+  .app .empty-results p { margin:6px 0; }
+  .app .empty-results button { min-height:44px; margin:0; }
+  .app .mobile-nav { padding:0 var(--guest-gutter) env(safe-area-inset-bottom); }
+  .app .mobile-nav button { padding:0; border-top:2px solid transparent; }
+  .app .floating-cart { width:calc(100% - 2 * var(--guest-gutter)); }
 }
-/* On the narrowest phones the status pill has no room for both the bell and its words. */
-@media(max-width:400px){
-  .call-waiter.pill svg{display:none}
-  .call-waiter.pill{padding:0 9px}
-  /* A two-word restaurant name, the table, the pill and the basket in 390 px: the header gives up
-     some of its side padding, the name keeps a gap to the table instead of touching it, and the
-     name takes only the room the rest leaves (it wraps) so the pill keeps every letter. With a
-     share of the shrinking, however small, the pill lost a fraction of a pixel and its last word. */
-  .app .header-inner{padding:0 12px;gap:8px}
-  .app .brand-lockup{gap:9px;flex:1 1 0}
+.guest-menu-empty {
+  display:flex; align-items:center; gap:12px; padding:16px; border:1px solid var(--line);
+  border-radius:14px; background:var(--paper); color:var(--ink);
 }
+.guest-menu-empty svg { flex:none; color:var(--highlight); }
+.guest-menu-empty p { margin:4px 0 0; color:var(--muted); font-size:14px; }
 .guest-bill{margin-top:18px;display:grid;gap:12px}
 .guest-bill-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 16px;border:1px solid #e3e6dc;border-radius:14px;background:#fffefa;color:#263b32;font-size:var(--text-body);font-weight:700}
 .guest-bill-toggle strong{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -65,3 +138,56 @@
 .bill-receipt button { min-height: 44px; justify-self: start; }
 
 .orders-page .eyebrow { color: var(--brand); }
+
+@media (max-width:700px) {
+  .app .menu-section .categories {
+    display:flex; flex-wrap:nowrap; gap:8px; overflow-x:auto; overscroll-behavior-x:contain;
+    padding:0; margin:0 0 10px;
+  }
+  .app .menu-section .categories button {
+    flex:none; min-height:34px; padding:5px 12px; font-size:12px; border-radius:999px;
+  }
+  .app .menu-section .categories button:focus-visible { outline-offset:-4px; }
+}
+@media (max-width:700px) and (prefers-reduced-motion:no-preference) {
+  .app .menu-section .categories { scroll-behavior:smooth; }
+}
+
+.app dialog.dish-page {
+  position:fixed; inset:0; margin:0; padding:0; border:none; width:100%; height:100dvh;
+  max-width:none; max-height:none; overflow:hidden; background:var(--paper); color:var(--ink);
+}
+.app .dish-page .item-sheet {
+  width:100%; max-width:760px; margin:auto; height:100%; max-height:none;
+  border-radius:0; animation:none; overscroll-behavior:contain; background:var(--paper);
+}
+.dish-page-header {
+  position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; flex:none;
+  padding:calc(6px + env(safe-area-inset-top)) 16px 6px; background:var(--paper); border-bottom:1px solid var(--line);
+  overflow-wrap:anywhere;
+}
+.app .dish-page-header .sheet-close {
+  position:static; width:44px; height:44px; flex:none; background:var(--soft); color:var(--ink); box-shadow:none;
+}
+.app .dish-page .detail-image-wrap { height:clamp(185px,34dvh,370px); }
+.app .dish-page .detail-photo-strip { flex:none; background:var(--paper); }
+.app .dish-page .sheet-body { flex:1 0 auto; overflow:visible; padding:18px; overflow-wrap:anywhere; }
+.dish-page .detail-topline strong { color:var(--highlight); font-size:18px; }
+.app .dish-page .sheet-action {
+  position:sticky; bottom:0; flex:none; background:var(--paper); border-color:var(--line); z-index:1;
+  padding:12px 14px calc(12px + env(safe-area-inset-bottom));
+}
+.dish-page .sheet-action .flex-button { min-width:0; padding-inline:10px; gap:6px; }
+.dish-page .sheet-body textarea { font-size:16px; }
+.dish-related { margin-top:22px; border-top:1px solid var(--line); padding-top:18px; }
+.dish-related h3 { margin:0 0 12px; font-size:18px; }
+.dish-related > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 12px; }
+.dish-related button {
+  display:flex; flex-direction:column; gap:5px; text-align:left; padding:0; border:none;
+  background:none; color:var(--ink); font-size:14px; overflow-wrap:anywhere;
+}
+.dish-related :is(img,.image-fallback) { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:12px; margin-bottom:4px; }
+.dish-related span { color:var(--muted); font-size:13px; }
+@media(min-width:640px) {
+  .dish-related > div { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}

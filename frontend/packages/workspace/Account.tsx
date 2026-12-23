@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { newPasswordRules, passwordHint } from './passwordRules'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
@@ -115,14 +116,14 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
       <form className="account-form" onSubmit={add}>
         <label>Name<input value={fullName} onChange={event => setFullName(event.target.value)} required maxLength={120} /></label>
         <label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} required /></label>
-        <label>Role<select value={role} onChange={event => setRole(event.target.value)}>{assignable.map(entry => <option key={entry} value={entry}>{roleLabel(entry)}</option>)}</select></label>
+        <label>Role<Picker value={role} onChange={event => setRole(event.target.value)}>{assignable.map(entry => <option key={entry} value={entry}>{roleLabel(entry)}</option>)}</Picker></label>
         <button type="submit" className="account-button" disabled={busy}>Add to team</button>
       </form>
       {link && <div className="account-link" role="status">Send this one-time link to the team member. It is shown only now.<code>{link}</code><button type="button" className="account-button quiet" onClick={() => void copyLink()}>Copy link</button></div>}
       {members.map(member => <div key={member.id} className={`account-row ${member.active ? '' : 'inactive'}`}>
         <div><strong>{member.full_name || member.email}{member.user_id === userId && ' (you)'}</strong><small>{member.email} · {roleLabel(member.role)}{member.outlet_id ? '' : ' · all outlets'}{member.pending_setup ? ' · has not set a password yet' : ''}{member.active ? '' : ' · deactivated'}</small></div>
         {editable(member) && <div className="account-actions">
-          {member.outlet_id && member.active && <select aria-label={`Role for ${member.email}`} value={member.role} disabled={busy} onChange={event => void update(member, { role: event.target.value }, 'Role updated.')}>{(isOwner ? OUTLET_ROLES : FLOOR_ROLES).map(entry => <option key={entry} value={entry}>{roleLabel(entry)}</option>)}</select>}
+          {member.outlet_id && member.active && <Picker aria-label={`Role for ${member.email}`} value={member.role} disabled={busy} onChange={event => void update(member, { role: event.target.value }, 'Role updated.')}>{(isOwner ? OUTLET_ROLES : FLOOR_ROLES).map(entry => <option key={entry} value={entry}>{roleLabel(entry)}</option>)}</Picker>}
           {member.active && <button type="button" className="account-button quiet" disabled={busy} onClick={() => void resetLink(member)}>{member.pending_setup ? 'New setup link' : 'Reset password'}</button>}
           <button type="button" className="account-button quiet" disabled={busy} onClick={() => void update(member, { active: !member.active }, member.active ? 'Deactivated. They are signed out.' : 'Reactivated.')}>{member.active ? 'Deactivate' : 'Reactivate'}</button>
         </div>}

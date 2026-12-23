@@ -1,0 +1,28 @@
+import /etc/caddy/Caddyfile
+
+# Only the guest portal and guest API are available over Wi-Fi.
+:8081 {
+    header Referrer-Policy no-referrer
+    header X-Content-Type-Options nosniff
+    handle /q/* {
+        reverse_proxy api:8000 {
+            # Keep the access cookie and the menu on the same host.
+            header_down Location "^https?://[^/]+(/menu[?].*)$" "$1"
+        }
+    }
+    @guest path /api/v1/csrf /api/v1/access /api/v1/outlets/* /api/v1/orders /api/v1/orders/* /api/v1/service-requests /api/v1/table /api/v1/bill /api/v1/bill/* /api/v1/events/stream /api/v1/games /api/v1/games/*
+    handle @guest {
+        reverse_proxy api:8000
+    }
+    handle /uploads/* {
+        root * /srv
+        file_server
+    }
+    @portal path / /menu /assets/* /images/* /favicon.ico
+    handle @portal {
+        reverse_proxy guest-portal:8080
+    }
+    handle {
+        respond 404
+    }
+}

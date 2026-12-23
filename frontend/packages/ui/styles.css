@@ -118,8 +118,13 @@
 @media (max-width: 700px) {
   .menu-section .categories { display: none; }
   .menu-category-select {
-    display: block; width: 100%; min-height: 46px; border-radius: 12px; padding: 8px 12px;
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; border-radius: 12px; padding: 8px 14px;
     color: #163536; background: white; border: 1px solid #d7e1dd; margin-bottom: 18px;
     font: 550 var(--text-label) var(--ui-font);
   }
 }
+
+.menu-category-select span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:left; }
+.menu-category-select svg { flex:none; color:var(--muted); }
+.menu-filters { display:contents; }
+.dish-add-label { display:none; }

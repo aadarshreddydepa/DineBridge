@@ -1,0 +1,38 @@
+body:has(.db-picker-sheet[open]) { overflow:hidden; }
+.db-picker-sheet {
+  position:fixed; inset:auto 0 0; width:min(100%,520px); max-width:none; max-height:85dvh;
+  margin:0 auto; border:1px solid var(--line); border-radius:22px 22px 0 0; padding:0;
+  background:var(--paper); color:var(--ink); box-shadow:0 -12px 50px #0002;
+}
+.db-picker-sheet::backdrop { background:#08080899; }
+.db-picker-sheet > div { padding:10px 16px calc(16px + env(safe-area-inset-bottom)); }
+.db-picker-sheet header, .db-picker-sheet button {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.db-picker-sheet header { font-size:18px; padding:0 0 10px 10px; }
+.db-picker-sheet button {
+  min-height:46px; width:100%; padding:10px 14px; text-align:left; border:0; border-radius:12px;
+  color:inherit; background:transparent; font:inherit; font-size:15px; font-weight:550; overflow-wrap:anywhere;
+}
+.db-picker-sheet header button { width:44px; justify-content:center; background:var(--soft); padding:0; }
+.db-choices { display:grid; gap:4px; padding:6px; max-height:60dvh; overflow-y:auto; overscroll-behavior:contain; }
+.db-choices button:hover { background:var(--soft); }
+.db-choices button[aria-selected=true] { color:var(--highlight); background:var(--selection); font-weight:700; }
+.db-choices svg { flex:none; }
+button.db-picker:not(.menu-category-select) {
+  align-items:center; gap:8px; min-width:0; max-width:100%; width:100%; min-height:44px;
+  padding:8px 12px; border:1px solid var(--line); border-radius:10px;
+  font:inherit; font-size:14px; font-weight:500; text-align:left; background:var(--paper); color:var(--ink);
+}
+button.db-picker:not(.menu-category-select,.floor-filter-select) { display:flex; }
+.db-picker span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.db-picker svg { flex:none; color:var(--muted); }
+.db-picker:enabled, .db-picker-sheet button:enabled { cursor:pointer; }
+.db-picker:disabled, .db-choices button:disabled { opacity:.5; cursor:not-allowed; }
+button.db-picker:focus-visible, .db-picker-sheet button:focus-visible { outline:2px solid var(--highlight); outline-offset:1px; }
+.db-picker-sheet { font-family:var(--ui-font); overflow-wrap:anywhere; }
+.db-picker-sheet header button { flex:none; }
+.db-choices { grid-template-columns:minmax(0,1fr); }
+@media(min-width:701px) {
+  .db-picker-sheet { inset:0; margin:auto; width:400px; border-radius:18px; }
+}

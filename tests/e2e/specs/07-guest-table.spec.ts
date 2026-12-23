@@ -130,7 +130,7 @@ test('a guest whose table the team releases is told the table was cleared, not t
 test('under "team opens the table" the basket waits on the phone and the button asks the team', async ({ browser }) => {
   await setGate(owner, tenant, 'STAFF_OPENS')
   const guest = await guestPage(browser, tenant, 'T5')
-  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
+  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-name').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()
   await expect(guest.locator('.cart-sheet .checkout-button')).toContainText('Ask the team to open your table')

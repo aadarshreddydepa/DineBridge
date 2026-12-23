@@ -166,6 +166,8 @@ if MEDIA_STORAGE not in ("local", "s3"):
     raise ImproperlyConfigured("MEDIA_STORAGE must be 'local' or 's3'")
 if MEDIA_STORAGE == "s3" and not (S3_BUCKET and MEDIA_PUBLIC_BASE_URL):
     raise ImproperlyConfigured("MEDIA_STORAGE=s3 needs S3_BUCKET and MEDIA_PUBLIC_BASE_URL")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "").strip()
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 

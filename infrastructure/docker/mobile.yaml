@@ -1,0 +1,13 @@
+# Opt-in guest access on a trusted Wi-Fi network, alongside localhost.
+services:
+  api:
+    environment:
+      QR_PUBLIC_BASE_URL: http://${MOBILE_IP:?Set MOBILE_IP}:${LOCAL_PORTAL_PORT:-5173}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1},${MOBILE_IP}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173},http://${MOBILE_IP}:${LOCAL_PORTAL_PORT:-5173}
+  web:
+    command: ["caddy", "run", "--config", "/etc/caddy/mobile.caddy", "--adapter", "caddyfile"]
+    ports:
+      - "${MOBILE_IP:?Set MOBILE_IP}:${LOCAL_PORTAL_PORT:-5173}:8081"
+    volumes:
+      - ./infrastructure/docker/mobile.caddy:/etc/caddy/mobile.caddy:ro

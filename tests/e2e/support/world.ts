@@ -305,7 +305,7 @@ export async function expectFullText(locator: Locator) {
 
 // A guest's order through the menu itself: dish, "Add", basket, "Place order". Returns the order.
 export async function orderOnScreen(guest: Page, dish: string, expectStatus = 201) {
-  await guest.locator('.dish-card', { hasText: dish }).locator('.dish-bottom button').click()
+  await guest.locator('.dish-card', { hasText: dish }).locator('.dish-name').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()
   const placed = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/orders' && response.request().method() === 'POST')
@@ -324,4 +324,14 @@ export async function timed(label: string, happened: () => Promise<unknown>) {
   test.info().annotations.push({ type: 'delay', description: `${label}: ${took} ms` })
   console.log(`      delay  ${label}: ${took} ms`)
   return took
+}
+
+export async function pick(field: Locator, choice: string | { label: string }) {
+  await field.click()
+  const sheet = field.page().locator('dialog.db-picker-sheet[open]')
+  const option = typeof choice === 'string'
+    ? sheet.locator(`[role="option"][data-value="${choice}"]`)
+    : sheet.getByRole('option', { name: choice.label, exact: true })
+  await option.click()
+  await expect(sheet).toHaveCount(0)
 }

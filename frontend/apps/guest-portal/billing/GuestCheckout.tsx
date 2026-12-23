@@ -1,3 +1,4 @@
+import { requestId } from '../requestId'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
 import { paiseFrom, percent, rupees } from '@dinebridge/ui/money'
@@ -100,7 +101,7 @@ export default function GuestCheckout({ restaurant, onChanged }: { restaurant: s
         const chosenTip = customTip ? paiseFrom(customTip) : tip
         if (!value || value < 100 || value > config.available_paise) throw new Error('Choose an available amount of at least ₹1.00.')
         if (chosenTip == null || chosenTip > config.tip_max_paise) throw new Error(`Choose a tip up to ${rupees(config.tip_max_paise)}.`)
-        if (!key.current || key.current.amount !== value || key.current.tip !== chosenTip) key.current = { value: crypto.randomUUID(), amount: value, tip: chosenTip }
+        if (!key.current || key.current.amount !== value || key.current.tip !== chosenTip) key.current = { value: requestId(), amount: value, tip: chosenTip }
         current = await api.post<Attempt>(`${PATH}/attempts`, { amount_paise: value, tip_paise: chosenTip }, key.current.value)
         apply(current)
       }

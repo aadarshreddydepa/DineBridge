@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type ApiError } from '@dinebridge/api-client'
 import type { Certificate, LegalProfile, LegalProfileInput, LegalProfileResponse, RegistrationType } from '@dinebridge/types/billing'
@@ -113,7 +114,7 @@ export default function LegalProfilePanel({ outlet, outlets, canEdit, onSaved, o
     {loaded && <div className="bs-columns">
       <form className="staff-form bs-form" onSubmit={save}><fieldset disabled={!canEdit || busy}>
         {!canEdit && <p className="bs-note">Only an owner can change the legal profile.</p>}
-        {canEdit && others.length > 0 && <label>Copy from another outlet<select value={copyFrom} onChange={event => void copy(event.target.value)} data-testid="copy-profile"><option value="">Do not copy</option>{others.map(entry => <option key={entry.id} value={entry.id}>{entry.brand_name} · {entry.name}</option>)}</select></label>}
+        {canEdit && others.length > 0 && <label>Copy from another outlet<Picker value={copyFrom} onChange={event => void copy(event.target.value)} data-testid="copy-profile"><option value="">Do not copy</option>{others.map(entry => <option key={entry.id} value={entry.id}>{entry.brand_name} · {entry.name}</option>)}</Picker></label>}
         <div className="bs-choices" role="radiogroup" aria-label="GST registration">{REGISTRATION.map(option => <label key={option.value} className={form.registration_type === option.value ? 'chosen' : ''}>
           <input type="radio" name="registration-type" value={option.value} checked={form.registration_type === option.value} onChange={() => set('registration_type', option.value)} />
           <span><strong>{option.label}</strong><small>{option.detail}</small></span>
@@ -128,7 +129,7 @@ export default function LegalProfilePanel({ outlet, outlets, canEdit, onSaved, o
         <label>Address line 2<input value={form.address_line2} onChange={event => set('address_line2', event.target.value)} maxLength={200} /></label>
         <div className="staff-form-pair"><label>City<input value={form.city} onChange={event => set('city', event.target.value)} maxLength={100} required data-testid="profile-city" /></label>
           <label>PIN code<input value={form.pincode} onChange={event => set('pincode', event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" pattern="[1-9][0-9]{5}" title="6 digits" required data-testid="profile-pincode" /></label></div>
-        <label>State<select value={form.state_code} onChange={event => set('state_code', event.target.value)} required data-testid="profile-state"><option value="">Choose a state</option>{loaded.states.map(state => <option key={state.code} value={state.code}>{state.code} · {state.name}</option>)}</select></label>
+        <label>State<Picker value={form.state_code} onChange={event => set('state_code', event.target.value)} required data-testid="profile-state"><option value="">Choose a state</option>{loaded.states.map(state => <option key={state.code} value={state.code}>{state.code} · {state.name}</option>)}</Picker></label>
         <div className="staff-form-pair"><label>Phone<input value={form.phone} onChange={event => set('phone', event.target.value)} maxLength={40} /></label>
           <label>Email<input type="email" value={form.email} onChange={event => set('email', event.target.value)} maxLength={254} /></label></div>
         <div className="bs-rows"><strong>Other certificates</strong><small>Printed under the FSSAI number, for example a trade licence. Up to six.</small>

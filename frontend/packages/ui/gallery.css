@@ -1,1 +1,8 @@
 .detail-photo-strip{display:flex;gap:9px;overflow-x:auto;padding:10px 20px 6px;background:#fffefa}.detail-photo-strip button{width:55px;height:55px;flex:0 0 55px;border:2px solid transparent;border-radius:9px;padding:0;overflow:hidden;background:#edf2ea}.detail-photo-strip button.selected{border-color:#d97a55}.detail-photo-strip img{width:100%;height:100%;object-fit:cover}
+
+/* Extend the name button over the card text, leaving the photo and add button independent. */
+.app .dish-content { position:relative; }
+.app .dish-name::after { content:''; position:absolute; inset:0; cursor:pointer; }
+.app .dish-bottom button { position:relative; z-index:1; }
+.app .item-sheet .detail-image-wrap { background:var(--soft); }
+.app .item-sheet .detail-image { object-fit:contain; }

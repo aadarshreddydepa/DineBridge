@@ -80,11 +80,6 @@ html[data-theme] .app .dish-card { border-radius:18px; }
   html[data-theme=dark] body .app .hero-stamp { background:#161616e6; color:white; }
   html[data-theme=dark] body .app .floating-cart button strong { color:var(--on-action); }
 }
-@media(max-width:600px) {
-  html[data-portal=guest] .app .header-inner { height:auto; flex-wrap:wrap; padding-block:8px; gap:6px; }
-  html[data-portal=guest] .app .header-actions { flex-wrap:wrap; margin-left:auto; }
-  html[data-portal=guest] .app .brand-lockup { flex:1 1 115px; }
-}
 @media screen {
   html[data-theme=dark] body :is(.app .games-off,.app .games-result,.app .games-players li,.app .games-scores li,
     .app .quiz-options button,.app .quiz-team-answers,.app .games-duel-lobby,.app .pairs-card.open,.app .pairs-card.matched,.app .games-me) {

@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, apiUrl } from '@dinebridge/api-client'
 import { rupees } from '@dinebridge/ui/money'
@@ -153,23 +154,23 @@ export default function Reports({ outletId, tenantId, name, filters, onNavigate 
       <OverviewSummary totals={report.totals} comparison={report.comparison || null} />}
     <div className="reports-controls">
       <div className="staff-form report-module-picker">
-        <label>Report<select value={name} onChange={event => onNavigate(event.target.value as ReportName)}>
+        <label>Report<Picker value={name} onChange={event => onNavigate(event.target.value as ReportName)}>
           {REPORT_MODULES.map(module => <option key={module.id} value={module.id}>{module.label}</option>)}
-        </select></label>
+        </Picker></label>
       </div>
       <button type="button" className="report-filter-toggle" aria-expanded={filtersOpen} aria-controls="report-filter-form" onClick={() => setFiltersOpen(value => !value)}>
         <strong>Filters {dirty ? '· Pending changes' : ''}</strong><span>{filtersOpen ? 'Hide' : 'Show'}</span>
       </button>
       <form id="report-filter-form" data-open={filtersOpen} className="staff-form reports-filters" aria-label="Report filters" onSubmit={apply}>
         <div className="report-filter-heading"><strong>Filter report</strong><span>{tenantId ? 'Choose your dates and scope, then apply.' : 'Choose your dates, then apply.'}</span></div>
-        {tenantId && <label className="reports-scope">Report scope<select value={draftScope} disabled={busy} onChange={event => setDraftScope(event.target.value as ReportFilters['scope'])}>
+        {tenantId && <label className="reports-scope">Report scope<Picker value={draftScope} disabled={busy} onChange={event => setDraftScope(event.target.value as ReportFilters['scope'])}>
           <option value="outlet">This outlet</option><option value="all" disabled={!GROUP_REPORTS.has(name)}>All outlets</option>
-        </select>{!GROUP_REPORTS.has(name) && <small>Available per outlet</small>}</label>}
+        </Picker>{!GROUP_REPORTS.has(name) && <small>Available per outlet</small>}</label>}
         <label className="reports-date">From<input type="date" required disabled={busy} value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
         <label className="reports-date">To<input type="date" required disabled={busy} min={draft.from || undefined} value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
-        {name === 'sales' && <label className="reports-grain">Group by<select value={draft.grain} onChange={event => setDraft({ ...draft, grain: event.target.value as DateRange['grain'] })}>
+        {name === 'sales' && <label className="reports-grain">Group by<Picker value={draft.grain} onChange={event => setDraft({ ...draft, grain: event.target.value as DateRange['grain'] })}>
           <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option>
-        </select></label>}
+        </Picker></label>}
         <div className="reports-actions">
           <button type="submit" className="staff-primary" disabled={!dirty || !draft.from || !draft.to || draft.from > draft.to}>Apply filters</button>
           <button type="button" className="staff-secondary" onClick={resetDates}>Current business day</button>

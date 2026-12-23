@@ -521,11 +521,11 @@ html[data-portal=staff] .staff-app .floor-toolbar .floor-view-switch button {
 @container (max-width:735px) {
   .floor-toolbar .waiter-title { padding-right:0; }
   .floor-toolbar .floor-filters { display:none; }
-  .floor-filter-select { display:block; }
+  .floor-filter-select { display:flex; }
 }
 @container (max-width:470px) {
   .staff-app .floor .floor-toolbar { grid-template-columns:minmax(0,1fr) auto; }
   .floor-view-switch { grid-area:1/2; justify-self:end; }
-  .floor-filter-select { width:104px; }
+  button.db-picker.floor-filter-select { width:112px; }
 }
 html[data-theme=dark] .staff-app .floor-toolbar .table-search input[type=search] { background:transparent; }

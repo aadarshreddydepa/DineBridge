@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectSwitchPosition, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectTapTargets, orderOnScreen, setGate, timed, type Tenant } from '../support/world'
+import { pick, PHONE, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectSwitchPosition, expectTapTarget, goOnDuty, guestPage, openView, seedTenant, staffPage, expectTapTargets, orderOnScreen, setGate, timed, type Tenant } from '../support/world'
 
 // The tests of this file build on one restaurant and on each other's pages: after a failure the
 // rest are skipped, not run against a fresh, empty restaurant.
@@ -52,7 +52,7 @@ test('a party is seated, moved to a free table and the table released, all from 
   const sheet = manager.getByTestId('table-sheet')
   await sheet.getByTestId('open-table').click()
   await expect(sheet.getByTestId('table-state')).toContainText('Seated')
-  await sheet.getByTestId('move-target').selectOption({ label: 'T6 (4 seats)' })
+  await pick(sheet.getByTestId('move-target'), { label: 'T6 (4 seats)' })
   await sheet.getByTestId('move-table').click()
   await expect(manager.getByTestId('table-sheet')).toHaveCount(0)
   await expect(tile('T6')).toHaveAttribute('data-state', 'Seated')

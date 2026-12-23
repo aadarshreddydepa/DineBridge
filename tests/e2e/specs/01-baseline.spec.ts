@@ -39,14 +39,15 @@ test('a guest orders from the menu and the kitchen sees and hears it within seco
   const guest = await guestPage(browser, tenant, 'T1')
   await expect(guest.locator('.table-pill')).toContainText('T1')
   await guest.setViewportSize({ width: 320, height: 740 })
-  await guest.getByRole('button', { name: 'Explore the menu' }).click()
+  await expect(guest.locator('.dish-card').first()).toBeInViewport()
   const preference = guest.getByRole('group', { name: 'Menu preference' })
   await preference.getByRole('button', { name: 'Non-veg' }).click()
   await expect(preference.getByRole('button', { name: 'Non-veg' })).toHaveAttribute('aria-pressed', 'true')
   await preference.getByRole('button', { name: 'Veg', exact: true }).click()
   await guest.getByLabel('Search the menu').fill('Paneer')
   await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
-  await guest.locator('.item-sheet .sheet-action .primary-button').click()
+  await expect(guest.locator('.item-sheet')).toHaveCount(0)
+  await expect(guest.locator('.cart-badge')).toHaveText('1')
   await guest.locator('.floating-cart button').click()
   const placed = guest.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/v1/orders') && response.request().method() === 'POST')
   await guest.locator('.cart-sheet .checkout-button').click()
@@ -61,7 +62,7 @@ test('a guest orders from the menu and the kitchen sees and hears it within seco
 
 test('a later QR scan cannot redirect an open basket to a different table', async ({ browser }) => {
   const guest = await guestPage(browser, tenant, 'T3')
-  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
+  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-name').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()
   allowOn(guest, /^409 (POST|GET) \/api\/v1\/(orders|table|events\/stream)$/)
@@ -77,7 +78,7 @@ test('a later QR scan cannot redirect an open basket to a different table', asyn
 
 test('a submitted basket cannot change while waiting for the server', async ({ browser }) => {
   const guest = await guestPage(browser, tenant, 'T5')
-  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-bottom button').click()
+  await guest.locator('.dish-card', { hasText: 'Paneer Tikka' }).locator('.dish-name').click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.floating-cart button').click()
   let release!: () => void
@@ -90,4 +91,45 @@ test('a submitted basket cannot change while waiting for the server', async ({ b
     await expect(sheet.getByRole('button', { name: 'Remove one Paneer Tikka' })).toBeDisabled()
   } finally { release() }
   await expect(guest.locator('.order-card')).toHaveCount(1)
+})
+
+test('phone menu lines up the table actions, dishes and filters', async ({ browser }) => {
+  const guest = await guestPage(browser, tenant, 'T1')
+  await expect(guest.locator('.menu-section .search-box')).toBeVisible()
+  for (const width of [320, 390, 430]) {
+    await guest.setViewportSize({ width, height: 844 })
+    const bounds = await guest.locator('.app').evaluate(app => {
+      const box = (selector: string) => app.querySelector(selector)!.getBoundingClientRect()
+      const dish = box('.dish-card')
+      const table = box('.table-pill')
+      const waiter = box('.call-waiter')
+      return {
+        aligned: box('.search-box').left === dish.left && box('.search-box').right === dish.right
+          && box('.diet-options').left === dish.left && box('.categories').right === dish.right
+          && box('.diet-options').bottom < box('.categories').top,
+        firstDishVisible: box('.dish-card').bottom <= box('.mobile-nav').top,
+        row: table.left === dish.left && waiter.right === dish.right && table.top === waiter.top
+          && table.height === waiter.height && table.right < waiter.left,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      }
+    })
+    expect(bounds).toEqual({ aligned: true, firstDishVisible: true, row: true, overflow: false })
+  }
+})
+
+test('guest dish details fill the screen and Back preserves the menu filter', async ({ browser }) => {
+  const guest = await guestPage(browser, tenant, 'T1')
+  await guest.setViewportSize({ width: 390, height: 800 })
+  const category = guest.locator('.categories button').nth(1)
+  await category.click()
+  const card = guest.locator('.dish-card').first()
+  const name = await card.locator('.dish-name').innerText()
+  await card.locator('.dish-name').click()
+  const details = guest.getByRole('dialog', { name, exact: true })
+  await expect(details).toBeVisible()
+  expect(await details.boundingBox()).toMatchObject({ width: 390, height: 800 })
+  await guest.goBack()
+  await expect(details).toHaveCount(0)
+  await expect(category).toHaveAttribute('aria-pressed', 'true')
+  await expect(card.locator('.dish-name')).toHaveText(name)
 })

@@ -1,3 +1,4 @@
+import './image-lightbox.css'
 import { useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'

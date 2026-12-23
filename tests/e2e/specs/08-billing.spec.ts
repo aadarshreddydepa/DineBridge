@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { PHONE, SELLER, billByApi, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, guestPage, leave, openView, orderByApi, seedTenant, serveEverything, staffPage, type Tenant } from '../support/world'
+import { pick, PHONE, SELLER, billByApi, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, guestPage, leave, openView, orderByApi, seedTenant, serveEverything, staffPage, type Tenant } from '../support/world'
 
 // DineBridge as the outlet's billing system, through the screens: the owner switches it on, a
 // cashier bills and is paid, a manager cancels a bill, and the estimate follows discounts.
@@ -54,7 +54,7 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   await expect(profile.getByTestId('save-profile')).toBeDisabled()
   await profile.getByTestId('profile-gstin').fill(SELLER.gstin)
   await expect(profile.getByTestId('gstin-error')).toHaveCount(0)
-  await expect(profile.getByTestId('profile-state')).toHaveValue('29')  // filled from the GSTIN
+  await expect(profile.getByTestId('profile-state')).toHaveAttribute('data-value', '29')  // filled from the GSTIN
   await profile.getByTestId('profile-legal-name').fill('E2E Foods Private Limited')
   await profile.getByTestId('profile-fssai').fill(SELLER.fssai)
   await profile.getByTestId('profile-address').fill('12 MG Road')
@@ -68,7 +68,7 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   const settings = owner.getByTestId('billing-settings')
   await expect(owner.getByTestId('billing-missing')).not.toContainText('legal profile')
   await expect(toggle).toBeDisabled()                                   // still: no default tax category
-  await settings.getByTestId('default-tax-category').selectOption({ label: 'Most restaurants: 5%' })
+  await pick(settings.getByTestId('default-tax-category'), { label: 'Most restaurants: 5%' })
   await settings.getByTestId('save-billing-settings').click()
   await expect(owner.getByTestId('billing-missing')).toHaveCount(0)
   await expect(settings.getByTestId('next-invoice-number')).toHaveText(/Next bill: INV\/\d{4}\/000001/)
@@ -99,7 +99,7 @@ test('a cashier sees the estimate, issues bill 000001, takes UPI and cash, and t
   await first.getByTestId('tender-amount').fill('700')                  // more than is due is refused on the sheet
   await expect(sheet.getByTestId('payment-problem')).toContainText('₹28.00 more than is due')
   await expect(sheet.getByTestId('confirm-payment')).toBeDisabled()
-  await first.getByTestId('tender-method').selectOption('UPI_OFFLINE')
+  await pick(first.getByTestId('tender-method'), 'UPI_OFFLINE')
   await first.getByTestId('tender-amount').fill('500')
   await first.getByTestId('tender-reference').fill('UPI 4471')
   await expect(sheet.getByTestId('payment-left')).toHaveText('₹172.00 will still be due after this.')
@@ -107,7 +107,7 @@ test('a cashier sees the estimate, issues bill 000001, takes UPI and cash, and t
   await sheet.getByTestId('add-tender').click()
   const second = sheet.getByTestId('tender-row').nth(1)
   await expect(second.getByTestId('tender-amount')).toHaveValue('172.00')   // what is left, already filled in
-  await second.getByTestId('tender-method').selectOption('CASH')
+  await pick(second.getByTestId('tender-method'), 'CASH')
   await sheet.getByTestId('cash-received').fill('200')
   await expect(sheet.getByTestId('cash-change')).toHaveText('Change to give back: ₹28.00')
   await expect(sheet.getByTestId('confirm-payment')).toHaveText('Record ₹672.00 and close table')
@@ -175,7 +175,7 @@ test('a discount and a voluntary service charge change the estimate, and can be 
 
   await panel.getByTestId('add-adjustment').click()
   const dialog = manager.getByTestId('adjustment-dialog')
-  await dialog.getByTestId('adjustment-kind').selectOption('BILL_DISCOUNT')
+  await pick(dialog.getByTestId('adjustment-kind'), 'BILL_DISCOUNT')
   await dialog.getByTestId('adjustment-value').fill('10')
   await dialog.getByTestId('adjustment-reason').fill('Regular guest')
   await manager.getByTestId('adjustment-dialog-submit').click()
@@ -183,7 +183,7 @@ test('a discount and a voluntary service charge change the estimate, and can be 
   await expect(panel.getByTestId('bill-total')).toHaveText('₹265.00')   // 252.00 + 6.30 + 6.30 = 264.60, rounded
 
   await panel.getByTestId('add-adjustment').click()
-  await dialog.getByTestId('adjustment-kind').selectOption('SERVICE_CHARGE')
+  await pick(dialog.getByTestId('adjustment-kind'), 'SERVICE_CHARGE')
   await expect(dialog.getByTestId('service-charge-agreed')).toContainText('only if the guest has agreed')
   await manager.getByTestId('adjustment-dialog-submit').click()
   await expect(panel.getByTestId('bill-service-charge')).toContainText('₹25.20')

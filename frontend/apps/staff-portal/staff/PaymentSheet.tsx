@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { useRef, useState, type FormEvent } from 'react'
 import StaffModal from '@dinebridge/workspace/StaffModal'
 import { METHOD_LABEL, type Bill, type PaymentMethod, type VisitBill } from '@dinebridge/types/billing'
@@ -70,7 +71,7 @@ export default function PaymentSheet({ bill, tipEnabled, servedBy, staff, busy, 
     <form className="staff-dialog-form vb-pay" onSubmit={submit} data-testid="payment-sheet">
       <div className="vb-due"><span>Due</span><strong data-testid="payment-due">{rupees(bill.due_paise)}</strong></div>
       {tenders.map((tender, index) => <div className="vb-tender" key={index} data-testid="tender-row">
-        <label><span>Method</span><select value={tender.method} onChange={event => change_(index, { method: event.target.value as PaymentMethod })} data-testid="tender-method">{METHODS.map(method => <option key={method} value={method}>{METHOD_LABEL[method]}</option>)}</select></label>
+        <label><span>Method</span><Picker value={tender.method} onChange={event => change_(index, { method: event.target.value as PaymentMethod })} data-testid="tender-method">{METHODS.map(method => <option key={method} value={method}>{METHOD_LABEL[method]}</option>)}</Picker></label>
         <label><span>Amount (₹)</span><input value={tender.amount} onChange={event => change_(index, { amount: event.target.value })} inputMode="decimal" required aria-invalid={!amounts[index]} data-testid="tender-amount" /></label>
         <label><span>{tender.method === 'OTHER' ? 'Which method' : tender.method === 'CASH' ? 'Note (optional)' : 'Reference (optional)'}</span><input value={tender.reference} onChange={event => change_(index, { reference: event.target.value })} maxLength={100} data-testid="tender-reference" /></label>
         {tenders.length > 1 && <button type="button" className="staff-secondary vb-action" onClick={() => setTenders(current => current.filter((_, at) => at !== index))} aria-label={`Remove method ${index + 1}`}>Remove</button>}
@@ -80,7 +81,7 @@ export default function PaymentSheet({ bill, tipEnabled, servedBy, staff, busy, 
       {cashIndex >= 0 && <label><span>Cash received (₹, optional)</span><input value={received} onChange={event => setReceived(event.target.value)} inputMode="decimal" data-testid="cash-received" />
         {change !== null && change >= 0 && <small className="vb-change" data-testid="cash-change">Change to give back: {rupees(change)}</small>}</label>}
       {tipEnabled && <div className="vb-tip"><label><span>Tip (₹, optional)</span><input value={tip} onChange={event => setTip(event.target.value)} inputMode="decimal" data-testid="tip-amount" /><small>A gift to the team. It is not part of the bill and is not taxed.</small></label>
-        <label><span>Tip is for</span><select value={tipFor} onChange={event => setTipFor(event.target.value)} data-testid="tip-for"><option value="">Served staff (automatic){servedNames(servedBy)}</option>{staff.map(person => <option key={person.user_id} value={person.user_id}>{person.full_name}</option>)}</select></label></div>}
+        <label><span>Tip is for</span><Picker value={tipFor} onChange={event => setTipFor(event.target.value)} data-testid="tip-for"><option value="">Served staff (automatic){servedNames(servedBy)}</option>{staff.map(person => <option key={person.user_id} value={person.user_id}>{person.full_name}</option>)}</Picker></label></div>}
       {problem && <small className="staff-field-error" role="alert" data-testid="payment-problem">{problem}</small>}
       {error && <div className="staff-alert error vb-error" role="alert" data-testid="payment-error">{error}</div>}
       <div className="staff-modal-actions"><button type="button" className="staff-secondary vb-action" onClick={onClose}>Cancel</button>

@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import StaffModal from '@dinebridge/workspace/StaffModal'
@@ -60,10 +61,10 @@ export function AdjustmentDialog({ kinds, lines, canManage, settings, busy, erro
     : kind === 'COMPLIMENTARY' ? { kind, order_line_id: lineId, units: Number(units), reason: reason.trim() }
       : { kind, ...(onLine ? { order_line_id: lineId } : {}), method, ...(method === 'PERCENT' ? { value_bp: basisPoints } : { value_paise: paise }), reason: reason.trim() }
   return <Dialog title="Change the bill" testId="adjustment-dialog" submitLabel="Add" busy={busy} disabled={invalid} error={error} onClose={onClose} onSubmit={() => onSubmit(body())}>
-    <label><span>What</span><select value={kind || ''} onChange={event => setKind(event.target.value as AdjustmentKind)} data-testid="adjustment-kind">{kinds.map(option => <option key={option} value={option}>{KIND_LABEL[option]}</option>)}</select></label>
+    <label><span>What</span><Picker value={kind || ''} onChange={event => setKind(event.target.value as AdjustmentKind)} data-testid="adjustment-kind">{kinds.map(option => <option key={option} value={option}>{KIND_LABEL[option]}</option>)}</Picker></label>
     {kind === 'SERVICE_CHARGE' && <p className="vb-hint" data-testid="service-charge-agreed">Add {percent(settings.service_charge_bp)} only if the guest has agreed to it. It is printed as “Service charge (voluntary)” and can be removed.</p>}
-    {onLine && <label><span>Item</span><select value={lineId} onChange={event => setLineId(event.target.value)} data-testid="adjustment-line">{lines.map(entry => <option key={entry.order_line_id} value={entry.order_line_id}>{entry.quantity} × {entry.item_name} · {rupees(entry.gross_paise)}</option>)}</select></label>}
-    {discount && <div className="staff-form-pair"><label><span>As</span><select value={method} onChange={event => { setMethod(event.target.value as 'PERCENT' | 'FIXED'); setValue('') }} disabled={!canManage} data-testid="adjustment-method"><option value="PERCENT">Percent</option><option value="FIXED">Amount (₹)</option></select></label>
+    {onLine && <label><span>Item</span><Picker value={lineId} onChange={event => setLineId(event.target.value)} data-testid="adjustment-line">{lines.map(entry => <option key={entry.order_line_id} value={entry.order_line_id}>{entry.quantity} × {entry.item_name} · {rupees(entry.gross_paise)}</option>)}</Picker></label>}
+    {discount && <div className="staff-form-pair"><label><span>As</span><Picker value={method} onChange={event => { setMethod(event.target.value as 'PERCENT' | 'FIXED'); setValue('') }} disabled={!canManage} data-testid="adjustment-method"><option value="PERCENT">Percent</option><option value="FIXED">Amount (₹)</option></Picker></label>
       <label><span>{method === 'PERCENT' ? 'Percent off' : 'Amount off (₹)'}</span><input value={value} onChange={event => setValue(event.target.value)} inputMode="decimal" required data-dialog-autofocus data-testid="adjustment-value" /></label></div>}
     {overLimit && <small className="staff-field-error">A cashier may give up to {percent(settings.cashier_discount_limit_bp)}. Ask a manager for more.</small>}
     {kind === 'COMPLIMENTARY' && <label><span>Units on the house</span><input type="number" min="1" max={line?.quantity || 1} value={units} onChange={event => setUnits(event.target.value)} required data-testid="adjustment-units" /></label>}
@@ -98,7 +99,7 @@ export function ReverseDialog({ bill, payment, busy, error, onClose, onSubmit }:
     disabled={reason.trim().length < 3 || (paid && method === 'OTHER' && !reference.trim())} error={error} onClose={onClose} onSubmit={submit}>
     <label><span>Reason</span><input value={reason} onChange={event => setReason(event.target.value)} minLength={3} maxLength={300} required data-dialog-autofocus data-testid="reverse-reason" /></label>
     {paid && <><p className="vb-hint">This bill is paid, so say how the {rupees(payment.amount_paise)} was really paid.</p>
-      <div className="staff-form-pair"><label><span>Paid by</span><select value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="replacement-method">{METHODS.map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</select></label>
+      <div className="staff-form-pair"><label><span>Paid by</span><Picker value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="replacement-method">{METHODS.map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</Picker></label>
         <label><span>{method === 'OTHER' ? 'Which method' : 'Reference (optional)'}</span><input value={reference} onChange={event => setReference(event.target.value)} maxLength={100} /></label></div></>}
   </Dialog>
 }
@@ -124,7 +125,7 @@ export function CreditNoteDialog({ bill, busy, error, onClose, onSubmit }: {
     {onlineTotal > 0 ? <p className="vb-hint">Razorpay will return {rupees(onlineTotal)} to the original payment methods. The credit note is issued after the return clears.{counterTotal > 0 && ` Return ${rupees(counterTotal)} at the counter first.`}</p>
       : <p className="vb-hint">A credit note reverses the whole bill and gets its own number. It cannot be taken back. The table stays closed. Refund the guest {rupees(bill.total_paise)} first.</p>}
     <label><span>Reason</span><input value={reason} onChange={event => setReason(event.target.value)} minLength={3} maxLength={300} required data-dialog-autofocus data-testid="credit-note-reason" /></label>
-    {counterTotal > 0 && <div className="staff-form-pair"><label><span>Refunded by</span><select value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="refund-method">{METHODS.map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</select></label>
+    {counterTotal > 0 && <div className="staff-form-pair"><label><span>Refunded by</span><Picker value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="refund-method">{METHODS.map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</Picker></label>
       <label><span>{method === 'OTHER' ? 'Which method' : 'Reference (optional)'}</span><input value={reference} onChange={event => setReference(event.target.value)} maxLength={100} /></label></div>}
   </Dialog>
 }
@@ -145,8 +146,8 @@ export function TipDialog({ billId, servedBy, staff, busy, error, onClose, onSub
   return <Dialog title="Record a tip" testId="tip-dialog" submitLabel={paise ? `Record tip of ${rupees(paise)}` : 'Record tip'} busy={busy} disabled={!paise} error={error} onClose={onClose} onSubmit={submit}>
     <p className="vb-hint">A tip is the guest's gift to the team. It is not part of the bill and is not taxed.</p>
     <div className="staff-form-pair"><label><span>Amount (₹)</span><input value={amount} onChange={event => setAmount(event.target.value)} inputMode="decimal" required data-dialog-autofocus data-testid="tip-dialog-amount" /></label>
-      <label><span>Given by</span><select value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="tip-dialog-method">{METHODS.filter(option => option !== 'OTHER').map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</select></label></div>
-    <label><span>Tip is for</span><select value={tipFor} onChange={event => setTipFor(event.target.value)} data-testid="tip-dialog-for"><option value="">Served staff (automatic){servedNames(servedBy)}</option>{staff.map(person => <option key={person.user_id} value={person.user_id}>{person.full_name}</option>)}</select></label>
+      <label><span>Given by</span><Picker value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} data-testid="tip-dialog-method">{METHODS.filter(option => option !== 'OTHER').map(option => <option key={option} value={option}>{METHOD_LABEL[option]}</option>)}</Picker></label></div>
+    <label><span>Tip is for</span><Picker value={tipFor} onChange={event => setTipFor(event.target.value)} data-testid="tip-dialog-for"><option value="">Served staff (automatic){servedNames(servedBy)}</option>{staff.map(person => <option key={person.user_id} value={person.user_id}>{person.full_name}</option>)}</Picker></label>
   </Dialog>
 }
 

@@ -1,11 +1,12 @@
+import Picker from '@dinebridge/ui/Picker'
 import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ChevronDown, ImagePlus, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ImagePlus, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
 import type { TaxCategory } from '@dinebridge/types/billing'
 import { percent } from '@dinebridge/ui/money'
 import StaffModal from '@dinebridge/workspace/StaffModal'
-import ImageLightbox, { type LightboxImage } from './ImageLightbox'
+import ImageLightbox, { type LightboxImage } from '@dinebridge/ui/ImageLightbox'
 import './menu-studio.css'
 
 export type CatalogueRow = {
@@ -26,20 +27,6 @@ function photoError(files: File[], existing = 0) {
   if (files.some(file => file.size > MAX_PHOTO_BYTES)) return 'Each photo must be 12 MB or less.'
   if (files.some(file => !['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type) && !/\.(heic|heif)$/i.test(file.name))) return 'Choose JPEG, PNG, WebP or HEIC photos.'
   return ''
-}
-
-function CategoryPicker({ categories, value, onChange }: { categories: [string, string][]; value: string; onChange: (id: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const close = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [])
-  return <div className="menu-picker" ref={root}>
-    <button type="button" className={`menu-picker-button ${open ? 'open' : ''}`} aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen(!open)}>{categories.find(([id]) => id === value)?.[1] || 'Choose a category'}<ChevronDown size={17} /></button>
-    {open && <div className="menu-picker-options" role="listbox" aria-label="Categories">{categories.map(([id, name]) => <button type="button" role="option" aria-selected={id === value} key={id} onClick={() => { onChange(id); setOpen(false) }}>{name}</button>)}</div>}
-  </div>
 }
 
 function SelectedPhotoPreviews({ files, onRemove, onOpen }: { files: File[]; onRemove: (index: number) => void; onOpen: (image: LightboxImage) => void }) {
@@ -84,6 +71,51 @@ function PhotoManager({ itemId, onChanged, onNotify }: { itemId: string; onChang
   return <div className="menu-photo-manager"><h3>Dish photos</h3><p>Upload up to 10 photos. The first photo appears on the menu card.</p><div className="menu-photo-grid">{photos.map(photo => <div className="menu-photo" key={photo.id}><button type="button" className="menu-photo-open" onClick={() => setLightbox({ url: photo.url, alt: photo.alt_text })} aria-label={`Enlarge photo of ${photo.alt_text}`}><img src={photo.url} alt={photo.alt_text} /></button><button type="button" className="menu-photo-remove" onClick={() => void remove(photo)} disabled={busy} aria-label={`Remove photo of ${photo.alt_text}`}><Trash2 size={15} /></button></div>)}{!photos.length && <span className="menu-no-photos">No photos yet</span>}</div><div className="menu-upload-row"><label className="menu-upload-pick"><ImagePlus size={17} /> Choose photos<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple onChange={event => { const chosen = Array.from(event.target.files || []); const validation = photoError(chosen, photos.length); setError(validation); setFiles(validation ? [] : chosen); event.target.value = '' }} /></label><span>{files.length ? `${files.length} selected` : 'JPEG, PNG, WebP or HEIC · 12 MB each'}</span><button type="button" className="staff-primary" disabled={busy || !files.length} onClick={() => void upload()}>{busy ? 'Uploading…' : 'Upload photos'}</button></div><SelectedPhotoPreviews files={files} onRemove={index => setFiles(current => current.filter((_, fileIndex) => fileIndex !== index))} onOpen={setLightbox} />{error && <p className="menu-form-error" role="alert">{error}</p>}<ImageLightbox image={lightbox} onClose={() => setLightbox(null)} /></div>
 }
 
+function DescriptionAssistant({ outletId, categoryId, title, draft, onApply }: {
+  outletId: string; categoryId: string; title: string; draft: string; onApply: (text: string) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [suggestion, setSuggestion] = useState('')
+  const [error, setError] = useState('')
+  const request = useRef(0)
+  useEffect(() => {
+    request.current++
+    setSuggestion(''); setError(''); setBusy(false)
+  }, [outletId, categoryId, title, draft])
+
+  async function polish() {
+    const id = ++request.current
+    setBusy(true); setError('')
+    try {
+      const result = await api.post<{ description: string }>(`/api/v1/staff/outlets/${outletId}/description-draft`, {
+        category_id: categoryId, title: title.trim(), draft: draft.trim(),
+      })
+      if (id === request.current) setSuggestion(result.description)
+    } catch (failure) {
+      if (id === request.current) setError((failure as Error).message)
+    } finally {
+      if (id === request.current) setBusy(false)
+    }
+  }
+
+  return <div className="menu-ai-row">
+    <button className="menu-ai-button" type="button" disabled={busy || !title.trim() || !categoryId}
+      onClick={() => void polish()}><Sparkles size={17} /> {busy ? 'Writing…' : 'Polish with AI'}</button>
+    {error && <span className="staff-field-error" role="alert">{error}</span>}
+    {suggestion && <div className="menu-suggestion">
+      <strong>Suggested description</strong>
+      <p role="status">{suggestion}</p>
+      <small>Check ingredients and dietary details before saving.</small>
+      <div>
+        <button type="button" className="staff-primary" disabled={busy} onClick={() => {
+          onApply(suggestion); setSuggestion('')
+        }}>Use suggestion</button>
+        <button type="button" className="staff-secondary" disabled={busy} onClick={() => setSuggestion('')}>Dismiss</button>
+      </div>
+    </div>}
+  </div>
+}
+
 export default function MenuStudio({ outlet, catalogue, taxCategories, defaultTaxCategoryId, onChanged, onNotify }: { outlet: Outlet; catalogue: CatalogueRow[]; taxCategories: TaxCategory[]; defaultTaxCategoryId: string | null; onChanged: () => Promise<void>; onNotify: Notify }) {
   const [modal, setModal] = useState<'category' | 'dish' | null>(null)
   const [newCategory, setNewCategory] = useState('')
@@ -100,7 +132,6 @@ export default function MenuStudio({ outlet, catalogue, taxCategories, defaultTa
   const [itemOnMenu, setItemOnMenu] = useState(true)
   const [itemPhotos, setItemPhotos] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
-  const [aiBusy, setAiBusy] = useState(false)
   const [error, setError] = useState('')
   const [showRequired, setShowRequired] = useState(false)
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
@@ -136,15 +167,6 @@ export default function MenuStudio({ outlet, catalogue, taxCategories, defaultTa
     if (!(await confirmAction('Remove dish', `Remove ${name} from the menu? Existing order history will be kept.`, { danger: true }))) return
     try { await api.delete(`/api/v1/staff/items/${id}`); await onChanged(); onNotify('Dish removed from the menu.') }
     catch (failure) { onNotify((failure as Error).message, 'error') }
-  }
-  async function polish() {
-    if (!itemName.trim()) { setError('Enter a dish title first.'); return }
-    setAiBusy(true); setError('')
-    try {
-      const result = await api.post<{ description: string }>(`/api/v1/staff/outlets/${outlet.id}/description-draft`, { title: itemName.trim(), draft: itemDescription.trim() })
-      setItemDescription(result.description); onNotify('Description suggestion ready. Review it before saving.')
-    } catch (failure) { setError((failure as Error).message) }
-    finally { setAiBusy(false) }
   }
   async function saveItem(event: FormEvent) {
     event.preventDefault(); setShowRequired(true); setError('')
@@ -186,7 +208,10 @@ export default function MenuStudio({ outlet, catalogue, taxCategories, defaultTa
     <section className="staff-panel menu-categories-panel"><div className="staff-panel-head"><div><span className="staff-kicker">ORGANIZE</span><h2>Categories</h2></div><div className="staff-head-actions"><span className="staff-muted">{categories.length} total</span>{outlet.can_edit_brand && <button className="staff-primary" onClick={() => { setError(''); setShowRequired(false); setModal('category') }}><Plus size={16} /> Add category</button>}</div></div><div className="menu-category-list">{categories.map(([id, name]) => <div className="menu-category-card" key={id}><span className="menu-category-mark">✦</span><div><strong>{name}</strong><small>{new Set(catalogue.filter(row => row.category_id === id && row.item_id).map(row => row.item_id)).size} dishes</small></div><button className="menu-icon-button" onClick={() => void deleteCategory(id, name)} aria-label={`Delete ${name}`}><Trash2 size={15} /></button></div>)}{!categories.length && <div className="staff-empty compact">No categories yet. Add one to start your menu.</div>}</div></section>
     <section className="staff-panel menu-items-panel"><div className="staff-panel-head"><div><span className="staff-kicker">CURRENT CATALOGUE</span><h2>Dishes & availability</h2></div><div className="staff-head-actions"><span className="staff-muted">{items.length} dishes</span><button className="staff-primary" onClick={openNewDish} disabled={!categories.length}><Plus size={16} /> Add dish</button></div></div>{items.length ? <div className="menu-item-list">{items.map(item => { const offer = catalogue.find(row => row.item_id === item.item_id && row.offering_id); const visible = !!offer?.offering_active && !!offer?.available; return <article className="menu-item-card" key={item.item_id}>{item.primary_image_url && <button type="button" className="menu-item-photo-button" onClick={() => setLightbox({ url: item.primary_image_url!, alt: item.item_name || "Dish photo" })} aria-label={`Enlarge photo of ${item.item_name}`}><img className="menu-item-photo" src={item.primary_image_url} alt={item.item_name || "Dish photo"} loading="lazy" /></button>}<div className="menu-item-head"><div><span>{item.category_name} · {item.dietary_type?.replaceAll('_', ' ').toLowerCase()}</span><strong className={`menu-visibility ${visible ? 'visible' : 'hidden'}`}>{visible ? 'Visible on guest menu' : 'Hidden from guest menu'}</strong><h3>{item.item_name}</h3><p>{item.description || 'No description yet.'}</p><strong className="menu-item-price">{offer?.price_paise != null ? `₹${(offer.price_paise / 100).toFixed(2)}` : 'No outlet price'}</strong></div><div className="menu-card-actions"><button onClick={() => openEdit(item)}><Pencil size={16} /> Edit</button><button className="danger" onClick={() => void deleteItem(item.item_id!, item.item_name || 'this dish')} aria-label={`Delete ${item.item_name}`}><Trash2 size={16} /></button></div></div></article> })}</div> : <div className="staff-empty compact">No dishes yet. Add your first dish when the categories are ready.</div>}</section>
     {modal === 'category' && <StaffModal title="Add category" onClose={() => setModal(null)}><form className="menu-dialog-form" onSubmit={createCategory} noValidate><label><span>Category name <span className="staff-required" aria-hidden="true">*</span></span><input value={newCategory} onChange={event => setNewCategory(event.target.value)} placeholder="e.g. Starters" maxLength={120} data-dialog-autofocus required aria-invalid={showRequired && !newCategory.trim()} />{showRequired && !newCategory.trim() && <small className="staff-field-error">Enter a category name.</small>}</label>{error && <p className="menu-form-error" role="alert">{error}</p>}<div className="staff-modal-actions"><button type="button" className="staff-secondary" onClick={() => setModal(null)}>Cancel</button><button className="staff-primary" disabled={busy}>{busy ? 'Saving…' : 'Save category'}</button></div></form></StaffModal>}
-    {modal === 'dish' && <StaffModal title={editingItemId ? 'Edit dish' : 'Add a dish'} onClose={() => setModal(null)} wide><form className="menu-dialog-form" onSubmit={saveItem} noValidate><div className="menu-dialog-grid"><label><span>Category <span className="staff-required" aria-hidden="true">*</span></span><CategoryPicker categories={categories} value={itemCategory} onChange={setItemCategory} />{showRequired && !itemCategory && <small className="staff-field-error">Choose a category.</small>}</label><label><span>Dish title <span className="staff-required" aria-hidden="true">*</span></span><input value={itemName} onChange={event => setItemName(event.target.value)} placeholder="e.g. Garden bowl" maxLength={160} required aria-invalid={showRequired && !itemName.trim()} />{showRequired && !itemName.trim() && <small className="staff-field-error">Enter a dish title.</small>}</label></div><label><span>Description <span className="staff-optional">(optional)</span></span><textarea value={itemDescription} onChange={event => setItemDescription(event.target.value)} placeholder="Ingredients, flavour and what makes it special" rows={4} maxLength={800} /></label><div className="menu-ai-row"><button className="menu-ai-button" type="button" disabled={aiBusy || !itemName.trim()} onClick={() => void polish()}><Sparkles size={17} /> {aiBusy ? 'Polishing…' : 'Polish with AI'}</button></div><label className="menu-tax-field"><span>Tax category</span><select value={itemTax} onChange={event => setItemTax(event.target.value)} data-testid="item-tax-category"><option value="">{defaultTax ? `Outlet default (${percent(defaultTax.rate_bp)})` : 'Outlet default'}</option>{taxCategories.filter(category => category.active || category.id === itemTax).map(category => <option key={category.id} value={category.id}>{category.name} ({percent(category.rate_bp)})</option>)}</select><small>Leave on “Outlet default” unless this dish is taxed differently. A category chosen here applies at every outlet of the brand.</small></label><div className="menu-dialog-grid three"><label><span>Dietary type <span className="staff-required" aria-hidden="true">*</span></span><select value={itemDiet} onChange={event => setItemDiet(event.target.value)}><option value="VEGETARIAN">Vegetarian</option><option value="VEGAN">Vegan</option><option value="NON_VEGETARIAN">Non-veg</option><option value="UNSPECIFIED">Other / unspecified</option></select></label><label><span>Price (₹) <span className="staff-required" aria-hidden="true">*</span></span><input type="number" min="0" step="0.01" value={itemPrice} onChange={event => setItemPrice(event.target.value)} placeholder="299" required aria-invalid={showRequired && (!itemPrice.trim() || !Number.isFinite(Number(itemPrice)) || Number(itemPrice) < 0)} />{showRequired && (!itemPrice.trim() || !Number.isFinite(Number(itemPrice)) || Number(itemPrice) < 0) && <small className="staff-field-error">Enter a valid price.</small>}</label><label><span>Estimate (minutes) <span className="staff-required" aria-hidden="true">*</span></span><input type="number" min="0" value={itemEstimate} onChange={event => setItemEstimate(event.target.value)} required aria-invalid={showRequired && (!itemEstimate.trim() || !Number.isInteger(Number(itemEstimate)) || Number(itemEstimate) < 0)} />{showRequired && (!itemEstimate.trim() || !Number.isInteger(Number(itemEstimate)) || Number(itemEstimate) < 0) && <small className="staff-field-error">Enter a valid estimate.</small>}</label></div>{editingItemId && <div className="menu-form-flags"><label><input type="checkbox" checked={itemOnMenu} onChange={event => setItemOnMenu(event.target.checked)} /> On menu</label><label><input type="checkbox" checked={itemAvailable} onChange={event => setItemAvailable(event.target.checked)} /> Available</label></div>}{!editingItemId && <div><label className="menu-upload-pick menu-create-upload"><ImagePlus size={17} /> Add photos<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple onChange={event => { const chosen = Array.from(event.target.files || []); const validation = photoError(chosen); setError(validation); setItemPhotos(validation ? [] : chosen); event.target.value = '' }} /></label><small className="menu-help-text">{itemPhotos.length ? `${itemPhotos.length} selected` : 'Optional · up to 10 photos, 12 MB each'}</small><SelectedPhotoPreviews files={itemPhotos} onRemove={index => setItemPhotos(current => current.filter((_, fileIndex) => fileIndex !== index))} onOpen={setLightbox} /></div>}{editingItemId && <PhotoManager itemId={editingItemId} onChanged={onChanged} onNotify={onNotify} />}{error && <p className="menu-form-error" role="alert">{error}</p>}<div className="staff-modal-actions"><button type="button" className="staff-secondary" onClick={() => setModal(null)}>Cancel</button><button className="staff-primary" disabled={busy}>{busy ? 'Saving…' : editingItemId ? 'Save changes' : 'Save item'}</button></div></form></StaffModal>}
+    {modal === 'dish' && <StaffModal title={editingItemId ? 'Edit dish' : 'Add a dish'} onClose={() => setModal(null)} wide><form className="menu-dialog-form" onSubmit={saveItem} noValidate><div className="menu-dialog-grid"><label><span>Category <span className="staff-required" aria-hidden="true">*</span></span><Picker aria-label="Category" value={itemCategory} onChange={event => setItemCategory(event.target.value)}><option value="" disabled>Choose a category</option>{categories.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Picker>{showRequired && !itemCategory && <small className="staff-field-error">Choose a category.</small>}</label><label><span>Dish title <span className="staff-required" aria-hidden="true">*</span></span><input value={itemName} onChange={event => setItemName(event.target.value)} placeholder="e.g. Garden bowl" maxLength={160} required aria-invalid={showRequired && !itemName.trim()} />{showRequired && !itemName.trim() && <small className="staff-field-error">Enter a dish title.</small>}</label></div><label><span>Description <span className="staff-optional">(optional)</span></span><textarea value={itemDescription} onChange={event => setItemDescription(event.target.value)} placeholder="Ingredients, flavour and what makes it special" rows={4} maxLength={800} /></label>
+      <DescriptionAssistant outletId={outlet.id} categoryId={itemCategory} title={itemName}
+        draft={itemDescription} onApply={setItemDescription} />
+      <label className="menu-tax-field"><span>Tax category</span><Picker value={itemTax} onChange={event => setItemTax(event.target.value)} data-testid="item-tax-category"><option value="">{defaultTax ? `Outlet default (${percent(defaultTax.rate_bp)})` : 'Outlet default'}</option>{taxCategories.filter(category => category.active || category.id === itemTax).map(category => <option key={category.id} value={category.id}>{category.name} ({percent(category.rate_bp)})</option>)}</Picker><small>Leave on “Outlet default” unless this dish is taxed differently. A category chosen here applies at every outlet of the brand.</small></label><div className="menu-dialog-grid three"><label><span>Dietary type <span className="staff-required" aria-hidden="true">*</span></span><Picker value={itemDiet} onChange={event => setItemDiet(event.target.value)}><option value="VEGETARIAN">Vegetarian</option><option value="VEGAN">Vegan</option><option value="NON_VEGETARIAN">Non-veg</option><option value="UNSPECIFIED">Other / unspecified</option></Picker></label><label><span>Price (₹) <span className="staff-required" aria-hidden="true">*</span></span><input type="number" min="0" step="0.01" value={itemPrice} onChange={event => setItemPrice(event.target.value)} placeholder="299" required aria-invalid={showRequired && (!itemPrice.trim() || !Number.isFinite(Number(itemPrice)) || Number(itemPrice) < 0)} />{showRequired && (!itemPrice.trim() || !Number.isFinite(Number(itemPrice)) || Number(itemPrice) < 0) && <small className="staff-field-error">Enter a valid price.</small>}</label><label><span>Estimate (minutes) <span className="staff-required" aria-hidden="true">*</span></span><input type="number" min="0" value={itemEstimate} onChange={event => setItemEstimate(event.target.value)} required aria-invalid={showRequired && (!itemEstimate.trim() || !Number.isInteger(Number(itemEstimate)) || Number(itemEstimate) < 0)} />{showRequired && (!itemEstimate.trim() || !Number.isInteger(Number(itemEstimate)) || Number(itemEstimate) < 0) && <small className="staff-field-error">Enter a valid estimate.</small>}</label></div>{editingItemId && <div className="menu-form-flags"><label><input type="checkbox" checked={itemOnMenu} onChange={event => setItemOnMenu(event.target.checked)} /> On menu</label><label><input type="checkbox" checked={itemAvailable} onChange={event => setItemAvailable(event.target.checked)} /> Available</label></div>}{!editingItemId && <div><label className="menu-upload-pick menu-create-upload"><ImagePlus size={17} /> Add photos<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple onChange={event => { const chosen = Array.from(event.target.files || []); const validation = photoError(chosen); setError(validation); setItemPhotos(validation ? [] : chosen); event.target.value = '' }} /></label><small className="menu-help-text">{itemPhotos.length ? `${itemPhotos.length} selected` : 'Optional · up to 10 photos, 12 MB each'}</small><SelectedPhotoPreviews files={itemPhotos} onRemove={index => setItemPhotos(current => current.filter((_, fileIndex) => fileIndex !== index))} onOpen={setLightbox} /></div>}{editingItemId && <PhotoManager itemId={editingItemId} onChanged={onChanged} onNotify={onNotify} />}{error && <p className="menu-form-error" role="alert">{error}</p>}<div className="staff-modal-actions"><button type="button" className="staff-secondary" onClick={() => setModal(null)}>Cancel</button><button className="staff-primary" disabled={busy}>{busy ? 'Saving…' : editingItemId ? 'Save changes' : 'Save item'}</button></div></form></StaffModal>}
     <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
   </div>
 }

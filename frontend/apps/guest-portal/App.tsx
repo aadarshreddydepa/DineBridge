@@ -1,3 +1,4 @@
+import { requestId } from './requestId'
 import ThemeToggle from '@dinebridge/ui/ThemeToggle'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowRight, Clock3, Coffee, Gamepad2, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
@@ -45,6 +46,20 @@ export default function App() {
   const [tableLabel, setTableLabel] = useState(demo ? 'Table 08' : '')
   const [hasAccess, setHasAccess] = useState(demo)
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null)
+  function openDish(item: MenuItem) {
+    if (!selectedItem) window.history.pushState({ dishOpen: true }, '')
+    setSelectedItem(item)
+  }
+  function closeDish() {
+    setSelectedItem(null)
+    if (window.history.state?.dishOpen) window.history.back()
+  }
+  useEffect(() => {
+    const leaveDish = () => setSelectedItem(null)
+    window.addEventListener('popstate', leaveDish)
+    return () => window.removeEventListener('popstate', leaveDish)
+  }, [])
+
   const [cartOpen, setCartOpen] = useState(false)
   const [storageKey, setStorageKey] = useState(initialKey)
   const [cart, setCart] = useState<CartLine[]>(() => initialKey ? readCart(initialKey) : [])
@@ -124,7 +139,7 @@ export default function App() {
     if (!cartOpen && !selectedItem) return
     const oldOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setCartOpen(false); setSelectedItem(null) } }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && cartOpen) setCartOpen(false) }
     window.addEventListener('keydown', escape)
     return () => { document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', escape) }
   }, [cartOpen, selectedItem])
@@ -246,7 +261,7 @@ export default function App() {
     const pendingKey = storageKey + ':pending'
     let pending: { signature: string; id: string } | null = null
     try { pending = JSON.parse(localStorage.getItem(pendingKey) || 'null') } catch { /* ignore stale state */ }
-    const id = pending?.signature === signature ? pending.id : crypto.randomUUID()
+    const id = pending?.signature === signature ? pending.id : requestId()
     try {
       localStorage.setItem(pendingKey, JSON.stringify({ signature, id }))
       await api.post('/api/v1/orders', payload, id)
@@ -313,7 +328,12 @@ export default function App() {
 
   return <div className="app" style={theme}>
     {introOpen && <Intro name={config.display_name} onClose={closeIntro} />}
-    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions"><ThemeToggle />{tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}{hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}{canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
+    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions"><ThemeToggle />
+      <div className="guest-table-actions">
+        {tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}
+        {hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}
+      </div>
+      {canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={() => setCartOpen(true)} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
       {(staleMenu || staleBill) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
@@ -324,9 +344,9 @@ export default function App() {
             <span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span>
             <h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1>
             <p>{heroCaption}</p>
-            <button onClick={() => document.getElementById('menu-section')?.scrollIntoView({
+            <button aria-label="Explore the menu" onClick={() => document.getElementById('menu-section')?.scrollIntoView({
               behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-            })}>Explore the menu <ArrowRight size={16} /></button>
+            })}><span>Explore the menu</span> <ArrowRight size={16} /></button>
           </div>
           <div className="hero-photo" aria-hidden="true">
             <img src={config.hero_url || '/images/hero.jpg'} alt="" onError={event => {
@@ -336,7 +356,13 @@ export default function App() {
           </div>
         </section>
         <section id="menu-section" className="menu-section"><div className="section-heading"><div><span className="eyebrow">THE MENU</span><h2>What sounds good?</h2></div><span className="section-squiggle">✦</span></div>{(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
-          <MenuList menu={menu} currency={currency} onSelect={setSelectedItem} />
+          {menu.categories.some(group => group.items.length)
+            ? <MenuList guestMenu menu={menu} currency={currency} cart={cart} onSelect={openDish}
+                onQuickAdd={(item, variant) => addItem(item, variant, [], '', 1)} />
+            : <div className="guest-menu-empty" role="status">
+                <UtensilsCrossed size={22} aria-hidden />
+                <div><strong>No dishes available yet</strong><p>Ask the team about today’s menu.</p></div>
+              </div>}
         </section>
         <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => void callTeam('WAITER')} disabled={!hasAccess || demo || calling || !!waiterCall}>{waiterCall ? 'The team knows' : 'Call a waiter'} <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
       </> : <TableOrders view={tableView} bill={guestBill} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} onPaymentChange={() => void api.bill().then(setGuestBill).catch(() => {})} />}
@@ -344,7 +370,7 @@ export default function App() {
     <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
     {cartCount > 0 && tab === 'menu' && <div className="floating-cart"><button onClick={() => setCartOpen(true)}><span className="floating-cart-count">{cartCount}</span><span>View your order</span><strong>{formatMoney(subtotal, currency)}</strong><ArrowRight size={19} /></button></div>}
     <nav className={canPlay ? 'mobile-nav with-games' : 'mobile-nav'} aria-label="Main navigation"><button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>{canPlay && <button type="button" data-testid="play-tab" className={tab === 'games' ? 'active' : ''} onClick={() => setActiveTab('games')}><Gamepad2 size={19} /><span>Play</span></button>}<button onClick={() => setCartOpen(true)}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
-    {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} onClose={() => setSelectedItem(null)} onAdd={addItem} />}
+    {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} page={{ menu, onSelect: openDish }} onClose={closeDish} onAdd={addItem} />}
     {cartOpen && <CartSheet cart={cart} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
   </div>
 }

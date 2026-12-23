@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
@@ -52,8 +53,8 @@ export default function OnlinePaymentHistory({ outletId, tick, canManage }: { ca
       }}>
         <label>Invoice or payment reference<input name="search" type="search" maxLength={100} /></label>
         <label>Bill date<input name="day" type="date" /></label>
-        <label>Refund<select name="refund"><option value="">All activity</option><option value="OPEN">In progress</option>
-          <option value="NEEDS_ATTENTION">Needs attention</option><option value="COMPLETED">Completed</option></select></label>
+        <label>Refund<Picker name="refund"><option value="">All activity</option><option value="OPEN">In progress</option>
+          <option value="NEEDS_ATTENTION">Needs attention</option><option value="COMPLETED">Completed</option></Picker></label>
         <button className="staff-primary">Search</button>
       </form>
       <button type="button" className="staff-secondary" onClick={() => setRefresh(value => value + 1)}>Refresh activity</button>

@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { useState } from 'react'
 import { ChartNoAxesCombined, CircleCheck, Clock3, ReceiptText } from 'lucide-react'
 import { rupees } from '@dinebridge/ui/money'
@@ -47,12 +48,12 @@ export function ItemsReport({ rows }: { rows: Row[] }) {
     <div className="reports-item-toolbar">
       <div className="reports-item-controls staff-form" role="group" aria-label="Item filters">
         <label>Find an item<input type="search" placeholder="Dish, portion or category" value={filter} onChange={event => setFilter(event.target.value)} /></label>
-        <label>Category<select value={category} onChange={event => setCategory(event.target.value)}>
+        <label>Category<Picker value={category} onChange={event => setCategory(event.target.value)}>
           <option value="">All categories</option>{category && !categories.includes(category) && <option value={category}>{category} (no activity)</option>}{categories.map(value => <option key={value}>{value}</option>)}
-        </select></label>
-        <label>Measure<select value={metric} onChange={event => setMetric(event.target.value as ItemMetric)}>
+        </Picker></label>
+        <label>Measure<Picker value={metric} onChange={event => setMetric(event.target.value as ItemMetric)}>
           {Object.entries(ITEM_METRICS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
-        </select></label>
+        </Picker></label>
       </div>
       <div className="report-item-status"><p role="status">{visible.length} of {rows.length} items · Charts and rows ranked by {ITEM_METRICS[metric].label.toLowerCase()}</p>
         <div>{filtered && <button type="button" className="staff-secondary" onClick={() => { setFilter(''); setCategory('') }}>Clear item filters</button>}

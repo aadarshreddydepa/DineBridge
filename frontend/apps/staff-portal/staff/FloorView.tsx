@@ -1,3 +1,4 @@
+import Picker from '@dinebridge/ui/Picker'
 import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useState } from 'react'
 import { Armchair, BellRing, Clock3, Hourglass, LayoutGrid, List, Search, UserRoundSearch, Users } from 'lucide-react'
@@ -113,10 +114,10 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
           {filters.map(label => <button type="button" key={label} aria-pressed={filter === label}
             onClick={() => setFilter(label)}>{label}</button>)}
         </div>
-        <select className="floor-filter-select" aria-label="Filter tables" value={filter}
+        <Picker className="floor-filter-select" aria-label="Filter tables" value={filter}
           onChange={event => setFilter(event.target.value as typeof filter)}>
           {filters.map(label => <option key={label}>{label}</option>)}
-        </select>
+        </Picker>
         <div className="floor-view-switch" role="group" aria-label="Table view" data-list={compact}>
           <button type="button" aria-label="Grid view" aria-pressed={!compact} onClick={() => setCompact(false)}>
             <LayoutGrid size={17} aria-hidden />

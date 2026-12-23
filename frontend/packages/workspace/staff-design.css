@@ -662,7 +662,7 @@ html[data-portal=staff] .staff-app .report-trend-selection input { accent-color:
   html[data-theme=dark] .staff-app :is(.menu-studio a,.menu-item-price,.vb-change,.account-link) { color:var(--highlight); }
   html[data-theme=dark] body .staff-app :is(.waiter-head,.waiter-off,.kds-layout .kds-pass li,.kds-layout .kds-pass>p,
     .kds-layout .staff-empty,.kds-filters button:not([aria-pressed=true]),.task-list .staff-empty,.assign-option,.account-button,
-    .kds-layout .kds-line:hover:not(:disabled),.kds-seen,.account-row,.menu-picker-options,.menu-picker-button,
+    .kds-layout .kds-line:hover:not(:disabled),.kds-seen,.account-row,
     .vb-bill-row,.vb-adjustments li,.vb-previous,.order-seats,.table-checklist label,.sheet-move,.staff-order .cart-sheet) {
     background:var(--paper); border-color:var(--line); color:var(--ink);
   }
