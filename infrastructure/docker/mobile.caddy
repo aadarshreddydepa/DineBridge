@@ -10,7 +10,7 @@ import /etc/caddy/Caddyfile
             header_down Location "^https?://[^/]+(/menu[?].*)$" "$1"
         }
     }
-    @guest path /api/v1/csrf /api/v1/access /api/v1/outlets/* /api/v1/orders /api/v1/orders/* /api/v1/service-requests /api/v1/table /api/v1/bill /api/v1/bill/* /api/v1/events/stream /api/v1/games /api/v1/games/*
+    @guest path /api/v1/csrf /api/v1/access /api/v1/outlets/* /api/v1/basket/quote /api/v1/orders /api/v1/orders/* /api/v1/service-requests /api/v1/table /api/v1/bill /api/v1/bill/* /api/v1/events/stream /api/v1/games /api/v1/games/*
     handle @guest {
         reverse_proxy api:8000
     }
