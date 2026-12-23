@@ -10,6 +10,7 @@ test('two tables opt in, play a round, and a manager can moderate either table',
   const tenant = seedTenant()
   const manager = await staffPage(browser, tenant, 'manager')
   await openView(manager, 'Settings')
+  await manager.locator('.staff-settings-links').getByText('Games').click()
   await manager.getByLabel('Enable table games').check()
   await manager.getByLabel('Allow table against table').check()
   await manager.getByLabel('Offer Quiz Duel').check()

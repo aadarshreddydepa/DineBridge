@@ -106,7 +106,8 @@ test('the narrow staff workspace resets scroll and returns keyboard focus when a
   await openView(manager, 'Settings')
   await expectNoSidewaysScroll(manager)
   await manager.getByRole('link', { name: 'Tax and billing' }).click()
-  await expect.poll(() => manager.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+  await expect(manager.getByTestId('billing-settings')).toBeInViewport()
+  await manager.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
 
   await openView(manager, 'Team')
   await expect(manager.getByRole('heading', { name: 'Team', level: 1 })).toBeFocused()
@@ -222,6 +223,7 @@ test('catalogue and table controls validate, save, edit and delete only new test
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete category', exact: true }).click()
   await expect(category).toHaveCount(0)
   await openView(page, 'Settings')
+  await page.locator('.staff-settings-links').getByText('Restaurant identity').click()
   const display = page.getByLabel('Display name', { exact: true })
   await display.fill('Unsaved draft')
   await expect(button('Refresh workspace')).toHaveCount(0)

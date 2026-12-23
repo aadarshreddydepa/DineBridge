@@ -11,6 +11,7 @@ test('an owner verifies a sandbox checkout before enabling guest payments', asyn
   const owner = await staffPage(browser, tenant, 'owner')
   const secret = randomUUID()
   await openView(owner, 'Settings')
+  await owner.locator('.staff-settings-links').getByText('Online payments').click()
   await owner.getByLabel('Account label').fill('Merchant test gateway')
   await owner.getByLabel('Razorpay Key ID').fill(`rzp_test_${randomUUID().replace(/-/g, '')}`)
   await owner.getByLabel('Razorpay Key Secret').fill(secret)

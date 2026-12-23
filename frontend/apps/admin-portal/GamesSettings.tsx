@@ -62,6 +62,7 @@ export default function GamesSettings({ outletId }: { outletId: string }) {
 
   return <section className="staff-panel" aria-labelledby="games-settings-heading">
     <div className="staff-panel-head"><h2 id="games-settings-heading">Games</h2></div>
+    <p className="games-help">Guests can tap <strong>Play</strong> in the table QR menu when games are enabled.</p>
     {form ? <form className="staff-form games-settings-form" onSubmit={event => {
       event.preventDefault()
       if (form.quiet_hours.some(window => !window.days.length || window.from === window.to)) {
@@ -81,12 +82,13 @@ export default function GamesSettings({ outletId }: { outletId: string }) {
             onChange={event => setForm({ ...form, versus_enabled: event.target.checked })} />
           Allow table against table
         </label>
-        {GAMES.map(([key, label]) => <label className="games-settings-check" key={key}>
+        <h3>Available games</h3>
+        <div className="game-options">{GAMES.map(([key, label]) => <label className="games-settings-check" key={key}>
           <input type="checkbox" checked={form.games.includes(key)} onChange={event => setForm({
             ...form, games: event.target.checked ? [...form.games, key] : form.games.filter(game => game !== key),
           })} />
           Offer {label}
-        </label>)}
+        </label>)}</div>
         <h3>Quiet hours</h3>
         {form.quiet_hours.map((window, index) => <fieldset className="games-quiet-window" key={index}>
           <legend>Quiet period {index + 1}</legend>
@@ -107,14 +109,15 @@ export default function GamesSettings({ outletId }: { outletId: string }) {
           <button type="button" className="staff-secondary" disabled={form.quiet_hours.length >= 6} onClick={() => setForm({
             ...form, quiet_hours: [...form.quiet_hours, { days: [1, 2, 3, 4, 5], from: '12:00', to: '14:00' }],
           })}>Add quiet hours</button>
-          <button type="submit" className="staff-primary">Save games settings</button>
         </div>
+        <h3>Temporary pause</h3>
         {pauseUntil && pauseUntil.getTime() > Date.now() && <p>Games paused until <time dateTime={form.paused_until!}>{pauseUntil.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>.</p>}
         <div className="games-settings-actions">
           <button type="button" className="staff-secondary" onClick={() => void save({ pause_minutes: 30 })}>Pause 30 minutes</button>
           <button type="button" className="staff-secondary" onClick={() => void save({ pause_minutes: 60 })}>Pause 60 minutes</button>
           {form.paused_until && <button type="button" className="staff-secondary" onClick={() => void save({ pause_minutes: 0 })}>Resume now</button>}
         </div>
+        <button type="submit" className="staff-primary">Save games settings</button>
       </fieldset>
     </form> : !failed && <p role="status">Loading games settings…</p>}
     {feedback && <p className={failed ? 'staff-alert error' : ''} role={failed ? 'alert' : 'status'}>{feedback}</p>}

@@ -44,10 +44,12 @@ async function issueOnScreen(page: Page, panel: ReturnType<Page['getByTestId']>,
 
 test('the owner completes the legal profile, chooses the tax rate and switches billing on', async () => {
   await openView(owner, 'Settings')
+  await owner.locator('.staff-settings-links').getByText('Tax and billing').click()
   const toggle = owner.getByTestId('billing-mode-switch')
   await expect(toggle).toBeDisabled()                                   // nothing is billed before the seller is known
   await expect(owner.getByTestId('billing-missing')).toContainText('legal profile')
 
+  await owner.locator('.staff-settings-links').getByText('Legal profile').click()
   const profile = owner.getByTestId('legal-profile')
   await expect(profile.getByLabel(/^PAN/)).toHaveCount(0)
   await profile.getByTestId('profile-gstin').fill('29ABCDE1234F1ZX')    // one character off
@@ -66,6 +68,7 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   await profile.getByTestId('save-profile').click()
   await expect(owner.locator('.staff-toast.success')).toContainText('Legal profile saved')
 
+  await owner.locator('.staff-settings-links').getByText('Tax and billing').click()
   const settings = owner.getByTestId('billing-settings')
   await expect(owner.getByTestId('billing-missing')).not.toContainText('legal profile')
   await expect(toggle).toBeDisabled()                                   // still: no default tax category

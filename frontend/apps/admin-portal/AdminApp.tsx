@@ -8,10 +8,9 @@ import { api, ApiError } from '@dinebridge/api-client'
 import type { TaxCategory } from '@dinebridge/types/billing'
 import MenuStudio, { type CatalogueRow } from './MenuStudio'
 import KitchenPace from './KitchenPace'
-import BillingSetup from './BillingSetup'
+import Settings from './Settings'
 import GateSetting from './GateSetting'
 
-const GamesSettings = lazy(() => import('./GamesSettings'))
 const Reports = lazy(() => import('./reports/Reports'))
 
 export default function AdminApp() {
@@ -105,17 +104,27 @@ function Administration({ workspace, user, outlet }: {
         {shown === 'reports' && <Suspense fallback={<p role="status">Loading reports…</p>}><Reports key={outletId} outletId={outletId} name={reportRoute.name} filters={reportRoute.filters} onNavigate={navigateReport}
           tenantId={user.memberships?.some(membership => membership.tenant_id === outlet.tenant_id &&
             membership.outlet_id === null && membership.role === 'OWNER') ? outlet.tenant_id : undefined} /></Suspense>}
-        {shown === 'settings' && config && <div className="staff-two-col staff-settings">
-          <nav className="staff-settings-links" aria-label="Settings sections">
-            <a href="#settings-ordering">Ordering</a>
-            <a href="#settings-identity">Restaurant identity</a>
-            {user.games_enabled && <a href="#games-settings-heading">Games</a>}
-            <a href="#settings-legal">Legal profile</a>
-            <a href="#settings-billing">Tax and billing</a>
-            {user.payments_enabled && <a href="#settings-online-payments">Online payments</a>}
-          </nav>
-          <section className="staff-panel" id="settings-ordering"><div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div><div className="setting-row"><span><strong>Accept new orders</strong><small>{config?.billing_ready === false
+        {shown === 'settings' && config && <Settings user={user} outlet={outlet} outlets={outlets}
+          onChanged={() => void refresh()} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)}
+          ordering={<section className="staff-panel" id="settings-ordering">
+            <div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div>
+            <div className="setting-row"><span><strong>Accept new orders</strong><small>{config?.billing_ready === false
             ? <>Complete the <a href="#settings-legal">legal profile</a> and <a href="#settings-billing">tax settings</a> to enable ordering.</>
-            : 'Guests can browse the menu even when ordering is paused.'}</small></span><div className="setting-actions"><button className="staff-setting-toggle" role="switch" aria-label="Accept new orders" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy || config?.billing_ready === false}><span /></button><button className="staff-primary" disabled={busy || config?.billing_ready === false || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div><KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} /><GateSetting gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} /></section><section className="staff-panel" id="settings-identity"><div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div><form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}><label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair"><label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label><label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div><button className="staff-primary" disabled={busy}>Save branding</button></form></section>{user.games_enabled && <Suspense fallback={null}><GamesSettings key={outlet.id} outletId={outlet.id} /></Suspense>}<BillingSetup outlet={outlet} outlets={outlets} onChanged={() => void refresh()} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} /></div>}
+            : 'Guests can browse the menu even when ordering is paused.'}</small></span>
+            <div className="setting-actions"><button className="staff-setting-toggle" role="switch" aria-label="Accept new orders" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy || config?.billing_ready === false}><span /></button>
+            <button className="staff-primary" disabled={busy || config?.billing_ready === false || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div>
+            <KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} />
+            <GateSetting gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} />
+            </section>}
+          identity={<section className="staff-panel" id="settings-identity">
+            <div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div>
+            <form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}>
+            <label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair">
+            <label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label>
+            <label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div>
+            <button className="staff-primary" disabled={busy}>Save branding</button>
+            </form>
+            </section>}
+        />}
   </Workspace>
 }

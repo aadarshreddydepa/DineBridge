@@ -12,6 +12,7 @@ test('two phones share a bill paid through verified online captures', async ({ b
   const owner = await staffPage(browser, tenant, 'owner')
   await enableBilling(owner, tenant)
   await openView(owner, 'Settings')
+  await owner.locator('.staff-settings-links').getByText('Online payments').click()
   await owner.getByLabel('Account label').fill('Browser gateway')
   await owner.getByLabel('Razorpay Key ID').fill(`rzp_test_${randomUUID().replace(/-/g, '')}`)
   await owner.getByLabel('Razorpay Key Secret').fill(randomUUID())

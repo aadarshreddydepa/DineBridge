@@ -12,6 +12,7 @@ test('a manager enables Pairs and two phones share a board without exposing it t
   await expect(one.getByTestId('play-tab')).toHaveCount(0)
 
   await openView(manager, 'Settings')
+  await manager.locator('.staff-settings-links').getByText('Games').click()
   await manager.getByRole('checkbox', { name: 'Enable table games' }).check()
   await manager.getByRole('button', { name: 'Save games settings' }).click()
   await expect(manager.getByRole('status', { name: '' }).filter({ hasText: 'Games settings saved.' })).toBeVisible()
