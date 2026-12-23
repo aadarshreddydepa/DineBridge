@@ -99,12 +99,15 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
     <div className="staff-panel-head"><div><span className="staff-kicker">GST AND BILLS</span><h2>Tax and billing</h2></div></div>
     <div className="setting-row"><span><strong>Bill from DineBridge</strong><small>{dinebridge ? 'DineBridge issues this outlet\'s bills and numbers them.' : 'Off: staff close a table with the reference of a bill made on your own system.'}</small></span>
       <div className="setting-actions"><button type="button" className="staff-setting-toggle" role="switch" aria-checked={dinebridge} aria-label="Bill from DineBridge" disabled={!canEdit || busy || stale || (!dinebridge && loaded.missing.length > 0)} onClick={switchMode} data-testid="billing-mode-switch"><span /></button></div></div>
+    {loaded.missing.length > 0 && <p className="bs-note">Before accepting orders, complete the legal profile and save a default tax category.</p>}
     {!dinebridge && loaded.missing.length > 0 && <ul className="bs-missing" data-testid="billing-missing">{loaded.missing.map(code => <li key={code}>{MISSING[code] || code}</li>)}</ul>}
     <form className="staff-form bs-form" onSubmit={save}><fieldset disabled={!canEdit || busy}>
       {!canEdit && <p className="bs-note">Only an owner can change these settings.</p>}
       <label>Default tax category<Picker value={form.default_tax_category_id || ''} onChange={event => set('default_tax_category_id', event.target.value || null)} data-testid="default-tax-category"><option value="">Choose one</option>{loaded.tax_categories.filter(category => category.active || category.id === form.default_tax_category_id).map(category => <option key={category.id} value={category.id}>{categoryLabel(category)}</option>)}</Picker>
         <small>Applies to every dish that has no category of its own. A restaurant on its own cannot choose 18%.</small></label>
-      <label className="bs-check"><input type="checkbox" checked={form.prices_include_tax} onChange={event => set('prices_include_tax', event.target.checked)} data-testid="prices-include-tax" /><span>Menu prices include GST<small>Off: GST is added to the bill. Guests are told which on the menu.</small></span></label>
+      {saved.prices_include_tax
+        ? <label className="bs-check"><input type="checkbox" checked={!form.prices_include_tax} onChange={event => set('prices_include_tax', !event.target.checked)} /><span>Switch to prices before tax<small>Review existing menu prices before switching. This change is permanent.</small></span></label>
+        : <p className="bs-note">Enter menu prices before tax. Guests see GST and rounding in their basket before ordering.</p>}
       <label className="bs-check"><input type="checkbox" checked={form.round_to_rupee} onChange={event => set('round_to_rupee', event.target.checked)} /><span>Round the bill total to the rupee<small>The difference is shown as a round-off line. Tax amounts stay in paise.</small></span></label>
       <label className="bs-check"><input type="checkbox" checked={form.service_charge_enabled} onChange={event => set('service_charge_enabled', event.target.checked)} data-testid="service-charge-enabled" /><span>Allow a voluntary service charge</span></label>
       {form.service_charge_enabled && <div className="bs-notice" data-testid="service-charge-notice">

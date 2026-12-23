@@ -69,8 +69,11 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
     <section className="staff-panel floor-overview">
       <header className="floor-head">
         <h2>Service overview</h2>
-        <label className="duty-switch"><span>Accept new orders</span><button type="button" className="staff-setting-toggle" role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config} onClick={toggleOrdering}><span /></button></label>
+        <label className="duty-switch"><span>Accept new orders</span><button type="button" className="staff-setting-toggle" role="switch" aria-checked={!!config?.ordering_enabled} aria-label="Accept new orders" data-testid="ordering-switch" disabled={busy || !config || config.billing_ready === false} onClick={toggleOrdering}><span /></button></label>
       </header>
+      {config?.billing_ready === false && <p className="staff-alert" role="status">
+        Ordering is paused. Ask the owner to save the legal profile and default tax category in Administration → Settings → Tax and billing.
+      </p>}
       <div className="floor-counts">
         <div className="occupancy">
           <strong><b data-testid="count-occupied">{inUse}</b> <small>/ {tables.length}</small></strong>

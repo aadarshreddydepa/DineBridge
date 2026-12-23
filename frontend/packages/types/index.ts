@@ -67,6 +67,7 @@ export interface Config {
   kitchen_parallelism?: number | null
   avg_unit_minutes?: number | null
   visit_gate?: VisitGate
+  billing_ready?: boolean
   billing?: PublicBilling
   presentation: Record<string, unknown>
 }
