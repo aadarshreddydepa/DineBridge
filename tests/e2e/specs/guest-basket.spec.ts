@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test'
 
+test('Add item adds one serving with the request without touching quantity', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.goto('/demo')
+  await page.locator('.dish-card .dish-name').first().click()
+  const details = page.locator('.dish-page')
+  await details.locator('textarea').fill('Dressing on the side')
+  await details.getByRole('button', { name: 'Add item', exact: true }).click()
+  await page.locator('.header-cart').click()
+  const basket = page.getByRole('main', { name: 'Your order' })
+  await expect(basket).toContainText('Dressing on the side')
+  await basket.locator('.basket-details').click()
+  await expect(details.getByLabel('Basket quantity')).toHaveText('1')
+})
+
 test('basket and dish share requests and confirm the final removal', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto('/demo')

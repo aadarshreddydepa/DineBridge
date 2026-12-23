@@ -129,9 +129,9 @@ export function ItemSheet({ item, currency, onClose, onAdd, page }: {
           <span aria-live="polite">{quantity}</span>
           <button disabled={quantity >= 20} onClick={() => setQuantity(quantity + 1)} aria-label="Increase quantity"><Plus size={18} /></button>
         </div>
-        <button className="primary-button flex-button" disabled={!valid || quantity === 0}
-          onClick={() => { onAdd(item, variant, options, notes.trim(), quantity); onClose() }}>
-          {quantity === 0 ? 'Select quantity' : <>Add to order <span>{formatMoney((variant.price_paise + optionCost) * quantity, currency)}</span></>}
+        <button className="primary-button flex-button" disabled={!valid}
+          onClick={() => { onAdd(item, variant, options, notes.trim(), quantity || 1); onClose() }}>
+          {quantity === 0 ? 'Add item' : <>Add to order <span>{formatMoney((variant.price_paise + optionCost) * quantity, currency)}</span></>}
         </button>
       </div>}
     </section>
