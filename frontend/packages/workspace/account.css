@@ -18,3 +18,26 @@
 .setup-card h1{font-family:var(--ui-font);font-size:var(--text-title);margin:0 0 6px}
 .setup-error{color:#b43d37;font-size:var(--text-body);font-weight:600}
 @media(max-width:600px){.account-row{grid-template-columns:1fr}.account-actions{justify-content:flex-start}}
+
+.setup-page .account-stack { text-align: left; }
+.account-stack :is(label,input,.new-password) { min-width: 0; }
+.password-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 7px 12px;
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--portal-muted);
+}
+.password-checks li { display: flex; align-items: center; gap: 6px; }
+.password-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.password-match { font-size: 13px; min-height: 1.4em; color: #ab352b; }
+.account-stack .met { color: #08704e; }
+html[data-theme=dark] .password-match { color: #ffaaa2; }
+html[data-theme=dark] .account-stack .met { color: #79e2bb; }
+@media (max-width: 480px) {
+  .setup-page { padding: 12px; }
+  .setup-page .setup-card { padding: 18px; }
+}

@@ -1,4 +1,5 @@
-import { newPasswordRules, passwordHint } from '@dinebridge/workspace/passwordRules'
+import NewPassword from '@dinebridge/workspace/NewPassword'
+import { passwordChecks } from '@dinebridge/workspace/passwordRules'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
 import '@dinebridge/workspace/account.css'
@@ -13,9 +14,13 @@ export default function StaffSetup() {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
 
+  const checks = passwordChecks(password)
+  const matches = !!confirm && password === confirm
+  const canSave = !!token && !busy && matches && checks.every(check => check.met)
+
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (password !== confirm) { setError('The two passwords do not match.'); return }
+    if (!canSave) return
     setBusy(true); setError('')
     try { await api.post('/api/v1/staff/password/setup', { token, password }); setDone(true) }
     catch (failure) { setError((failure as Error).message) }
@@ -26,12 +31,16 @@ export default function StaffSetup() {
     <span className="staff-kicker">DINEBRIDGE</span>
     <h1>{done ? 'Password saved' : 'Choose your password'}</h1>
     {done ? <><p>You can now sign in to the staff portal.</p><a className="account-button" style={{ display: 'inline-grid', placeItems: 'center', textDecoration: 'none' }} href="/staff">Go to sign in</a></> :
-      <form className="account-stack" onSubmit={submit}>
-        <p className="staff-muted" id="password-rules">{passwordHint}</p>
-        <label>New password<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} {...newPasswordRules} /></label>
-        <label>Repeat password<input type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} {...newPasswordRules} /></label>
+      <form className="account-stack" noValidate onSubmit={submit}>
+        <NewPassword value={password} onChange={setPassword} checks={checks} />
+        <label>Repeat password<input type="password" autoComplete="new-password" required
+          aria-describedby="password-match" aria-invalid={!!confirm && !matches}
+          value={confirm} onChange={event => setConfirm(event.target.value)} /></label>
+        <span id="password-match" role="status" className={matches ? 'password-match met' : 'password-match'}>
+          {confirm && (matches ? 'Passwords match' : 'Passwords don’t match yet')}
+        </span>
         {error && <span className="setup-error" role="alert">{error}</span>}
-        <button type="submit" className="account-button" disabled={busy || !token}>Save password</button>
+        <button type="submit" className="account-button" disabled={!canSave}>Save password</button>
       </form>}
   </div></div>
 }
