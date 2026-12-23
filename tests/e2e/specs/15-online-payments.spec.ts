@@ -31,7 +31,7 @@ test('two phones share a bill paid through verified online captures', async ({ b
   const bill = await billByApi(manager, order.visit_id)
   for (const guest of [payer, observer]) {
     await guest.reload()
-    await guest.locator('.mobile-nav button', { hasText: 'Our table' }).click()
+    await guest.getByTestId('bill-tab').click({ timeout: 20_000 })
     await expect(guest.getByTestId('bill-number')).toHaveText(bill.invoice_number)
     allowOn(guest, /^401 GET \/api\/v1\/(table|events\/stream|access)$/)
   }

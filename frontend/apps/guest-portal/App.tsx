@@ -1,7 +1,7 @@
 import { requestId } from './requestId'
 import ThemeToggle from '@dinebridge/ui/ThemeToggle'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowRight, Clock3, Coffee, Gamepad2, MapPin, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clock3, Coffee, Gamepad2, MapPin, ReceiptText, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api, ApiError, bindAccess } from '@dinebridge/api-client'
 import { useEventStream, type StreamEvent } from '@dinebridge/api-client/useEventStream'
 import { demoConfig, demoMenu } from './demo'
@@ -11,6 +11,7 @@ import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { BasketTotal, useBasketQuote } from './BasketTotal'
 import RequestEditor from './RequestEditor'
 import CallWaiter from './CallWaiter'
+import GuestBillSection from './GuestBillSection'
 import TableOrders from './TableOrders'
 import GamesEntry from './GamesEntry'
 import { CartSheet, ItemSheet, MenuList, formatMoney, addToCart, cartLineKey, orderPayload } from '@dinebridge/ui/MenuBrowser'
@@ -87,7 +88,7 @@ export default function App() {
   const [accessChecked, setAccessChecked] = useState(demo)
   const [staleMenu, setStaleMenu] = useState(false)
   const [staleBill, setStaleBill] = useState(false)
-  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'games'>('menu')
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'games' | 'bill'>('menu')
   // The one snapshot of this table: its visit, every order of it, and its calls.
   const initialVisit = useRef('')
   const [tableView, setTableView] = useState<TableView | null>(null)
@@ -275,7 +276,7 @@ export default function App() {
         // when there is one does the message point to it (a table that was released has none).
         if (billsHereNow.current) api.bill().then(found => {
           setGuestBill(found)
-          if (found.bill) setAccessEnded('This visit has ended. Your bill is under “Our table”. Scan the table code again to order.')
+          if (found.bill) setAccessEnded('This visit has ended. Your bill is under “Bill”. Scan the table code again to order.')
         }).catch(() => setGuestBill(null))
       } else setOrderError((error as Error).message)
     } finally { if (request === tableRequest.current) setOrderLoading(false) }
@@ -391,7 +392,7 @@ export default function App() {
     try {
       await api.post('/api/v1/service-requests', { kind, reasons, note })
       if (kind === 'BILL') setServiceMessage(billsHereNow.current ? 'We have let the team know you are ready for the bill. You can view your bill here.' : 'We have let the team know you are ready for the bill.')
-      if (kind === 'BILL' && billsHereNow.current) setActiveTab('orders')
+      if (kind === 'BILL') setActiveTab('bill')
       await refreshTable()
       return true
     } catch (error) { setServiceMessage((error as Error).message); return false }
@@ -403,8 +404,9 @@ export default function App() {
   }
 
   const canPlay = !!config?.games?.enabled && hasAccess && !demo
-  // Games were switched off while the tab was open: back to the menu, nothing else changes.
-  const tab = activeTab === 'games' && !canPlay ? 'menu' : activeTab
+  const canRequestBill = hasAccess && !!tableView?.orders.length && tableView.visit?.status !== 'PENDING'
+  const canSeeBill = canRequestBill || !!guestBill?.bill || !!guestBill?.estimate
+  const tab = (activeTab === 'games' && !canPlay) || (activeTab === 'bill' && !canSeeBill) ? 'menu' : activeTab
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0)
   const waiterCall = tableView?.requests.find(request => request.kind === 'WAITER') || null
   const mustAskFirst = tableView?.visit_gate === 'STAFF_OPENS' && tableView.visit?.status !== 'OPEN' && tableView.visit?.status !== 'CHECKOUT'
@@ -428,10 +430,12 @@ export default function App() {
         {tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}
         {hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}
       </div>
+      {hasAccess && <button type="button" className="header-play" onClick={() => setActiveTab('orders')}>Our table</button>}
+      {canSeeBill && <button type="button" className="header-play" onClick={() => setActiveTab('bill')}>Bill</button>}
       {canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={openBasket} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
-      {(staleMenu || staleBill) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
+      {(staleMenu || (tab === 'bill' && staleBill)) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
       {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
       {tab === 'games' ? <GamesEntry tableView={tableView} onOpenTable={() => setActiveTab('orders')} /> : tab === 'menu' ? <>
         <section className="hero">
@@ -461,10 +465,26 @@ export default function App() {
               </div>}
         </section>
         <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => void callTeam('WAITER')} disabled={!hasAccess || demo || calling || !!waiterCall}>{waiterCall ? 'The team knows' : 'Call a waiter'} <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
-      </> : <TableOrders view={tableView} bill={guestBill} currency={currency} loading={orderLoading} error={orderError} message={serviceMessage} canCall={hasAccess && !demo && !calling} onBack={() => setActiveTab('menu')} onCall={() => void callTeam('WAITER')} onBill={() => void callTeam('BILL')} onPaymentChange={() => void api.bill().then(setGuestBill).catch(() => {})} />}
+      </> : tab === 'bill' ? <section className="orders-page" data-testid="bill-page">
+        <button type="button" className="back-link" onClick={() => setActiveTab('menu')}><ArrowLeft size={18} /> Back to menu</button>
+        <h1>Table bill</h1>
+        {!billsHere && tableView && <>
+          <div className="order-total table-total" data-testid="table-subtotal"><span>Table subtotal</span><strong>{formatMoney(tableView.table_subtotal_paise, currency)}</strong></div>
+          <p className="bill-note">Taxes and any service charges are handled by the restaurant at billing.</p>
+        </>}
+        <GuestBillSection data={guestBill} onPaymentChange={() => void api.bill().then(setGuestBill).catch(() => {})} />
+        {canRequestBill && !guestBill?.bill && <div className="order-actions"><button type="button" disabled={calling} onClick={() => void callTeam('BILL')}><ReceiptText size={17} /> Ask for the bill</button></div>}
+        {serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
+      </section> : <TableOrders view={tableView} loading={orderLoading} error={orderError} onBack={() => setActiveTab('menu')} />}
     </main>
     <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
-    <nav className={canPlay ? 'mobile-nav with-games' : 'mobile-nav'} aria-label="Main navigation"><button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button><button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>{canPlay && <button type="button" data-testid="play-tab" className={tab === 'games' ? 'active' : ''} onClick={() => setActiveTab('games')}><Gamepad2 size={19} /><span>Play</span></button>}<button onClick={openBasket}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button></nav>
+    <nav className="mobile-nav" aria-label="Main navigation">
+      <button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button>
+      <button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>
+      {canPlay && <button type="button" data-testid="play-tab" className={tab === 'games' ? 'active' : ''} onClick={() => setActiveTab('games')}><Gamepad2 size={19} /><span>Play</span></button>}
+      {canSeeBill && <button data-testid="bill-tab" className={tab === 'bill' ? 'active' : ''} onClick={() => setActiveTab('bill')}><ReceiptText size={19} /><span>Bill</span></button>}
+      <button onClick={openBasket}><ShoppingBag size={19} /><span>Basket{cartCount ? ` (${cartCount})` : ''}</span></button>
+    </nav>
     </div>
     {selectedItem && <ItemSheet key={selectedItem.id} item={selectedItem} currency={currency} page={{
       menu, onSelect: openDish, onEdit: setEditingLine, fromBasket: cartOpen,

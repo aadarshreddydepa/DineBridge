@@ -64,7 +64,7 @@ test('two phones at one table see the same orders, each marking its own, and the
     await expect(phone.getByTestId('order-card')).toHaveCount(2, { timeout: 5_000 })
     await expect(phone.getByTestId('order-card').first()).toContainText('Extra chutney')   // notes are visible to the table
     await expect(phone.getByTestId('tag-team')).toHaveCount(1)
-    await expect(phone.getByTestId('table-subtotal')).toContainText('₹410')
+    await expect(phone.getByTestId('table-orders')).not.toContainText('₹')
   }
   await expect(first.getByTestId('tag-this-phone')).toHaveCount(1)
   await expect(second.getByTestId('tag-this-phone')).toHaveCount(0)

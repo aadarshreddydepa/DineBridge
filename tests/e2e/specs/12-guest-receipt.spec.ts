@@ -15,7 +15,7 @@ test('a guest can email the paid bill after giving consent', async ({ browser })
   await serveEverything(manager, order)
   const bill = await billByApi(manager, order.visit_id)
   await guest.reload()
-  await guest.locator('.mobile-nav button', { hasText: 'Our table' }).click()
+  await guest.getByTestId('bill-tab').click({ timeout: 20_000 })
   await expect(guest.getByTestId('bill-number')).toHaveText(bill.invoice_number)
   await expect(guest.getByRole('heading', { name: 'Email a copy' })).toHaveCount(0)
 

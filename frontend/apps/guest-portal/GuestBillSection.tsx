@@ -8,7 +8,7 @@ import type { GuestBill } from '@dinebridge/types/billing'
 import { rupees } from '@dinebridge/ui/money'
 const GuestCheckout = lazy(() => import('./billing/GuestCheckout'))
 
-// "View bill" on the guest's "Our table" page: the estimate for the whole table while the visit
+// "View bill" on the guest Bill tab: the estimate for the whole table while the visit
 // runs, the issued bill with its number and PDF afterwards.
 export default function GuestBillSection({ data, onPaymentChange }: { data: GuestBill | null; onPaymentChange: () => void }) {
   const [opened, setOpened] = useState(false)

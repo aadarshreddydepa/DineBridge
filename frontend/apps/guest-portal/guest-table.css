@@ -310,3 +310,18 @@ html[data-theme=light] .app .call-sheet .call-chips button.selected {
 .basket-total small { font-size:12px; line-height:1.4; }
 .quote-error { font-size:14px; margin-bottom:10px; }
 .quote-error button { color:var(--highlight); background:none; border:none; font-weight:700; padding:10px; }
+
+.app .mobile-nav { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); }
+.app .mobile-nav button { min-width:0; }
+.app .orders-page { padding-block:18px; }
+.orders-page .order-card { padding:16px; }
+.orders-page .order-card-head { flex-wrap:wrap; padding-bottom:12px; }
+.orders-page .order-item { color:var(--ink); font-size:var(--text-body); gap:10px; overflow-wrap:anywhere; }
+.orders-page .order-item small { display:block; margin-top:4px; color:var(--muted); font-size:var(--text-caption); }
+.orders-page .order-item strong { color:var(--brand); font-size:var(--text-caption); text-align:right; flex:none; max-width:40%; }
+
+@media (min-width:601px) and (max-width:960px) {
+  .app .site-header { height:auto; }
+  .app .header-inner { flex-wrap:wrap; gap:8px; padding-block:8px; }
+  .app .header-actions { flex-wrap:wrap; gap:6px; }
+}

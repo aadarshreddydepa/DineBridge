@@ -40,7 +40,7 @@ test('a guest sees the estimate, then the issued bill and its PDF; another table
   guest = await guestPage(browser, tenant, 'T2')
   const other = await guestPage(browser, tenant, 'T3')
   const order = await orderByApi(guest, tenant, { dish: 'Paneer Tikka', quantity: 1 })   // 320.00 + 8.00 + 8.00
-  await ourTable(guest)
+  await guest.getByTestId('bill-tab').click({ timeout: 20_000 })
   await expect(guest.getByTestId('view-bill')).toContainText('₹336.00', { timeout: 20_000 })   // a table without a visit is polled every 15 s
   await expectTapTarget(guest.getByTestId('view-bill'))
   await expect(guest.getByTestId('table-subtotal')).toHaveCount(0)      // replaced by the estimate
@@ -77,7 +77,7 @@ test('the paid bill stays on the phone after the table has closed, also after a 
   await expect(guest.getByTestId('bill-paid')).toHaveText('₹336.00')
   await guest.reload()
   await guest.waitForSelector('.dish-card')
-  await ourTable(guest)
+  await guest.getByTestId('bill-tab').click({ timeout: 20_000 })
   await expect(guest.getByTestId('bill-number')).toHaveText(bill.invoice_number)
   await expect(guest.getByTestId('bill-status')).toHaveText('Paid')
 })
