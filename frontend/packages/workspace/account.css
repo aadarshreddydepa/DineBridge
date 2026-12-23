@@ -41,3 +41,4 @@ html[data-theme=dark] .account-stack .met { color: #79e2bb; }
   .setup-page { padding: 12px; }
   .setup-page .setup-card { padding: 18px; }
 }
+.account-security .account-stack { max-width: none; }

@@ -1,4 +1,5 @@
 import Picker from '@dinebridge/ui/Picker'
+import StaffModal from './StaffModal'
 import NewPassword from './NewPassword'
 import { passwordChecks } from './passwordRules'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -23,6 +24,7 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
   const [role, setRole] = useState('WAITER')
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [tipDate, setTipDate] = useState('')
@@ -90,6 +92,12 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
     try { await navigator.clipboard.writeText(link); onNotify('Link copied.', 'success') }
     catch { onNotify('Could not copy automatically. Select the link and copy it manually.', 'error') }
   }
+  function closePasswordDialog() {
+    if (busy) return
+    setChangingPassword(false)
+    setCurrent('')
+    setNext('')
+  }
   const checks = passwordChecks(next)
   const canChange = !!current && !busy && checks.every(check => check.met)
   function changePassword(event: FormEvent) {
@@ -135,14 +143,21 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
     </section>}
     <section className="staff-panel account-security">
       <div className="staff-panel-head"><div><span className="staff-kicker">YOUR ACCOUNT</span><h2>Password and devices</h2></div></div>
-      <form className="account-stack" noValidate onSubmit={changePassword}>
-        <label>Current password<input type="password" autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} required /></label>
-        <NewPassword value={next} onChange={setNext} checks={checks} />
-        <button type="submit" className="account-button" disabled={!canChange}>Change password</button>
-        <span className="staff-muted">Changing your password signs you out on every device.</span>
+      <div className="account-stack">
+        <button type="button" className="account-button" aria-haspopup="dialog" disabled={busy}
+          onClick={() => setChangingPassword(true)}>Change password</button>
         <button type="button" className="account-button quiet" disabled={busy} onClick={() => void signOut()}>Sign out</button>
         <button type="button" className="account-button quiet" disabled={busy} onClick={() => void signOutEverywhere()}>Sign out of all devices</button>
-      </form>
+      </div>
+      {changingPassword && <StaffModal title="Change password" onClose={closePasswordDialog}>
+        <form className="account-stack" noValidate onSubmit={changePassword}>
+          <label>Current password<input type="password" autoComplete="current-password" data-dialog-autofocus
+            value={current} onChange={event => setCurrent(event.target.value)} required /></label>
+          <NewPassword value={next} onChange={setNext} checks={checks} />
+          <span className="staff-muted">Changing your password signs you out on every device.</span>
+          <button type="submit" className="account-button" disabled={!canChange}>Save password</button>
+        </form>
+      </StaffModal>}
     </section>
   </div>
 }

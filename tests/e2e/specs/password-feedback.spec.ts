@@ -28,3 +28,36 @@ for (const width of [320, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+test('account keeps password fields in a dismissible dialog', async ({ page }) => {
+  const responses: Record<string, object> = {
+    me: { id: 'staff', full_name: 'Test waiter' },
+    outlets: { outlets: [{ id: 'local', brand_name: 'Restaurant', name: 'Local', roles: ['WAITER'] }] },
+    'my-tips': { amount_paise: 0, date: '2026-12-23' },
+    tables: { tables: [] }, queue: { lines: [] }, 'service-requests': { requests: [] },
+  }
+  await page.route('**/api/v1/**', route => {
+    const name = new URL(route.request().url()).pathname.split('/').pop()!
+    return route.fulfill({ json: responses[name] ?? {} })
+  })
+  await page.goto('/staff/account')
+  const trigger = page.getByRole('button', { name: 'Change password' })
+  const current = page.getByLabel('Current password')
+  const next = page.getByLabel('New password')
+  await expect(trigger).toBeVisible()
+  await expect(current).toHaveCount(0)
+  await trigger.click()
+  await expect(current).toBeFocused()
+  await current.fill('example')
+  await next.fill('abcdefghA1!')
+  await expect(page.getByRole('button', { name: 'Save password' })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await page.setViewportSize({ width: 320, height: 740 })
+  await trigger.click()
+  await expect(current).toHaveValue('')
+  await expect(next).toHaveValue('')
+  expect(await page.locator('.staff-modal').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await expect(current).toHaveCount(0)
+})
