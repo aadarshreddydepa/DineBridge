@@ -19,7 +19,7 @@ test.afterAll(async () => { await closeAll() })
 
 const ourTable = (page: Page) => page.locator('.mobile-nav button', { hasText: 'Our table' }).click()
 
-test('the menu names the seller and says that GST is extra', async ({ browser }) => {
+test('the basket shows tax on top of the menu price', async ({ browser }) => {
   const page = await guestPage(browser, tenant, 'T1')
   await expect(page.getByTestId('legal-footer')).toContainText('E2E Foods Private Limited')
   await expect(page.getByTestId('legal-footer')).toContainText(`GSTIN ${SELLER.gstin}`)
@@ -28,7 +28,12 @@ test('the menu names the seller and says that GST is extra', async ({ browser })
   await page.getByRole('button', { name: 'Increase quantity' }).click()
   await page.locator('.item-sheet .sheet-action .primary-button').click()
   await page.locator('.header-cart').click()
-  await expect(page.getByTestId('cart-tax-note')).toHaveText('GST extra as applicable')
+  const total = page.locator('.basket-total')
+  await expect(total).toContainText('CGST (2.5%)₹8')
+  await expect(total).toContainText('SGST (2.5%)₹8')
+  await expect(page.locator('.checkout-button')).toHaveText('Place order · ₹336')
+  await page.locator('.cart-line .quantity button').last().click()
+  await expect(page.locator('.checkout-button')).toHaveText('Place order · ₹672')
 })
 
 test('a guest sees the estimate, then the issued bill and its PDF; another table sees neither', async ({ browser }) => {

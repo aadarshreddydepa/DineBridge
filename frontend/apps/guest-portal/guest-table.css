@@ -293,3 +293,20 @@ html[data-theme=light] .app .call-sheet .call-chips button.selected {
 .app .basket-request span { overflow-wrap:anywhere; flex:1; white-space:pre-wrap; }
 .app .basket-request strong { display:flex; align-items:center; gap:5px; color:var(--highlight); }
 .app .action-content textarea { font-size:16px; }
+
+.app .cart-sheet .cart-footer {
+  padding:14px clamp(16px,5vw,28px) calc(14px + env(safe-area-inset-bottom));
+  border-color:var(--line); max-height:55dvh; overflow:auto; flex-shrink:0;
+}
+.basket-total { display:grid; gap:5px; margin-bottom:14px; color:var(--muted); }
+.basket-amount {
+  display:flex; justify-content:space-between; gap:10px; font-size:14px;
+  font-variant-numeric:tabular-nums;
+}
+.basket-amount:last-of-type {
+  border-top:1px solid var(--line); padding-top:10px; margin-top:5px;
+  font-size:17px; font-weight:700; color:var(--ink);
+}
+.basket-total small { font-size:12px; line-height:1.4; }
+.quote-error { font-size:14px; margin-bottom:10px; }
+.quote-error button { color:var(--highlight); background:none; border:none; font-weight:700; padding:10px; }

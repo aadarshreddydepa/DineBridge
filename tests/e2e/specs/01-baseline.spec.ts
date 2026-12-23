@@ -81,6 +81,7 @@ test('a later QR scan cannot redirect an open basket to a different table', asyn
   await guest.getByRole('button', { name: 'Increase quantity' }).click()
   await guest.locator('.item-sheet .sheet-action .primary-button').click()
   await guest.locator('.header-cart').click()
+  await expect(guest.locator('.cart-sheet .checkout-button')).toBeEnabled()
   allowOn(guest, /^409 (POST|GET) \/api\/v1\/(orders|table|events\/stream)$/)
   const scan = await guest.request.get(tableOf(tenant, 'T4').qr_path, { maxRedirects: 0 })
   const next = new URL(scan.headers().location)

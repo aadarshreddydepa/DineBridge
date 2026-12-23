@@ -1,5 +1,5 @@
 import Picker from './Picker'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, ListFilter, Clock3, Flame, Leaf, Minus, Pencil, Plus, Search, ShoppingBag, UtensilsCrossed, X } from 'lucide-react'
 import type { CartLine, Menu, MenuItem, ModifierGroup, Variant } from '@dinebridge/types'
 import ImageLightbox, { type LightboxImage } from './ImageLightbox'
@@ -143,7 +143,7 @@ export function ItemSheet({ item, currency, onClose, onAdd, page }: {
   </div>
 }
 
-export function CartSheet({ cart, onEdit, onBrowse, onInspect, currency, orderingEnabled, onClose, onQuantity, onSubmit, busy, error, hasAccess, demoMode, submitLabel, taxNote, docked = false }: { onEdit?: (line: CartLine) => void; onBrowse?: () => void; onInspect?: (line: CartLine) => void; cart: CartLine[]; currency: string; orderingEnabled: boolean; onClose: () => void; onQuantity: (key: string, change: number) => void; onSubmit: () => void; busy: boolean; error: string; hasAccess: boolean; demoMode: boolean; submitLabel?: string; taxNote?: string; docked?: boolean }) {
+export function CartSheet({ cart, totals, awaitingTotal, onEdit, onBrowse, onInspect, currency, orderingEnabled, onClose, onQuantity, onSubmit, busy, error, hasAccess, demoMode, submitLabel, taxNote, docked = false }: { totals?: ReactNode; awaitingTotal?: boolean; onEdit?: (line: CartLine) => void; onBrowse?: () => void; onInspect?: (line: CartLine) => void; cart: CartLine[]; currency: string; orderingEnabled: boolean; onClose: () => void; onQuantity: (key: string, change: number) => void; onSubmit: () => void; busy: boolean; error: string; hasAccess: boolean; demoMode: boolean; submitLabel?: string; taxNote?: string; docked?: boolean }) {
   const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
   const itemCount = cart.reduce((total, line) => total + line.quantity, 0)
   const standalone = !!onBrowse
@@ -164,7 +164,7 @@ export function CartSheet({ cart, onEdit, onBrowse, onInspect, currency, orderin
           <div className="cart-line-bottom"><strong>{formatMoney(line.unitPrice * line.quantity, currency)}</strong><div className="quantity small"><button disabled={busy} onClick={() => onQuantity(line.key, -1)} aria-label={`Remove one ${line.itemName}`}><Minus size={15} /></button><span>{line.quantity}</span><button disabled={busy} onClick={() => onQuantity(line.key, 1)} aria-label={`Add one ${line.itemName}`}><Plus size={15} /></button></div></div></div></div>) : docked ? <div className="empty-cart">
         <ShoppingBag size={30} aria-hidden /><h3>No items yet</h3><p>Choose a dish to start this order.</p>
       </div> : <div className="empty-cart"><ShoppingBag size={38} strokeWidth={1.3} /><h3>Nothing in your basket yet</h3><p>Let's find something delicious.</p><button className="secondary-button" onClick={onBrowse ?? onClose}>Browse the menu</button></div>}</div>
-      {!!cart.length && <div className="cart-footer"><div className="bill-row"><span>Subtotal</span><strong>{formatMoney(subtotal, currency)}</strong></div><p className="bill-note" data-testid="cart-tax-note">{taxNote || 'Taxes and any service charges are handled by the restaurant at billing.'}</p>{error && <p className="inline-error" role="alert">{error}</p>}{!hasAccess && !demoMode && <p className="inline-error">Scan your table's QR code to place this order.</p>}{demoMode && <p className="demo-note">Preview mode · orders are disabled.</p>}<button className="primary-button checkout-button" disabled={!orderingEnabled || !hasAccess || demoMode || busy} onClick={onSubmit}>{busy ? submitLabel ? 'One moment…' : 'Placing your order…' : !orderingEnabled ? 'Ordering paused' : submitLabel || 'Place order'} <ArrowRight size={18} /></button></div>}
+      {!!cart.length && <div className="cart-footer">{totals ?? <><div className="bill-row"><span>Subtotal</span><strong>{formatMoney(subtotal, currency)}</strong></div><p className="bill-note" data-testid="cart-tax-note">{taxNote || 'Taxes and any service charges are handled by the restaurant at billing.'}</p></>}{error && <p className="inline-error" role="alert">{error}</p>}{!hasAccess && !demoMode && <p className="inline-error">Scan your table's QR code to place this order.</p>}{demoMode && <p className="demo-note">Preview mode · orders are disabled.</p>}<button className="primary-button checkout-button" disabled={!orderingEnabled || !hasAccess || demoMode || busy || awaitingTotal} onClick={onSubmit}>{busy ? submitLabel && !standalone ? 'One moment…' : 'Placing your order…' : !orderingEnabled ? 'Ordering paused' : submitLabel || 'Place order'} <ArrowRight size={18} /></button></div>}
     </section>
   if (standalone) return panel
   if (docked) return <aside className="order-summary">{panel}</aside>

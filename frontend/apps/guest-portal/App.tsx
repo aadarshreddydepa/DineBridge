@@ -8,11 +8,12 @@ import { demoConfig, demoMenu } from './demo'
 import type { CartLine, Config, Menu, MenuItem, TableView, Variant } from '@dinebridge/types'
 import type { GuestBill } from '@dinebridge/types/billing'
 import { confirmAction } from '@dinebridge/ui/confirmAction'
+import { BasketTotal, useBasketQuote } from './BasketTotal'
 import RequestEditor from './RequestEditor'
 import CallWaiter from './CallWaiter'
 import TableOrders from './TableOrders'
 import GamesEntry from './GamesEntry'
-import { CartSheet, ItemSheet, MenuList, addToCart, cartLineKey, orderPayload } from '@dinebridge/ui/MenuBrowser'
+import { CartSheet, ItemSheet, MenuList, formatMoney, addToCart, cartLineKey, orderPayload } from '@dinebridge/ui/MenuBrowser'
 
 const params = new URLSearchParams(window.location.search)
 const outletId = params.get('outlet') || ''
@@ -335,17 +336,36 @@ export default function App() {
     setCart(current => current.map(line => line.key === key ? { ...line, quantity: Math.min(20, line.quantity + change) } : line).filter(line => line.quantity > 0))
     setSubmitError('')
   }
+  function refreshBasketPrices() {
+    setSubmitError('A price changed. Review the updated basket total before ordering again.')
+    api.menu(outletId).then(latest => {
+      setMenu(latest)
+      const offerings = latest.categories.flatMap(group => group.items.flatMap(item => item.variants))
+      setCart(current => current.map(line => {
+        const variant = offerings.find(option => option.offering_id === line.offeringId)
+        if (!variant) return line
+        const modifierPrice = variant.modifier_groups.flatMap(group => group.options).filter(option => line.optionIds.includes(option.id)).reduce((sum, option) => sum + option.price_delta_paise, 0)
+        return { ...line, expectedVersion: variant.version, basePrice: variant.price_paise, unitPrice: variant.price_paise + modifierPrice }
+      }))
+    }).catch(() => setSubmitError('The price changed, but the refreshed menu could not load. Please try again.'))
+  }
+  const quoteEnabled = cartOpen && !demo && hasAccess && !!menu?.ordering_enabled
+  const pricing = useBasketQuote(cart, quoteEnabled, menu?.menu_version ?? 0)
   async function submitOrder() {
-    if (!cart.length || demo || !storageKey || submitBusy) return
+    if (!cart.length || demo || !storageKey || submitBusy || !pricing.quote) return
     setSubmitBusy(true); setSubmitError('')
-    const payload = orderPayload(cart)
-    const signature = JSON.stringify(payload)
+    const payload = { ...orderPayload(cart), quote_revision: pricing.quote.revision }
+    const signature = JSON.stringify({ lines: payload.lines })
     const pendingKey = storageKey + ':pending'
-    let pending: { signature: string; id: string } | null = null
+    let pending: { signature: string; id: string; revision?: string } | null = null
     try { pending = JSON.parse(localStorage.getItem(pendingKey) || 'null') } catch { /* ignore stale state */ }
-    const id = pending?.signature === signature ? pending.id : requestId()
+    // A response may have been lost after the order was accepted. Replay the
+    // original quote and id together so a later tax change cannot duplicate it.
+    const retry = pending?.signature === signature ? pending : null
+    const id = retry?.id ?? requestId()
+    if (retry?.revision) payload.quote_revision = retry.revision
     try {
-      localStorage.setItem(pendingKey, JSON.stringify({ signature, id }))
+      localStorage.setItem(pendingKey, JSON.stringify({ signature, id, revision: payload.quote_revision }))
       await api.post('/api/v1/orders', payload, id)
       localStorage.removeItem(pendingKey)
       setCart([]); closeBasket(); setActiveTab('orders')
@@ -353,18 +373,11 @@ export default function App() {
     } catch (error) {
       const failure = error as ApiError
       if (failure.status && failure.status < 500) localStorage.removeItem(pendingKey)
-      if (failure.code === 'PRICE_CHANGED') {
-        setSubmitError('A price changed. Review the updated basket total before ordering again.')
-        api.menu(outletId).then(latest => {
-          setMenu(latest)
-          const offerings = latest.categories.flatMap(group => group.items.flatMap(item => item.variants))
-          setCart(current => current.map(line => {
-            const variant = offerings.find(option => option.offering_id === line.offeringId)
-            if (!variant) return line
-            const modifierPrice = variant.modifier_groups.flatMap(group => group.options).filter(option => line.optionIds.includes(option.id)).reduce((sum, option) => sum + option.price_delta_paise, 0)
-            return { ...line, expectedVersion: variant.version, basePrice: variant.price_paise, unitPrice: variant.price_paise + modifierPrice }
-          }))
-        }).catch(() => setSubmitError('The price changed, but the refreshed menu could not load. Please try again.'))
+      if (failure.code === 'QUOTE_CHANGED') {
+        pricing.refresh()
+        setSubmitError(failure.message)
+      } else if (failure.code === 'PRICE_CHANGED') {
+        refreshBasketPrices()
       } else if (failure.code === 'ITEM_UNAVAILABLE') {
         setSubmitError('An item is no longer available. Please remove it from your basket.')
         refreshMenu()
@@ -458,10 +471,14 @@ export default function App() {
       line: cart.find(entry => entry.key === selectedLineKey), onQuantity: changeQuantity,
     }} onClose={closeDish} onAdd={addItem} />}
     {editingLine && <RequestEditor line={editingLine} onSave={saveRequest} onClose={() => setEditingLine(null)} />}
-    {cartOpen && <CartSheet cart={cart} onEdit={setEditingLine} onBrowse={() => { setActiveTab('menu'); closeBasket() }} onInspect={line => {
+    {cartOpen && <CartSheet cart={cart}
+      totals={quoteEnabled ? <BasketTotal {...pricing} currency={currency}
+        refresh={pricing.error?.code === 'PRICE_CHANGED' ? refreshBasketPrices : pricing.refresh} /> : undefined}
+      awaitingTotal={quoteEnabled && !pricing.quote}
+      onEdit={setEditingLine} onBrowse={() => { setActiveTab('menu'); closeBasket() }} onInspect={line => {
       const dish = menu.categories.flatMap(group => group.items).find(item => item.id === line.itemId)
       if (dish) openDish(dish, line)
       else setSubmitError('This dish is no longer on the menu. Please remove it from your basket.')
-    }} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={closeBasket} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
+    }} currency={currency} orderingEnabled={menu.ordering_enabled} onClose={closeBasket} onQuantity={changeQuantity} onSubmit={mustAskFirst ? () => void askToOpen() : submitOrder} submitLabel={mustAskFirst ? 'Ask the team to open your table' : pricing.quote ? `Place order · ${formatMoney(pricing.quote.total_paise, currency)}` : undefined} busy={submitBusy || calling} error={submitError} hasAccess={hasAccess} demoMode={demo} taxNote={billsHere ? (config.billing?.prices_include_tax ? 'Prices include GST' : 'GST extra as applicable') : undefined} />}
   </div>
 }

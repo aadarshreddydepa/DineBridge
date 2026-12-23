@@ -44,7 +44,10 @@ export const api = {
   table: () => request<TableView>(`/api/v1/table`),
   bill: () => request<GuestBill>(`/api/v1/bill`),
   async mutate<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, idempotencyKey?: string): Promise<T> {
-    const { csrf_token } = await request<{ csrf_token: string }>('/api/v1/csrf')
+    // Same-origin guests can reuse Django's current cookie during quantity edits.
+    const cookie = !base && path === '/api/v1/basket/quote'
+      ? document.cookie.match(/(?:^|; *)csrftoken=([A-Za-z0-9]+)(?:;|$)/)?.[1] : undefined
+    const csrf_token = cookie ?? (await request<{ csrf_token: string }>('/api/v1/csrf')).csrf_token
     return request<T>(path, {
       method,
       headers: {
