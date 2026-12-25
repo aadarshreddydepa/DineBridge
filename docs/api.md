@@ -205,12 +205,12 @@ Event delivery, guest event scoping, photo storage in a bucket, backups with res
 ### Outlet reports
 
 With reports enabled, an outlet owner or manager can request
-`GET /api/v1/staff/outlets/{outlet_id}/reports/{overview|sales|payments|tax|items|hours|service|tables|staff|adjustments}`. Use `from` and
+`GET /api/v1/staff/outlets/{outlet_id}/reports/{overview|sales|payments|tax|items|hours|service|tables|staff|guests|adjustments}`. Use `from` and
 `to` to set an inclusive range of up to 400 business dates. Both default to
 the outlet's current business date. Sales can be grouped by `day`, `week`
 or `month` using `grain`. The response includes integer paise, period rows
 and totals. Tax groups frozen bill figures by GST rate and SAC and lists issued
-and cancelled document numbers. Credit notes use their own business date. Overview includes daily totals and an equal-length prior period when that comparison has data. Items break down quantities and sales by dish. Rush hours groups activity by local hour and business weekday. Kitchen and Service reports preparation, pass, and waiter timing. Tables covers visits and turns. Staff attributes work to the employees who performed it. Adjustments breaks down discounts, cancellations, and credits. Adding `/export` downloads the same figures as CSV. Tables accepts up to 92 dates per request.
+and cancelled document numbers. Credit notes use their own business date. Overview includes daily totals and an equal-length prior period when that comparison has data, with that period's daily sales in `previous`. Items break down quantities and sales by dish. Rush hours groups activity by local hour and business weekday. Kitchen and Service reports preparation, pass, and waiter timing. Tables covers visits and turns. Staff attributes work to the employees who performed it. Guests looks at closed visits: how many ordered again, what a visit spent by number of orders, dishes ordered together and dishes added in later orders. It never links guests between visits. Adjustments breaks down discounts, cancellations, and credits. Adding `/export` downloads the same figures as CSV. Tables and Guests accept up to 92 dates per request.
 
 A tenant-wide owner can use `GET /api/v1/staff/tenants/{tenant_id}/reports/{overview|sales|items|payments|tax}` and the corresponding `/export` endpoints. For omitted dates, the group reports use the latest current business date across active outlets.
 

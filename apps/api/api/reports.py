@@ -113,7 +113,7 @@ def _limit_range(dates, days=400):
 def _report(request, outlet_id, report):
     today = one("SELECT outlet_business_date(%s, now()) AS day", [outlet_id])["day"]
     dates = _date_range(request, today)
-    _limit_range(dates, 92 if report == "tables" else 400)
+    _limit_range(dates, 92 if report in {"tables", "guests"} else 400)
     start, end, grain = dates["from"], dates["to"], dates["grain"]
     parameters = {"outlet": outlet_id, "start": start, "end": end, "grain": grain}
     try:

@@ -277,8 +277,62 @@ def _staff(parameters):
     return {"rows": [metrics(row) for row in rows], "totals": metrics(totals)}
 
 
-READERS = {"service": _service, "tables": _tables, "adjustments": _adjustments, "staff": _staff}
+# What a table did in one visit. Nobody is identified, so guests are never linked between visits.
+GUESTS = f"""
+WITH {BOUNDS}, kept AS MATERIALIZED (
+    SELECT v.id AS visit_id, {_local_day('v.closed_at')} AS day, i.id AS item_id, i.name AS item_name,
+           l.quantity - l.cancelled_qty AS units,
+           dense_rank() OVER (PARTITION BY v.id ORDER BY o.placed_at, length(o.display_ref), o.display_ref) AS round
+    FROM bounds z CROSS JOIN dining_visit v
+    JOIN orders o ON o.visit_id = v.id
+    JOIN order_line l ON l.order_id = o.id AND l.quantity > l.cancelled_qty
+    JOIN outlet_offering f ON f.id = l.offering_id
+    JOIN item_variant p ON p.id = f.variant_id JOIN menu_item i ON i.id = p.item_id
+    WHERE v.outlet_id = %(outlet)s AND v.status = 'CLOSED' AND {_in_range('v.closed_at')}
+), visits AS (
+    SELECT visit_id, day, max(round) AS orders FROM kept GROUP BY visit_id, day
+), days AS (
+    SELECT v.day, least(v.orders, 4) AS size, count(*) AS visits, sum(v.orders) AS orders,
+           count(b.id) AS bills, coalesce(sum(b.taxable_paise), 0)::bigint AS sales_paise
+    FROM visits v LEFT JOIN bill b ON b.visit_id = v.visit_id AND b.status <> 'VOID'
+    GROUP BY 1, 2
+), dishes AS (
+    SELECT DISTINCT visit_id, item_id, item_name FROM kept
+), pairs AS (
+    SELECT least(one.item_name, two.item_name) AS first_item, greatest(one.item_name, two.item_name) AS second_item,
+           count(*) AS visits
+    FROM dishes one JOIN dishes two ON two.visit_id = one.visit_id AND two.item_id > one.item_id
+    GROUP BY one.item_id, two.item_id, 1, 2 HAVING count(*) > 1
+    ORDER BY visits DESC, 1, 2 LIMIT 8
+), later AS (
+    SELECT item_name, sum(units) AS units FROM kept WHERE round > 1
+    GROUP BY item_id, item_name ORDER BY units DESC, item_name LIMIT 8
+)
+SELECT (SELECT coalesce(json_agg(days ORDER BY day, size), '[]') FROM days) AS days,
+       (SELECT coalesce(json_agg(pairs), '[]') FROM pairs) AS pairs,
+       (SELECT coalesce(json_agg(later), '[]') FROM later) AS later_items
+"""
+GUEST_FIELDS = ("visits", "reordered_visits", "orders", "bills", "sales_paise")
+
+
+def _guests(parameters):
+    found = all_rows(GUESTS, parameters)[0]
+    days, sizes = {}, {size: dict.fromkeys(GUEST_FIELDS, 0) for size in range(1, 5)}
+    for part in found["days"]:
+        part["reordered_visits"] = part["visits"] if part["size"] > 1 else 0
+        day = days.setdefault(part["day"], {"day": part["day"], **dict.fromkeys(GUEST_FIELDS, 0)})
+        for field in GUEST_FIELDS:
+            day[field] += part[field]
+            sizes[part["size"]][field] += part[field]
+    rows = list(days.values())
+    return {"rows": rows, "totals": {field: sum(row[field] for row in rows) for field in GUEST_FIELDS},
+            "orders_per_visit": [{"size": size, **values} for size, values in sizes.items() if values["visits"]],
+            "pairs": found["pairs"], "later_items": found["later_items"]}
+
+
+READERS = {"guests": _guests, "service": _service, "tables": _tables, "adjustments": _adjustments, "staff": _staff}
 HEADERS = {
+    "guests": ("day", *GUEST_FIELDS),
     "service": ("day", "kind", "samples", "averaged_samples", "average_seconds", "median", "p90", "maximum_seconds"),
     "tables": ("table_label", "visits", "rejected_visits", "paid_visits", "turns_per_day", "average_visit_seconds",
                "sales_paise", "bills", "average_bill_paise"),
@@ -294,7 +348,7 @@ def write_csv(writer, report, result):
     fields = HEADERS[report]
     writer.writerow(fields)
     writer.writerows([csv_text(row[field]) for field in fields] for row in result["rows"])
-    if report in {"tables", "staff"}:
+    if report in {"guests", "tables", "staff"}:
         writer.writerow(["Total", *[result["totals"].get(field, "") for field in fields[1:]]])
     elif report == "service":
         writer.writerow([])

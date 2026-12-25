@@ -8,7 +8,7 @@ from api import staff
 from api.billing import service as billing_service
 from api.db import execute, one
 from tests import billing
-from tests.factory import login, make_staff, make_table, scan_and_order, set_ctx
+from tests.factory import login, make_staff, make_table, post, scan, scan_and_order, set_ctx
 
 
 def open_reports(restaurant, settings, role="OWNER"):
@@ -106,6 +106,57 @@ def test_table_report_reconciles_credits_and_excludes_rejected_visits_from_turns
     response = owner.get(f"{root}/tables/export")
     assert response.status_code == 200
     assert response.content.decode("utf-8-sig").splitlines()[-1].startswith("Total,2,1,2,2.0,")
+
+
+def test_guest_report_counts_repeat_orders_pairs_and_later_dishes_without_cancelled_units(alpha, settings):
+    billing.enable_billing(alpha)
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    offerings = {name: str(billing.dish(alpha, name, 10000)) for name in ("Curry", "Naan", "Lassi", "Kulfi")}
+
+    def visit(label, *orders):
+        """A paid visit. Each order is a list of (dish, quantity, cancelled units)."""
+        _, qr = make_table(alpha, label)
+        guest = Client()
+        csrf = scan(guest, alpha, qr)
+        for number, dishes in enumerate(orders):
+            placed = post(guest, "/api/v1/orders", {"lines": [
+                {"offering_id": offerings[name], "quantity": quantity, "expected_version": 1,
+                 "expected_price_paise": 10000, "option_ids": [], "notes": ""} for name, quantity, _ in dishes
+            ]}, csrf, HTTP_IDEMPOTENCY_KEY=f"{label}-order-{number}")
+            assert placed.status_code == 201, placed.content
+            set_ctx(alpha.tenant_id, alpha.owner_id)
+            order = placed.json()
+            for line in order["lines"]:
+                name = one("SELECT item_name_snapshot AS name FROM order_line WHERE id = %s", [line["id"]])["name"]
+                quantity, cancelled = next(dish[1:] for dish in dishes if dish[0] == name)
+                revision = 1
+                for state in ("CANCELLED", "PREPARING", "READY", "SERVED"):
+                    units = cancelled if state == "CANCELLED" else quantity - cancelled
+                    if units:
+                        staff.progress_line(line["id"], alpha.owner_id, state, units, revision, "Changed mind",
+                                            "QUEUED" if state == "CANCELLED" else None)
+                        revision += 1
+        staff.start_checkout(order["visit_id"], alpha.owner_id)
+        billing.pay(alpha, billing.issue(alpha, order["visit_id"]))
+
+    visit("Quiet", [("Curry", 1, 0)])
+    visit("Again", [("Curry", 1, 0), ("Naan", 1, 0)], [("Lassi", 2, 0), ("Kulfi", 1, 1)])
+    visit("Twice", [("Curry", 1, 0), ("Naan", 2, 1)], [("Lassi", 1, 0)], [("Kulfi", 3, 3)])
+    owner, root = open_reports(alpha, settings)
+    report = get(owner, root, "guests")
+    totals = report["totals"]
+    assert (totals["visits"], totals["reordered_visits"], totals["orders"], totals["bills"]) == (3, 2, 5, 3)
+    assert totals["sales_paise"] == get(owner, root, "sales")["totals"]["net_sales_paise"]
+    assert [(row["size"], row["visits"]) for row in report["orders_per_visit"]] == [(1, 1), (2, 2)]
+    assert {(pair["first_item"], pair["second_item"]): pair["visits"] for pair in report["pairs"]} == {
+        ("Curry", "Naan"): 2, ("Curry", "Lassi"): 2, ("Lassi", "Naan"): 2}
+    assert report["later_items"] == [{"item_name": "Lassi", "units": 3}]
+    assert owner.get(f"{root}/guests?from=2026-01-01&to=2026-04-03").json()["code"] == "RANGE_TOO_LONG"
+    exported = owner.get(f"{root}/guests/export").content.decode("utf-8-sig").splitlines()
+    assert exported[0] == "day,visits,reordered_visits,orders,bills,sales_paise"
+    assert exported[-1].startswith("Total,3,2,5,3,")
+    waiter, _ = open_reports(alpha, settings, "WAITER")
+    assert waiter.get(f"{root}/guests").status_code == 403
 
 
 def test_adjustments_show_frozen_discounts_void_and_credit_documents_and_cancelled_units(alpha, settings):
