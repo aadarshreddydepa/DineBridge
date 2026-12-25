@@ -1,0 +1,38 @@
+/* Bill, 80 mm roll: 72 mm printable width, black only, no tax-summary table (rates are on the
+   tax lines). document.py replaces the page height with the measured length of the bill. */
+@page { size: 80mm 297mm; margin: 5mm 4mm 4mm; }
+html { font-size: 10pt; color: #000; }
+body { margin: 0; line-height: 1.35; }
+p, h1, h2, h3 { margin: 0; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 400; }
+.number, .meta td, .totals td, .payment td { text-align: right; white-space: nowrap; }
+.composition { margin-bottom: 3mm; text-align: center; font-weight: 700; }
+.seller { text-align: center; }
+.logo { max-width: 40mm; max-height: 16mm; margin-bottom: 1.5mm; }
+h1 { font-size: 17pt; font-weight: 700; line-height: 1.15; }
+.note { margin-top: 0.8mm; }
+.legal { margin-top: 2mm; font-size: 8.5pt; }
+.document { margin-top: 3mm; padding-top: 2.5mm; border-top: 0.6pt dashed #000; }
+h2 { margin-bottom: 1mm; font-size: 12pt; font-weight: 700; text-align: center; }
+.cancelled { font-size: 13pt; font-weight: 700; text-align: center; }
+.meta th { padding-right: 2mm; white-space: nowrap; }
+.watermark { position: absolute; top: 45mm; left: 0; right: 0; text-align: center; font-size: 26pt; font-weight: 700;
+             color: rgba(0, 0, 0, 0.16); transform: rotate(-24deg); }
+.buyer { margin-top: 2.5mm; }
+h3 { margin-bottom: 0.5mm; font-size: 10pt; font-weight: 700; }
+.lines { margin-top: 2.5mm; border-top: 0.6pt dashed #000; border-bottom: 0.6pt dashed #000; }
+.lines td { padding: 1.2mm 0; vertical-align: top; }
+.lines tr:first-child td { padding-top: 2.2mm; }
+.lines tr:last-child td { padding-bottom: 2.2mm; }
+.lines .number { padding-left: 3mm; }
+.detail { font-size: 8.5pt; }
+.totals { margin-top: 2mm; }
+.totals th, .totals td, .payment th, .payment td { padding: 0.4mm 0; }
+.grand th, .grand td { padding-top: 1.4mm; font-size: 15pt; font-weight: 700; }
+.notes { margin-top: 1mm; font-size: 8.5pt; }
+.payment { margin-top: 2.5mm; padding-top: 2.2mm; border-top: 0.6pt dashed #000; }
+.due th, .due td { font-size: 12pt; font-weight: 700; }
+.paid { margin-top: 0.5mm; font-weight: 700; }
+footer { margin-top: 3mm; padding-top: 2.5mm; border-top: 0.6pt dashed #000; font-size: 8pt; text-align: center; }
+.thanks { margin-bottom: 1mm; font-size: 11pt; }

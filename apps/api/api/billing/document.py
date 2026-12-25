@@ -32,6 +32,8 @@ FONT_FAMILIES = ("NotoSans", "NotoSansDevanagari", "NotoSansBengali", "NotoSansG
                  "NotoSansKannada", "NotoSansMalayalam", "NotoSansOriya", "NotoSansTamil", "NotoSansTelugu")
 TITLES = {"TAX_INVOICE": "Tax Invoice", "BILL_OF_SUPPLY": "Bill of Supply", "BILL": "Bill"}
 COMPOSITION_STATEMENT = "composition taxable person, not eligible to collect tax on supplies"
+# An outlet may call these four by its own names; everything else on a bill is fixed.
+WORDS = {"table": "Table", "subtotal": "Subtotal", "total": "Total", "paid": "PAID"}
 METHODS = {"CASH": "Cash", "CARD_OFFLINE": "Card", "UPI_OFFLINE": "UPI", "OTHER": "Other"}
 LOGO_CACHE_SECONDS = 3600
 LONG_PAGE_MM = 2500        # the first pass of the roll: long enough for any bill
@@ -166,6 +168,7 @@ def build_context(data, template="A4", logo=None):
     logo: the logo's bytes, or None. Reads nothing else."""
     bill, snapshot = data["bill"], data["bill"]["seller_snapshot"]
     zone = ZoneInfo(data["timezone"])
+    contacts = [part for part in (snapshot.get("phone"), snapshot.get("email")) if part]
     tax_invoice = bill["document_type"] == "TAX_INVOICE"
     state_tax = "UTGST" if bill["uses_utgst"] else "SGST"
     paid = sum(row["amount_paise"] for row in data["payments"])
@@ -194,10 +197,11 @@ def build_context(data, template="A4", logo=None):
         "trade_name": bill["seller_trade_name"],
         "legal_name": bill["seller_legal_name"] if bill["seller_legal_name"] != bill["seller_trade_name"] else "",
         "address": [part for part in address if part],
-        "contact": " · ".join(part for part in (snapshot.get("phone"), snapshot.get("email")) if part),
+        "contact": " · ".join(contacts), "contacts": contacts,
         "registration": registration, "fssai": bill["seller_fssai_number"],
         "certificates": [f"{entry['label']}: {entry['number']}" for entry in snapshot.get("certificates", [])],
         "bill_header": snapshot.get("bill_header", ""), "bill_footer": snapshot.get("bill_footer", ""),
+        "words": {**WORDS, **snapshot.get("bill_words", {})},
         "number": bill["invoice_number"], "issued": _when(bill["issued_at"], zone),
         "table_label": bill["table_label"], "replaces": data["replaces_invoice_number"] or "",
         "place_of_supply": f"{snapshot['state_name']} ({bill['seller_state_code']})",
@@ -394,7 +398,7 @@ def sample_data():
                             "certificates": [], "bill_header": "", "bill_footer": "Thank you", "logo_key": None,
                             "profile_version": 1},
         "buyer_name": None, "buyer_gstin": None, "buyer_address": None,
-        "prices_include_tax": False, "round_to_rupee": True, "calc_version": 1, "template_version": 1,
+        "prices_include_tax": False, "round_to_rupee": True, "calc_version": 1, "template_version": 2,
         "gross_paise": 111100, "line_discount_paise": 0, "bill_discount_paise": 0, "net_paise": 111100,
         "service_charge_paise": 0, "taxable_paise": 111100, "cgst_paise": 2778, "sgst_paise": 2778,
         "utgst_paise": 0, "round_off_paise": 44, "total_paise": 116700,

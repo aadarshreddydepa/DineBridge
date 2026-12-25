@@ -1,0 +1,48 @@
+/* Bill, A4: for download, email and business guests. Fonts are declared by document.py. */
+@page { size: A4; margin: 14mm 17mm 12mm; }
+html { font-size: 9.5pt; color: #1f171c; }
+body { margin: 0; line-height: 1.45; }
+p, h1, h2, h3 { margin: 0; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 400; }
+.number, .meta td, .totals td, .payment td { text-align: right; white-space: nowrap; }
+.legal, .meta th, .detail, .quiet, .notes, .lines th, .tax-summary th, footer { color: #6a5c65; }
+.composition { margin-bottom: 6mm; text-align: center; font-weight: 700; }
+.top { display: flex; justify-content: space-between; }
+.seller { width: 92mm; }
+.logo { display: block; max-width: 46mm; max-height: 20mm; margin-bottom: 4mm; }
+h1 { font-size: 21pt; font-weight: 400; line-height: 1.15; }
+.note { margin-top: 1mm; }
+.legal { margin-top: 3.5mm; font-size: 8.5pt; }
+.document { width: 70mm; }
+h2 { margin-bottom: 3.5mm; font-size: 13pt; font-weight: 400; line-height: 1.4; text-align: right; }
+.cancelled { margin-bottom: 2mm; color: #a3162c; font-weight: 700; text-align: right; }
+.meta th, .meta td { padding: 1mm 0; border-top: 0.3pt solid #d9d1d6; }
+.meta th { padding-right: 4mm; white-space: nowrap; }
+.watermark { position: fixed; top: 105mm; left: 0; right: 0; text-align: center; font-size: 68pt; font-weight: 700;
+             color: rgba(163, 22, 44, 0.14); transform: rotate(-28deg); }
+.buyer { margin-top: 5mm; }
+h3 { margin-bottom: 1mm; font-size: 9.5pt; font-weight: 700; }
+.lines { margin-top: 7mm; }
+.lines th { padding: 0 0 1.8mm 4mm; border-bottom: 0.6pt solid #1f171c; font-size: 8.5pt; }
+.lines td { padding: 1.8mm 0 1.8mm 4mm; border-bottom: 0.3pt solid #d9d1d6; vertical-align: top; }
+.lines :first-child { padding-left: 0; }
+.detail { font-size: 8.5pt; }
+/* Totals first in the document, as they are read, and on the right of the page. */
+.sums { display: grid; grid-template-columns: 82mm 76mm; justify-content: space-between; margin-top: 3mm; }
+.totals { grid-area: 1 / 2; }
+.aside { grid-area: 1 / 1; }
+.totals th, .totals td { padding: 0.9mm 0; }
+.grand th, .grand td { padding-top: 2.4mm; border-top: 0.6pt solid #1f171c; font-size: 14pt; }
+.grand td { font-weight: 700; }
+.notes { margin-top: 1mm; font-size: 8.5pt; }
+.payment { margin-top: 4mm; }
+.payment th, .payment td { padding: 0.7mm 0; }
+.due th, .due td { padding-top: 1.6mm; border-top: 0.3pt solid #d9d1d6; font-weight: 700; }
+.paid { margin-top: 1mm; font-weight: 700; }
+.tax-summary { margin-top: 8mm; font-size: 8.5pt; }
+.tax-summary th { padding: 0 0 1.4mm 3mm; border-bottom: 0.3pt solid #d9d1d6; }
+.tax-summary td { padding: 1.4mm 0 0 3mm; }
+.tax-summary :first-child { padding-left: 0; }
+footer { margin-top: 8mm; font-size: 8pt; }
+.thanks { margin-bottom: 1.5mm; color: #1f171c; font-size: 11pt; }

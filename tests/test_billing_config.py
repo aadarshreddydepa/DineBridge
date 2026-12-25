@@ -1,7 +1,11 @@
 """Legal profile, tax categories and billing settings over the API: who may do what, what is
 checked, and that an outlet without a legal profile behaves exactly as before."""
+import io
+
 import pytest
-from django.test import Client
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, override_settings
+from PIL import Image
 
 from api import staff
 from api.db import all_rows, execute, one
@@ -65,6 +69,45 @@ def test_the_owner_writes_the_legal_profile_and_only_the_till_reads_it(alpha):
     assert audit["actor_id"] == alpha.owner_id and audit["before_state"] is None
     assert audit["after_state"]["gstin"] == billing.GSTIN and audit["after_state"]["version"] == 1
     assert event_types(alpha)[-1] == "outlet.legal_profile_updated"
+
+
+def test_a_bill_keeps_the_words_and_the_logo_it_was_issued_with(alpha, tmp_path):
+    billing.enable_billing(alpha)
+    owner = staff_client(alpha.owner_email)
+    _, waiter = member(alpha, "WAITER", "ravi")
+    logo = f"/api/v1/staff/outlets/{alpha.outlet_id}/logo"
+
+    def png(name="logo"):
+        picture = io.BytesIO()
+        Image.new("RGBA", (900, 300), (120, 60, 90, 0)).save(picture, format="PNG")
+        return {name: SimpleUploadedFile("logo.png", picture.getvalue(), content_type="image/png")}
+
+    with override_settings(MEDIA_ROOT=tmp_path):
+        token = {"HTTP_X_CSRFTOKEN": owner.cookies["csrftoken"].value}
+        assert waiter.post(logo, png(), HTTP_X_CSRFTOKEN=waiter.cookies["csrftoken"].value).status_code == 403
+        assert owner.post(logo, png("picture"), **token).json()["code"] == "INVALID_IMAGES"
+        first = owner.post(logo, png(), **token)
+        assert first.status_code == 200, first.content
+        logo_url = first.json()["logo_url"]
+        with Image.open(tmp_path / logo_url.removeprefix("/uploads/")) as stored:
+            assert stored.size == (600, 200) and stored.mode == "RGBA"   # smaller, and still see-through
+        assert owner.get(f"/api/v1/outlets/{alpha.outlet_id}/config").json()["logo_url"] == logo_url
+
+        current = owner.get(profile_url(alpha)).json()["profile"]
+        words = {**PROFILE, "expected_version": current["version"], "bill_words": {"total": "Grand total", "paid": " "}}
+        assert put(owner, profile_url(alpha), words).json()["profile"]["bill_words"] == {"total": "Grand total"}
+        too_long = {**words, "expected_version": current["version"] + 1, "bill_words": {"total": "T" * 25}}
+        assert put(owner, profile_url(alpha), too_long).status_code == 400
+        visit_id = billing.served_visit(alpha)["visit_id"]
+        billing.issue(alpha, visit_id)
+        seller = lambda: owner.get(f"/api/v1/staff/visits/{visit_id}/bill").json()["bill"]["seller"]
+        assert (seller()["bill_words"], seller()["logo_url"]) == ({"total": "Grand total"}, logo_url)
+
+        # Later changes are for later bills.
+        assert owner.delete(logo, **token).json() == {"logo_url": None}
+        plain = {**PROFILE, "expected_version": current["version"] + 1}
+        assert put(owner, profile_url(alpha), plain).json()["profile"]["bill_words"] == {}
+        assert (seller()["bill_words"], seller()["logo_url"]) == ({"total": "Grand total"}, logo_url)
 
 
 def test_a_save_needs_the_version_the_form_was_loaded_with(alpha):

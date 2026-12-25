@@ -92,6 +92,7 @@ urlpatterns = [
     path("api/v1/staff/outlets/<uuid:outlet_id>/events/stream", views.staff_event_stream),
     path("api/v1/staff/brands/<uuid:brand_id>", admin_views.brand_update),
     path("api/v1/staff/outlets/<uuid:outlet_id>/branding", admin_views.outlet_brand_update),
+    path("api/v1/staff/outlets/<uuid:outlet_id>/logo", media_views.outlet_logo),
     path("api/v1/staff/outlets/<uuid:outlet_id>/ordering", admin_views.outlet_ordering_update),
     path("api/v1/staff/brands/<uuid:brand_id>/categories", admin_views.category_create),
     path("api/v1/staff/categories/<uuid:category_id>", admin_views.category_delete),

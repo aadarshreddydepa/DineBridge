@@ -45,14 +45,15 @@ def test_a_cashier_issues_the_bill_and_it_is_stored_complete(alpha):
         "registration_type": "REGULAR", "legal_name": "Smoke Foods Private Limited", "trade_name": "Smoke Kitchen",
         "gstin": billing.GSTIN, "fssai_number": billing.FSSAI, "state_code": "29", "state_name": "Karnataka",
         "address_line1": "12 MG Road", "address_line2": "", "city": "Bengaluru", "pincode": "560001", "phone": "",
-        "email": "", "pan": "ABCDE1234F", "certificates": [], "bill_header": "", "bill_footer": ""}
+        "email": "", "pan": "ABCDE1234F", "certificates": [], "bill_header": "", "bill_footer": "",
+        "bill_words": {}, "logo_url": None}
     assert issued.json()["preview"] is None and issued.json()["blockers"] == []
 
     set_ctx(alpha.tenant_id, alpha.owner_id)
     stored = service.load_bill(bill["id"])
     row = stored["bill"]
     assert (row["issued_by_id"], row["issuer_key"], row["serial_no"], row["calc_version"], row["template_version"]) == (
-        cashier_id, billing.GSTIN, 1, 1, 1)
+        cashier_id, billing.GSTIN, 1, 1, 2)
     assert row["business_date"] == one("SELECT outlet_business_date(%s, now()) AS day", [alpha.outlet_id])["day"]
     assert (row["seller_snapshot"]["cashier_name"], row["seller_snapshot"]["timezone"],
             row["seller_snapshot"]["profile_version"]) == ("Kiran", "Asia/Kolkata", 1)

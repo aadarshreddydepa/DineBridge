@@ -16,13 +16,14 @@ from django.db import transaction
 from psycopg.types.json import Jsonb
 
 from api.billing import guard, integrity, numbering, tax
+from api.catalog import _asset_url
 from api.db import all_rows, execute, one
 from api.errors import DomainError
 from api.security.policy import MANAGERS
 from api.services import audit, emit
 from api.staff import locked_visit
 
-TEMPLATE_VERSION = 1   # the version of templates/billing/ a bill issued now is printed with
+TEMPLATE_VERSION = 2   # the version of templates/billing/ a bill issued now is printed with
 
 DOCUMENT_TYPE = {"REGULAR": "TAX_INVOICE", "COMPOSITION": "BILL_OF_SUPPLY", "UNREGISTERED": "BILL"}
 # Rule 46: the buyer's name and address are needed where the value of the supply is Rs 50,000 or more.
@@ -35,7 +36,7 @@ GROUP_KEYS = ("rate_bp", "hsn_sac", "base_paise", "service_charge_share_paise", 
               "sgst_paise", "utgst_paise")
 ADJUSTMENT_KEYS = ("kind", "method", "value_bp", "value_paise", "units")
 SNAPSHOT_KEYS = ("state_name", "address_line1", "address_line2", "city", "pincode", "phone", "email", "pan",
-                 "certificates", "bill_header", "bill_footer")
+                 "certificates", "bill_header", "bill_footer", "bill_words")
 SCREEN_SETTINGS = ("service_charge_enabled", "service_charge_bp", "tip_enabled", "cashier_discount_limit_bp",
                    "default_bill_template")
 
@@ -203,7 +204,8 @@ def bill_json(loaded, staff=False):
         "seller": {"registration_type": bill["seller_registration_type"], "legal_name": bill["seller_legal_name"],
                    "trade_name": bill["seller_trade_name"], "gstin": bill["seller_gstin"],
                    "fssai_number": bill["seller_fssai_number"], "state_code": bill["seller_state_code"],
-                   **{key: snapshot.get(key) for key in SNAPSHOT_KEYS}},
+                   **{key: snapshot.get(key) for key in SNAPSHOT_KEYS},
+                   "logo_url": _asset_url(snapshot.get("logo_key"))},
         "buyer": {"name": bill["buyer_name"], "gstin": bill["buyer_gstin"], "address": bill["buyer_address"]},
         "paid_paise": paid, "due_paise": bill["total_paise"] - paid if bill["status"] == "ISSUED" else 0,
         "paid_at": bill["paid_at"], "voided_at": bill["voided_at"],

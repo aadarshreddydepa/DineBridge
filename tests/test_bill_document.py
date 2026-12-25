@@ -88,13 +88,17 @@ def test_money_groups_digits_the_indian_way_and_percentages_drop_trailing_zeros(
 
 # --- what each document says (canned data, no database) ------------------------------------------
 
+# Every version bills were ever issued with keeps printing, whatever the current one looks like.
+@pytest.mark.parametrize("version", (1, 2))
 @pytest.mark.parametrize("template", document.TEMPLATES)
-def test_a_tax_invoice_prints_every_field_in_order(template):
-    text = text_of(document.render_data(canned(), template))
+def test_a_tax_invoice_prints_every_field_in_order(template, version):
+    text = text_of(document.render_data(canned(template_version=version), template))
+    line = (["2 × 289.00, SAC 996331 578.00"] if (template, version) == ("THERMAL_80", 2)
+            else ["996331", "2 289.00 578.00"])
     expected = ["Sample Kitchen", "Sample Foods Private Limited", "12 MG Road", "Bengaluru, Karnataka 560001",
                 f"GSTIN: {GSTIN}", "FSSAI Lic. No. 12345678901234", "Tax Invoice", "INV/2627/000001",
-                "02 Dec 2026, 07:45 PM", "Table T1", "Place of supply Karnataka (29)", "996331",
-                "2 289.00 578.00", "Subtotal 1,111.00", "Taxable value 1,111.00", "CGST @ 2.5% 27.78",
+                "02 Dec 2026, 07:45 PM", "Table T1", "Place of supply Karnataka (29)", *line,
+                "Subtotal 1,111.00", "Taxable value 1,111.00", "CGST @ 2.5% 27.78",
                 "SGST @ 2.5% 27.78", "Round-off +0.44", "Total ₹ 1,167.00",
                 "Tax is not payable on reverse charge", "Cash 1,167.00", "PAID 02 Dec 2026, 07:45 PM", "Thank you",
                 "This is a computer-generated document and does not require a signature.", "Billed by Asha"]
@@ -237,7 +241,8 @@ def test_buyer_adjustments_tenders_and_the_amount_due(template):
                  "Round-off -0.18", "Total ₹ 1,472.00", "UPI UPI-4471 500.00", "Meal voucher 200.00",
                  "Amount due ₹ 772.00"):
         assert part in text, part
-    assert text.count("Butter Chicken") == 1 and "2 425.00 850.00" in text    # two identical lines, printed as one
+    assert text.count("Butter Chicken") == 1
+    assert ("2 425.00 850.00" if template == "A4" else "2 × 425.00, SAC 996331 850.00") in text      # two identical lines, printed as one
     assert "SLIP-1" not in text and "PAID" not in text                          # the corrected tender is not printed
 
 
@@ -261,8 +266,19 @@ def test_the_roll_is_72_mm_of_print_on_one_page_as_long_as_the_bill():
     for reader in (short, long):
         assert len(reader.pages) == 1 and round(millimetres(reader.pages[0].mediabox.width)) == 80
     assert 100 < millimetres(short.pages[0].mediabox.height) < millimetres(long.pages[0].mediabox.height) < 600
-    a4 = pypdf.PdfReader(io.BytesIO(document.render_data(canned(), "A4"))).pages[0].mediabox
+    sheet = pypdf.PdfReader(io.BytesIO(document.render_data(full_bill(), "A4"))).pages
+    assert len(sheet) == 1                       # an everyday bill never spills its footer onto a second sheet
+    a4 = sheet[0].mediabox
     assert (round(millimetres(a4.width)), round(millimetres(a4.height))) == (210, 297)
+
+
+@pytest.mark.parametrize("template", document.TEMPLATES)
+def test_an_outlet_may_rename_four_words_and_the_rest_keep_their_names(template):
+    data = canned()
+    data["bill"]["seller_snapshot"]["bill_words"] = {"total": "Grand total", "table": "Seat"}
+    text = text_of(document.render_data(data, template))
+    assert "Seat T1" in text and "Grand total ₹ 1,167.00" in text and "Subtotal 1,111.00" in text
+    assert "Table T1" not in text and "PAID 02 Dec 2026" in text and "Tax Invoice" in text
 
 
 def test_markup_in_a_name_is_printed_not_interpreted_and_an_unknown_template_is_refused():
@@ -286,7 +302,7 @@ def test_a_script_tag_and_an_ampersand_in_any_name_are_text_on_the_page():
         for part in (hostile, "<u>Large</u>", "<b>No ice</b> & lemon", "1 <i>Main</i> Road & Co", "Table <T1>",
                      "<h1>Header</h1>", "</body><script>1</script>", "<Halal>: &1", "Billed by <Asha>"):
             assert part in text, (template, part)
-    markup = document._engine.get_template("billing/v1/bill.html").render(
+    markup = document._engine.get_template("billing/v2/bill.html").render(
         document.Context(document.build_context(data, "A4")))
     assert "<script>" not in markup and "&lt;script&gt;" in markup and "Tom &amp; Jerry" in markup
 
@@ -372,7 +388,7 @@ def test_a_cashier_downloads_the_issued_bill_in_both_templates(alpha):
         text = text_of(response.content)
         # Two Biryani at 299.00, 5% GST: taxable 598.00, each half 14.95, total 627.90, rounded to 628.00.
         for part in ("Tax Invoice", f"INV/{year_label()}/000001", f"GSTIN: {GSTIN}", "FSSAI Lic. No.", "Table T1", "Biryani",
-                     "2 299.00 598.00", "Taxable value 598.00", "CGST @ 2.5% 14.95", "SGST @ 2.5% 14.95",
+                     "2 299.00 598.00" if summary else "2 × 299.00, SAC 996331 598.00", "Taxable value 598.00", "CGST @ 2.5% 14.95", "SGST @ 2.5% 14.95",
                      "Round-off +0.10", "Total ₹ 628.00", "Amount due ₹ 628.00"):
             assert part in text, (template, part)
         assert ("Total tax" in text) is summary
