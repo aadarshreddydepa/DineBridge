@@ -1,15 +1,13 @@
 import type { Outlet, StaffUser, View } from './types'
 import ThemeToggle from '@dinebridge/ui/ThemeToggle'
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, PanelLeftClose, PanelLeftOpen, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, LogOut, Menu as MenuIcon, ArrowLeftRight, WifiOff, Settings2, Store, Users } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, Eye, EyeOff, BarChart3, ChefHat, ChevronDown, ClipboardList, ConciergeBell, LogOut, Menu as MenuIcon, ArrowLeftRight, WifiOff, Settings2, Store, Users } from 'lucide-react'
 import { api, ApiError } from '@dinebridge/api-client'
 import StaffModal, { StaffToastContext, StaffToasts } from './StaffModal'
 import NoAccess from './NoAccess'
 import { VIEW_LABEL, landingView, pathOfView, rememberView, resolveView, viewFromPath, workspaceViews } from './roles'
 import ReportNavigation from './reports/ReportNavigation'
 import { GROUP_REPORTS, reportLocation, reportPath, reportQuery, type ReportFilters, type ReportName } from './reports/modules'
-import './staff.css'
-import './floor.css'
 
 function BrandMark() {
   return <svg className="bridge-mark" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
@@ -33,16 +31,14 @@ function StaffLogin({ admin, onLogin }: { admin: boolean; onLogin: (user: StaffU
     <div className="staff-login-aside">
       <div className="staff-login-brand"><BrandMark /> DineBridge</div>
       <div className="login-story">
-        <h1>Every table.<br /><em>In good hands.</em></h1>
+        <h1>Every table, in good hands.</h1>
         <p>From the first order to the final bill, keep your whole team in sync.</p>
       </div>
     </div>
     <div className="staff-login-form-wrap"><ThemeToggle />
       <form className="staff-login-form" onSubmit={submit}>
-        <div className="staff-mobile-brand"><BrandMark /> DineBridge</div>
-        <span className="staff-kicker">{admin ? 'ADMINISTRATION' : 'STAFF PORTAL'}</span>
         <h2>Welcome back</h2>
-        <p>Sign in to your restaurant workspace.</p>
+        <p>{admin ? 'Sign in to manage your restaurant.' : 'Sign in to start your service.'}</p>
         <label>Email address<input type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required placeholder="you@restaurant.com" /></label>
         <label htmlFor="staff-password">Password</label>
         <div className="password-entry">
@@ -52,7 +48,7 @@ function StaffLogin({ admin, onLogin }: { admin: boolean; onLogin: (user: StaffU
           </button>
         </div>
         {error && <div className="staff-alert error" role="alert">{error}</div>}
-        <button type="submit" className="staff-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} /></button>
+        <button type="submit" className="staff-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         <small>Need access? Ask your restaurant owner to add you.</small>
       </form>
     </div>
@@ -215,11 +211,6 @@ export function Workspace({ workspace, polling, kitchenCount = 0, children, over
             {compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
           </button>
         </div>
-        {canManage && <button type="button" className="portal-switch" title={destination}
-          aria-label={destination} onClick={switchPortal}>
-          <ArrowLeftRight size={17} /><span>{destination}</span>
-        </button>}
-        <div className="staff-sidebar-label">{admin ? 'ADMINISTRATION' : 'OPERATIONS'}</div>
         <nav id="workspace-navigation" aria-label="Staff workspace">{nav.map(entry => {
           const current = shown === entry.id
           const reports = entry.id === 'reports'
@@ -240,21 +231,21 @@ export function Workspace({ workspace, polling, kitchenCount = 0, children, over
             {subnav && <ReportNavigation compact query={reportQuery(reportRoute.filters)} name={reportRoute.name} onNavigate={navigateReport} />}
           </Fragment>
         })}</nav>
+        {canManage && <button type="button" className="portal-switch" title={destination}
+          aria-label={destination} onClick={switchPortal}>
+          <ArrowLeftRight size={17} /><span>{destination}</span>
+        </button>}
         <div className="staff-sidebar-bottom">
           <div className="staff-user-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</div>
-          <div><strong>{user.full_name || 'Team member'}</strong><small>{outlet?.roles.map(role => role[0] + role.slice(1).toLowerCase()).join(' · ') || 'Staff'}</small></div>
+          <div><strong>{user.full_name || 'Team member'}</strong><small>{outlet?.roles.map(role => role[0] + role.slice(1).toLowerCase()).join(', ') || 'Staff'}</small></div>
           <button onClick={() => void logout()} aria-label="Sign out" title="Sign out"><LogOut size={17} /></button>
         </div>
       </aside>
     <div className="staff-workspace">
       <header className="staff-topbar">
-        <div className="workspace-title">
-          <span>{admin ? 'Administration' : 'Operations'}</span>
-          <h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1>
-        </div>
+        <h1 tabIndex={-1} ref={pageHeading}>{nav.find(entry => entry.id === shown)?.label}</h1>
         <div className="workspace-tools">
           <div className="staff-outlet-identity">
-            <Store size={18} aria-hidden />
             <span><strong>{outlet.brand_name || 'Restaurant'}</strong><small>{outlet.name || 'Outlet'}</small></span>
             {outlets.length > 1 && <button type="button" onClick={() => setSwitchOutletOpen(true)}>Switch</button>}
           </div>

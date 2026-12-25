@@ -5,7 +5,6 @@ import { passwordChecks } from './passwordRules'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
 import { rupees } from '@dinebridge/ui/money'
-import './account.css'
 
 type Member = { id: string; user_id: string; email: string; full_name: string; role: string; active: boolean; outlet_id: string | null; last_login: string | null; pending_setup: boolean }
 type LinkResponse = { setup_url?: string | null; reset_url?: string; delivery?: 'SENT' | 'FAILED'; email_hint?: string }
@@ -124,7 +123,7 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
       {tipError && <p role="alert" className="staff-alert error">{tipError}</p>}
     </section>
     {canManage && <section className="staff-panel account-team">
-      <div className="staff-panel-head"><div><span className="staff-kicker">YOUR PEOPLE</span><h2>Team</h2></div><span className="staff-muted">{members.filter(member => member.active).length} active</span></div>
+      <div className="staff-panel-head"><h2>People</h2><span className="staff-muted">{members.filter(member => member.active).length} active</span></div>
       <form className="account-form" onSubmit={add}>
         <label>Name<input value={fullName} onChange={event => setFullName(event.target.value)} required maxLength={120} /></label>
         <label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} required /></label>
@@ -133,7 +132,8 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
       </form>
       {link && <div className="account-link" role="status">Send this one-time link to the team member. It is shown only now.<code>{link}</code><button type="button" className="account-button quiet" onClick={() => void copyLink()}>Copy link</button></div>}
       {members.map(member => <div key={member.id} className={`account-row ${member.active ? '' : 'inactive'}`}>
-        <div><strong>{member.full_name || member.email}{member.user_id === userId && ' (you)'}</strong><small>{member.email} · {roleLabel(member.role)}{member.outlet_id ? '' : ' · all outlets'}{member.pending_setup ? ' · has not set a password yet' : ''}{member.active ? '' : ' · deactivated'}</small></div>
+        <div><strong>{member.full_name || member.email}{member.user_id === userId && ' (you)'}</strong><small>{member.email}</small>
+          <span className="member-state">{roleLabel(member.role)}{member.outlet_id ? '' : ', all outlets'}{member.pending_setup && <em>Has not set a password yet</em>}{!member.active && <em>Deactivated</em>}</span></div>
         {editable(member) && <div className="account-actions">
           {member.outlet_id && member.active && <Picker aria-label={`Role for ${member.email}`} value={member.role} disabled={busy} onChange={event => void update(member, { role: event.target.value }, 'Role updated.')}>{(isOwner ? OUTLET_ROLES : FLOOR_ROLES).map(entry => <option key={entry} value={entry}>{roleLabel(entry)}</option>)}</Picker>}
           {member.active && <button type="button" className="account-button quiet" disabled={busy} onClick={() => void resetLink(member)}>{member.pending_setup ? 'New setup link' : 'Reset password'}</button>}
@@ -142,7 +142,7 @@ export default function Account({ outletId, userId, canManage, isOwner, onNotify
       </div>)}
     </section>}
     <section className="staff-panel account-security">
-      <div className="staff-panel-head"><div><span className="staff-kicker">YOUR ACCOUNT</span><h2>Password and devices</h2></div></div>
+      <div className="staff-panel-head"><h2>Password and devices</h2></div>
       <div className="account-stack">
         <button type="button" className="account-button" aria-haspopup="dialog" disabled={busy}
           onClick={() => setChangingPassword(true)}>Change password</button>
