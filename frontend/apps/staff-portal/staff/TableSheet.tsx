@@ -49,7 +49,7 @@ export default function TableSheet({ table, tables, tasks, me, canManage, now, b
 
   return <StaffModal title={table.label} onClose={onClose} wide>
     <div className="sheet-body-staff" data-testid="table-sheet">
-      <p className="sheet-state" data-testid="table-state">{tableState(table)} · {table.seating_capacity} seats · {waiter ? `${firstName(waiter.full_name)}'s table` : 'No waiter'}</p>
+      <p className="sheet-state" data-testid="table-state">{tableState(table)}, {table.seating_capacity} seats, {waiter ? `${firstName(waiter.full_name)}'s table` : 'no waiter'}</p>
 
       {pending && tasks && <PendingCard visit={pending} now={now} timings={tasks.timings} busy={busy}
         onAccept={() => void act(() => api.post(`/api/v1/staff/visits/${pending.visit_id}/accept`, {}), `${table.label} accepted.`)}

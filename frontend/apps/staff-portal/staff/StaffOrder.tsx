@@ -1,5 +1,5 @@
 import { confirmAction } from '@dinebridge/ui/confirmAction'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ShoppingBag } from 'lucide-react'
 import { api, ApiError } from '@dinebridge/api-client'
 import { CartSheet, ItemSheet, MenuList, addToCart, formatMoney, orderPayload } from '@dinebridge/ui/MenuBrowser'
@@ -69,10 +69,9 @@ export default function StaffOrder({ outletId, table, config, onClose, onPlaced 
   }
 
   const currency = config?.currency || 'INR'
-  const theme = { '--brand': config?.primary_color || '#263b32', '--accent': config?.accent_color || '#d97a55' } as CSSProperties
   const count = cart.reduce((sum, line) => sum + line.quantity, 0)
   const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
-  return <div className="app staff-order" style={theme} role="dialog" aria-label={`Ordering for ${table.label}`} data-testid="staff-order">
+  return <div className="app staff-order" role="dialog" aria-label={`Ordering for ${table.label}`} data-testid="staff-order">
     <header className="staff-order-bar">
       <button type="button" className="tap" disabled={busy} onClick={close} aria-label="Back to the table"><ArrowLeft size={22} /></button>
       <strong>Ordering for {table.label}</strong>

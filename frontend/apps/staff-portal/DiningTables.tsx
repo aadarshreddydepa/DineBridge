@@ -7,6 +7,14 @@ import type { FloorTable } from '@dinebridge/workspace/types'
 
 export type DiningTable = FloorTable
 
+// What the table is waiting for, and only that: a line of zeros says nothing.
+function waitingFor(table: DiningTable) {
+  if (!table.visit_id) return 'Ready for guests'
+  const { unseen_orders: orders = 0, open_requests: requests = 0 } = table
+  return [orders > 0 && `${orders} new order${orders === 1 ? '' : 's'}`, requests > 0 && `${requests} request${requests === 1 ? '' : 's'}`]
+    .filter(Boolean).join(', ') || 'Nothing waiting'
+}
+
 export default function DiningTables({ tables, selectedId, canManage, onSelect, onCreate, onDelete, onError }: {
   tables: DiningTable[]; selectedId: string | null; canManage: boolean
   onSelect: (table: DiningTable) => void; onCreate: (label: string, capacity: number) => Promise<void>
@@ -74,7 +82,7 @@ export default function DiningTables({ tables, selectedId, canManage, onSelect, 
         <Plus size={16} /> Add table
       </button>}
     </div>
-    <div className="table-grid">{tables.map(table => <article className={`table-card ${selectedId === table.id ? 'selected' : ''}`} key={table.id}><div className="table-card-top"><span className={`table-status ${table.status?.toLowerCase() || 'available'}`}>{table.status === 'CHECKOUT' ? 'Billing' : table.status === 'PENDING' ? 'To confirm' : table.visit_id ? 'Dining' : 'Available'}</span>{canManage && <button className="table-delete" onClick={async () => { if ((await confirmAction('Delete table', `The QR code for ${table.label} will stop working. You can reuse the table name later.`, { danger: true }))) void onDelete(table) }} aria-label={`Delete ${table.label}`}><Trash2 size={15} /></button>}</div><button className="table-card-main" onClick={() => onSelect(table)}><strong>{table.label}</strong><span className="table-seating"><Armchair size={16} aria-hidden="true" />{table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}</span><small>{table.visit_id ? `${table.unseen_orders || 0} new order${table.unseen_orders === 1 ? '' : 's'} · ${table.open_requests || 0} request${table.open_requests === 1 ? '' : 's'}` : 'Ready for guests'}</small></button></article>)}</div>
+    <div className="table-grid">{tables.map(table => <article className={`table-card ${selectedId === table.id ? 'selected' : ''}`} key={table.id}><div className="table-card-top"><span className={`table-status ${table.status?.toLowerCase() || 'available'}`}>{table.status === 'CHECKOUT' ? 'Billing' : table.status === 'PENDING' ? 'To confirm' : table.visit_id ? 'Dining' : 'Available'}</span>{canManage && <button className="table-delete" onClick={async () => { if ((await confirmAction('Delete table', `The QR code for ${table.label} will stop working. You can reuse the table name later.`, { danger: true }))) void onDelete(table) }} aria-label={`Delete ${table.label}`}><Trash2 size={15} /></button>}</div><button className="table-card-main" onClick={() => onSelect(table)}><strong>{table.label}</strong><span className="table-seating"><Armchair size={16} aria-hidden="true" />{table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}</span><small>{waitingFor(table)}</small></button></article>)}</div>
     {modalOpen && canManage && <StaffModal title="Add dining table" onClose={() => setModalOpen(false)}>{form}</StaffModal>}
   </>
 }

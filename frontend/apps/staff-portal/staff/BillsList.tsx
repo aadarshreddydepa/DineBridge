@@ -28,7 +28,7 @@ export default function BillsList({ outletId, me, canBill, canManage, tick, busy
   const selected = day?.bills.find(row => row.id === openVisit?.id) ?? openVisit
   const replacement = day?.bills.find(row => row.visit_id === selected?.visit_id && row.status !== 'VOID')
   return <section className="staff-panel" data-testid="bills-list">
-    <div className="staff-panel-head"><div><span className="staff-kicker">{date ? 'BILLS OF THE DAY' : 'TODAY\'S BILLS'}</span><h2>Bills</h2></div>
+    <div className="staff-panel-head"><h2>Bills</h2>
       <label className="vb-date">Business day<input type="date" value={date || day?.business_date || ''} onChange={event => { setDate(event.target.value); setDay(null) }} data-testid="bills-date" /></label></div>
     {error && <div className="staff-alert error" role="alert">{error}</div>}
     {day?.bills.length ? day.bills.map(bill => <button type="button" className="request-row vb-bill-row" key={bill.id} onClick={() => setOpenVisit(bill)} data-testid="bill-row">

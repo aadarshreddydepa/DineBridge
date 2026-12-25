@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, BellOff, ChefHat, Clock3, CookingPot, HandPlatter, ListOrdered, MoreHorizontal, Undo2 } from 'lucide-react'
+import { Bell, BellOff, ChefHat, Clock3, CookingPot, ListOrdered, MoreHorizontal, Undo2 } from 'lucide-react'
 import { api } from '@dinebridge/api-client'
 import StaffModal from '@dinebridge/workspace/StaffModal'
 import type { Act, QueueLine, Tasks } from '@dinebridge/workspace/types'
@@ -32,11 +32,11 @@ export function ticketsOf(queue: QueueLine[]): Ticket[] {
 // Minutes since the kitchen could first see the ticket, against the longest estimate among what
 // is still cooking: amber from 75% of it, red once past it. Without estimates: 10 and 20 minutes.
 // Not the "due" time: that slides later whenever the kitchen stalls, so it can never be overdue.
-function ticketUrgency(ticket: Ticket, now: number): Urgency {
+function ticketAge(ticket: Ticket, now: number): { urgency: Urgency; share: number } {
   const minutes = ageSeconds(ticket.releasedAt, now) / 60
   const limit = Math.max(0, ...ticket.lines.filter(line => cooking(line) > 0).map(line => line.estimate_max_minutes))
   const [warn, late] = limit ? [limit * 0.75, limit] : [10, 20]
-  return minutes > late ? 'late' : minutes >= warn ? 'warn' : 'calm'
+  return { urgency: minutes > late ? 'late' : minutes >= warn ? 'warn' : 'calm', share: Math.min(1, minutes / late) }
 }
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -131,18 +131,21 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
     </header>
     <div className={deliveries.length ? "kds-layout has-pass" : "kds-layout"}>
       <section className="kds-prep" aria-label="Preparation">
-        <h3><ChefHat size={18} aria-hidden />Preparation <b>{active.rows.length}</b></h3>
+        <h3>Preparation <b>{active.rows.length}</b></h3>
     {active.rows.length ? <div className="kds-grid">{active.rows.map(ticket => {
       const startable = ticket.lines.some(line => line.queued_qty > 0)
-      const urgency = ticketUrgency(ticket, now)
+      const { urgency, share } = ticketAge(ticket, now)
       return <article className={`kds-ticket ${urgency}`} data-testid="ticket" key={ticket.orderId}>
+        <span className="kds-clock" aria-hidden="true"><span style={{ width: `${share * 100}%` }} /></span>
         <header className="kds-ticket-head">
           <strong className="kds-table">{ticket.tableLabel}</strong>
-          <span className="kds-tags">{!ticket.seen && <button type="button" className="kds-seen" disabled={busy}
+          <span className="kds-age"><b>{ageLabel(ageSeconds(ticket.releasedAt, now))}</b>
+            <small>{urgency === 'late' ? 'Overdue' : ticket.dueAt ? `Due ${clock(ticket.dueAt)}` : urgency === 'warn' ? 'Waiting' : ''}</small></span>
+          <span className="kds-ref">Order {ticket.displayRef}
+            {!ticket.seen && <b className="kds-tag new">New</b>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
+          {!ticket.seen && <button type="button" className="kds-seen" disabled={busy}
             aria-label={`Mark ${ticket.displayRef} as seen`}
-            onClick={() => void act(() => api.post(`/api/v1/staff/orders/${ticket.orderId}/seen`, {}))}>Mark seen</button>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
-          <span className="kds-ref">{!ticket.seen && <b className="kds-tag new">New</b>} Order {ticket.displayRef}</span>
-          <span className="kds-age">{urgency === 'late' ? 'Overdue · ' : urgency === 'warn' ? 'Waiting · ' : ''}{ageLabel(ageSeconds(ticket.releasedAt, now))}{ticket.dueAt ? ` · due ${clock(ticket.dueAt)}` : ''}</span>
+            onClick={() => void act(() => api.post(`/api/v1/staff/orders/${ticket.orderId}/seen`, {}))}>Mark seen</button>}
         </header>
         <ul className="kds-lines">{ticket.lines.map(line => <li key={line.line_id} className={cooking(line) ? '' : 'done'}>
           <div className="kds-line-row">
@@ -169,12 +172,12 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
 
       </section>
     {deliveries.length > 0 && <section className="kds-pass" data-testid="pass">
-      <h3><HandPlatter size={20} /> At the pass <b>{deliveries.length}</b></h3>
+      <h3>At the pass <b>{deliveries.length}</b></h3>
       <ul>{deliveries.map(task => {
         const waited = ageSeconds(task.created_at, now)
         return <li key={task.id} className={!task.assigned_to_id && waited >= warnAfter ? 'late' : ''}>
           <strong>{task.table_label}</strong>
-          <time dateTime={task.created_at}><Clock3 size={14} /> {ageLabel(waited)}</time>
+          <time dateTime={task.created_at}>{ageLabel(waited)}</time>
           <div className="pass-items">{task.lines.map((line, index) => <span key={index}>{line.ready_qty} × {line.item_name}</span>)}</div>
           <em>{task.assigned_to_id ? `${firstName(task.assigned_to_name)}${task.status === 'ACKNOWLEDGED' ? ' is coming' : ''}` : 'No runner'}</em>
         </li>

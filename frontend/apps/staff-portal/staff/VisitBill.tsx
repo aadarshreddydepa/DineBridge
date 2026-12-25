@@ -10,7 +10,6 @@ import { AdjustmentDialog, CreditNoteDialog, KIND_LABEL, ReverseDialog, ShareDia
 import PaymentSheet from './PaymentSheet'
 import { firstName } from './time'
 import type { Act, StaffUser } from '@dinebridge/workspace/types'
-import './visit-bill.css'
 
 const BLOCKER: Record<Blocker, string> = {
   BILLING_MODE_EXTERNAL: 'This outlet bills on its own system.',
@@ -116,7 +115,7 @@ export default function VisitBill({ expectedBillId, visitId, me, canBill, canMan
       {preview ? <BillView figures={preview} estimate /> : <div className="staff-empty compact" data-testid="no-estimate">{blockers.length ? BLOCKER[blockers[0]] || blockers[0] : 'Nothing to bill yet.'}</div>}
       {preview && <p className="vb-hint">An estimate until the bill is issued: it follows the order and the changes below.</p>}
       {data.adjustments.length > 0 && <ul className="vb-adjustments" data-testid="adjustments">{data.adjustments.map(entry => <li key={entry.id} data-testid="adjustment-row">
-        <span><strong>{KIND_LABEL[entry.kind] || entry.kind}{entry.order_line_id ? ` · ${lineName(entry.order_line_id) || 'item'}` : ''} · {valueOf(entry)}</strong><small>{firstName(entry.created_by_name)}{entry.reason ? ` · ${entry.reason}` : ''}</small></span>
+        <span><strong>{KIND_LABEL[entry.kind] || entry.kind}{entry.order_line_id ? `, ${lineName(entry.order_line_id) || 'item'}` : ''}: {valueOf(entry)}</strong><small>{firstName(entry.created_by_name)}{entry.reason ? `: ${entry.reason}` : ''}</small></span>
         {ordering && canBill && (canManage || entry.created_by_id === me.id) && <button type="button" className="staff-secondary vb-action" disabled={busy} onClick={() => void run(() => api.delete<VisitBillData>(`/api/v1/staff/adjustments/${entry.id}`), 'Removed.')} data-testid="remove-adjustment">Remove</button>}
       </li>)}</ul>}
       {preview && blockers.length > 0 && data.visit_status === 'CHECKOUT' && <ul className="vb-blockers" data-testid="blockers">{blockers.map(code => <li key={code}>{BLOCKER[code] || code}</li>)}</ul>}
@@ -162,8 +161,8 @@ export default function VisitBill({ expectedBillId, visitId, me, canBill, canMan
           if (reason) void run(() => api.post(`/api/v1/staff/bills/${bill.id}/tips/${tip.id}/refund`, { reason }, crypto.randomUUID()), 'Tip return requested.')
         }}>Return tip</button>}</p>)}
     </>}
-    {data.previous_bills.length > 0 && <div className="vb-previous" data-testid="previous-bills"><span className="staff-kicker">PREVIOUS BILLS</span>{data.previous_bills.map(previous => <p key={previous.id}>
-      <span><strong>{previous.invoice_number}</strong> · cancelled · {rupees(previous.total_paise)}<small>{previous.void_reason}</small></span>
+    {data.previous_bills.length > 0 && <div className="vb-previous" data-testid="previous-bills"><h3>Previous bills</h3>{data.previous_bills.map(previous => <p key={previous.id}>
+      <span><strong>{previous.invoice_number}</strong> · cancelled, {rupees(previous.total_paise)}<small>{previous.void_reason}</small></span>
       <a className="vb-link" href={pdfUrl(previous.id, 'A4')} target="_blank" rel="noreferrer" aria-label={`Download ${previous.invoice_number}`}>Download</a>
     </p>)}</div>}
 
