@@ -1,19 +1,18 @@
 import Picker from '@dinebridge/ui/Picker'
 import { useState } from 'react'
-import { ChartNoAxesCombined, CircleCheck, Clock3, ReceiptText } from 'lucide-react'
+import { ChartNoAxesCombined } from 'lucide-react'
 import { rupees } from '@dinebridge/ui/money'
-import ReportCharts from './ReportCharts'
+import { dateLabel, hourLabel, number, show, WEEKDAYS, type ReportRow as Row } from './format'
+import MenuMap from './MenuMap'
+import ReportCharts, { dishName } from './ReportCharts'
 import { ITEM_METRICS, type ItemMetric } from './itemMetrics'
 
-type Row = Record<string, number | string | null>
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 const ITEM_COLUMNS = [
   ['billed_units', 'Billed'], ['complimentary_units', 'Complimentary'], ['net_paise', 'Net value'],
   ['credited_units', 'Credited'], ['credited_net_paise', 'Credited value'],
   ['served_units', 'Served'], ['cancelled_units', 'Cancelled'],
 ]
-const show = (field: string, value: number) => field.endsWith('_paise') ? rupees(value) : value.toLocaleString('en-IN')
 
 export function ItemsReport({ rows }: { rows: Row[] }) {
   const [selectedMetric, setMetric] = useState<ItemMetric | null>(null)
@@ -55,19 +54,20 @@ export function ItemsReport({ rows }: { rows: Row[] }) {
           {Object.entries(ITEM_METRICS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
         </Picker></label>
       </div>
-      <div className="report-item-status"><p role="status">{visible.length} of {rows.length} items · Charts and rows ranked by {ITEM_METRICS[metric].label.toLowerCase()}</p>
+      <div className="report-item-status"><p role="status">{visible.length} of {rows.length} items, ranked by {ITEM_METRICS[metric].label.toLowerCase()}</p>
         <div>{filtered && <button type="button" className="staff-secondary" onClick={() => { setFilter(''); setCategory('') }}>Clear item filters</button>}
           <button type="button" className="staff-secondary" disabled={!visible.length} onClick={downloadShown}>Export displayed items</button></div>
       </div>
     </div>
     {visible.length === 0 ? <p className="report-empty-state" role="status">No items match your search. Clear the search or choose another category.</p> : <>
     <ReportCharts name="items" rows={visible} itemMetric={metric} />
+    <MenuMap rows={visible} />
     <div className="reports-table" tabIndex={0} role="region" aria-label="Item breakdown">
       <table>
         <thead><tr><th scope="col">Item and portion</th><th scope="col">Category</th>{ITEM_COLUMNS.map(([key, label]) =>
           <th key={key} scope="col" aria-sort={key === metric ? 'descending' : undefined}>{label}</th>)}</tr></thead>
         <tbody>{visible.map(row => <tr key={row.offering_id}>
-          <th scope="row">{row.item_name} · {row.variant_name}</th><td>{row.category}</td>
+          <th scope="row">{dishName(row)}</th><td>{row.category}</td>
           {ITEM_COLUMNS.map(([key]) => <td key={key}>{show(key, Number(row[key]))}</td>)}
         </tr>)}</tbody>
         <tfoot><tr><th scope="row">{filtered ? 'Filtered total' : 'Total'}</th><td />{ITEM_COLUMNS.map(([key]) => <td key={key}>{show(key, totals[key])}</td>)}</tr></tfoot>
@@ -76,12 +76,12 @@ export function ItemsReport({ rows }: { rows: Row[] }) {
   </>
 }
 
-const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`
 const average = (row: Row) => Number(row.orders) / Number(row.business_days)
-const showAverage = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 1 })
 
 export function HoursReport({ rows, totals }: { rows: Row[]; totals: Record<string, number> }) {
-  const hours = Array.from({ length: 24 }, (_, hour) => hour)
+  const active = rows.filter(row => Number(row.orders) > 0).map(row => Number(row.hour))
+  const first = Math.min(...active)
+  const hours = active.length ? Array.from({ length: Math.max(...active) - first + 1 }, (_, index) => first + index) : []
   const bySlot = new Map(rows.map(row => [`${row.weekday}:${row.hour}`, row]))
   const peak = rows.reduce<Row | undefined>((busiest, row) => !busiest || average(row) > average(busiest) ? row : busiest, undefined)
   const busiest = peak ? average(peak) : 0
@@ -89,20 +89,21 @@ export function HoursReport({ rows, totals }: { rows: Row[]; totals: Record<stri
   return <>
     <div className="reports-totals">
       <div><span>Orders</span><strong>{totals.orders.toLocaleString('en-IN')}</strong></div>
-      <div><span>Busiest hour</span><strong>{peak && busiest > 0 ? `${WEEKDAYS[Number(peak.weekday) - 1]} ${hourLabel(Number(peak.hour))}` : '—'}</strong></div>
+      <div><span>Busiest hour</span><strong>{peak && busiest > 0 ? `${WEEKDAYS[Number(peak.weekday) - 1].slice(0, 3)} ${hourLabel(Number(peak.hour))}` : '—'}</strong></div>
       <div><span>Units ordered</span><strong>{totals.ordered_units.toLocaleString('en-IN')}</strong></div>
     </div>
     {totals.orders > 0 ? <>
-      <p className="staff-muted">Average orders per hour, grouped by the outlet’s business day. Hours use local time.</p>
+      <h3>Orders by day and hour</h3>
+      <p className="staff-muted">Average orders in each hour, from the first to the last busy one. Darker means busier.</p>
       <div className="reports-table reports-hours" tabIndex={0} role="region" aria-label="Rush hours">
         <table>
           <thead><tr><th scope="col">Business day</th>{hours.map(hour => <th key={hour} scope="col">{hourLabel(hour)}</th>)}</tr></thead>
-          <tbody>{WEEKDAYS.map((day, index) => <tr key={day}>
+          <tbody>{WEEKDAYS.map((day, index) => rows.some(row => row.weekday === index + 1) && <tr key={day}>
             <th scope="row">{day}</th>
             {hours.map(hour => {
               const row = bySlot.get(`${index + 1}:${hour}`)
               const count = row ? average(row) : 0
-              return <td key={hour} data-intensity={count ? Math.ceil(4 * count / busiest) : 0}>{row ? showAverage(count) : '—'}</td>
+              return <td key={hour} data-intensity={count ? Math.ceil(4 * count / busiest) : 0}>{count ? number(count) : ''}</td>
             })}
           </tr>)}</tbody>
         </table>
@@ -118,17 +119,16 @@ const OVERVIEW_COLUMNS = [
   ['bills', 'Bills'], ['tips_paise', 'Tips'],
 ]
 
-const HEADLINE: Record<string, typeof Clock3> = {
-  net_sales_paise: ChartNoAxesCombined, collected_paise: CircleCheck, outstanding_paise: Clock3,
-}
+const HEADLINE = ['net_sales_paise', 'collected_paise', 'outstanding_paise']
 
 type SummaryProps = { totals: Record<string, number>; comparison: Record<string, number> | null }
 function metrics({ totals, comparison }: SummaryProps, headline: boolean) {
-  return OVERVIEW_COLUMNS.filter(([key]) => Boolean(HEADLINE[key]) === headline).map(([key, label]) => {
-    const Icon = HEADLINE[key]
-    const change = comparison && totals[key] - comparison[key]
-    return <div key={key}><span>{Icon && <Icon size={17} aria-hidden />}{label}</span><strong>{show(key, totals[key])}</strong>
-      {change != null && <small>{change > 0 ? '+' : change < 0 ? '−' : ''}{show(key, Math.abs(change))} vs prior period</small>}
+  return OVERVIEW_COLUMNS.filter(([key]) => HEADLINE.includes(key) === headline).map(([key, label]) => {
+    const before = comparison?.[key]
+    const change = before != null ? totals[key] - before : null
+    const percent = change && before && before > 0 ? ` (${Math.round(Math.abs(change) / before * 100)}%)` : ''
+    return <div key={key}><span>{label}</span><strong>{show(key, totals[key])}</strong>
+      {change != null && <small>{change === 0 ? 'Same as the prior period' : `${show(key, Math.abs(change))}${percent} ${change > 0 ? 'more' : 'less'} than the prior period`}</small>}
     </div>
   })
 }
@@ -138,7 +138,7 @@ export function OverviewSummary(props: SummaryProps) {
   const average = bills > 0 && Number.isSafeInteger(issued_taxable_paise) ? Math.round(issued_taxable_paise / bills) : null
   return <div className="reports-totals report-headlines" aria-label="Outlet overview">
     {metrics(props, true)}
-    <div><span><ReceiptText size={17} aria-hidden />Average bill before tax</span><strong>{average == null ? '—' : rupees(average)}</strong><small>Before credits</small></div>
+    <div><span>Average bill before tax</span><strong>{average == null ? '—' : rupees(average)}</strong><small>Before credits</small></div>
   </div>
 }
 
@@ -154,7 +154,7 @@ export function OverviewReport({ rows, ...props }: SummaryProps & { rows: Row[] 
     <div className="reports-table" tabIndex={0} role="region" aria-label="Daily activity">
       <table>
         <thead><tr><th scope="col">Business date</th>{OVERVIEW_COLUMNS.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
-        <tbody>{rows.map(row => <tr key={row.day}><th scope="row">{row.day}</th>
+        <tbody>{rows.map(row => <tr key={row.day}><th scope="row">{dateLabel(row.day, 'weekday')}</th>
           {OVERVIEW_COLUMNS.map(([key]) => <td key={key}>{show(key, Number(row[key]))}</td>)}</tr>)}</tbody>
       </table>
     </div>

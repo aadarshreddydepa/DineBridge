@@ -7,6 +7,7 @@ export const REPORT_MODULES = [
   { id: 'hours', label: 'Rush hours', section: 'Operations', description: 'Order volume by local hour and business day.' },
   { id: 'service', label: 'Kitchen and service', section: 'Operations', description: 'Preparation, pass waits and waiter response timings.' },
   { id: 'tables', label: 'Tables', section: 'People and tables', description: 'Closed visits, paid turns and sales by table.' },
+  { id: 'guests', label: 'Guests', section: 'People and tables', description: 'How often tables order again, what they spend and which dishes go together.' },
   { id: 'staff', label: 'Staff', section: 'People and tables', description: 'Preparation, service, calls, discounts and attributed tips.' },
   { id: 'adjustments', label: 'Discounts and cancellations', section: 'People and tables', description: 'Discounts, complimentary items, credit notes and cancellations.' },
 ] as const

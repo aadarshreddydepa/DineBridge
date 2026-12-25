@@ -1,6 +1,6 @@
 import { rupees } from '@dinebridge/ui/money'
+import { dateLabel, type ReportRow } from './format'
 
-export type ReportRow = Record<string, number | string | null>
 type Totals = Record<string, number | null>
 type Column = readonly [field: string, label: string]
 export const DETAILED_TABS = [
@@ -48,7 +48,7 @@ const ADJUSTMENT_COLUMNS = [
 
 function format(field: string, value: ReportRow[string] | undefined): string {
   if (value == null || value === '') return '—'
-  if (typeof value === 'string') return value
+  if (typeof value === 'string') return field === 'day' ? dateLabel(value, 'weekday') : value
   if (field.endsWith('_paise')) return rupees(value)
   if (field.endsWith('_seconds')) return value >= 60 ? `${Math.floor(value / 60)}m ${value % 60}s` : `${value}s`
   return value.toLocaleString('en-IN')
@@ -118,7 +118,7 @@ export default function DetailedReport({ name, rows, totals, adjustmentTotals = 
   }
   if (!rows.length) return <p className="staff-muted">No discounts, credit notes or cancellations in this period.</p>
   const items = rows.map(row => ({ ...row, kind: ADJUSTMENT_NAMES[String(row.kind)],
-    item: [row.item_name, row.variant_name].filter(Boolean).join(' · ') }))
+    item: [row.item_name, row.variant_name].filter(Boolean).join(', ') }))
   const breakdown = Object.entries(adjustmentTotals).map(([key, values]) => ({ ...values, kind: ADJUSTMENT_NAMES[key] }))
   return <div className="reports-detail">
     <h3>Totals by type</h3>
