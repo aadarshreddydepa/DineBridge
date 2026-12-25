@@ -146,7 +146,7 @@ test('the kitchen marks food ready, it becomes one delivery: Got it, then Served
   expect((await served).postDataJSON()).toEqual({ lines: { [order.lines[0].id]: 2 } })
   await expect(now().getByTestId('task-delivery')).toHaveCount(0)
   await timed('waiter taps Served -> the guest\'s order reads Completed', () => expect(status).toHaveText('Completed', { timeout: 5_000 }))
-  await expect(kitchen.getByTestId('pass')).not.toContainText('T1')
+  await expect(kitchen.getByTestId('pass').filter({ hasText: 'T1' })).toHaveCount(0)   // the section itself goes when nothing waits
   const table = (await (await owner.request.get(`/api/v1/staff/outlets/${tenant.outlet_id}/tables`)).json()).tables.find((entry: { label: string }) => entry.label === 'T1')
   expect(table.ready_units).toBe(0)
 })

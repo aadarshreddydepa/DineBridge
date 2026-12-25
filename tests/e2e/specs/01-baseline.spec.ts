@@ -146,7 +146,7 @@ test('guest dish details fill the screen and Back preserves the menu filter', as
   const details = guest.getByRole('dialog', { name, exact: true })
   await expect(details).toBeVisible()
   await expect(details.locator('.quantity span')).toHaveText('0')
-  await expect(details.locator('.sheet-action .primary-button')).toBeDisabled()
+  await expect(details.locator('.sheet-action .primary-button')).toHaveText('Add item')
   expect(await details.boundingBox()).toMatchObject({ width: 390, height: 800 })
   await guest.goBack()
   await expect(details).toHaveCount(0)
