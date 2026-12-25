@@ -43,19 +43,31 @@ SCREEN_SETTINGS = ("service_charge_enabled", "service_charge_bp", "tip_enabled",
 
 # --- what a bill is computed from --------------------------------------------------------------
 
+# The logo a bill prints: the profile's own, else the outlet's, else the brand's.
+LOGO_KEY = """(SELECT coalesce(own.storage_key, logo.storage_key)
+    FROM outlet o JOIN brand b ON b.id = o.brand_id
+    LEFT JOIN outlet_brand_override obo ON obo.outlet_id = o.id
+    LEFT JOIN media_asset own ON own.id = {own} AND own.status = 'READY'
+    LEFT JOIN media_asset logo ON logo.id = coalesce(obo.logo_asset_id, b.logo_asset_id) AND logo.status = 'READY'
+    WHERE o.id = {outlet})"""
+
+
 def seller_of(outlet_id):
     """The outlet's legal profile as the seller of a bill, with the state's name, whether it charges
     UTGST, and the storage key of the logo a bill prints. None while the outlet has no profile."""
     return one(
-        """SELECT p.*, s.name AS state_name, s.uses_utgst, coalesce(own.storage_key, logo.storage_key) AS logo_key
-           FROM outlet_legal_profile p
-           JOIN gst_state s ON s.code = p.state_code
-           JOIN outlet o ON o.id = p.outlet_id
-           JOIN brand b ON b.id = o.brand_id
-           LEFT JOIN outlet_brand_override obo ON obo.outlet_id = o.id
-           LEFT JOIN media_asset own ON own.id = p.bill_logo_asset_id AND own.status = 'READY'
-           LEFT JOIN media_asset logo ON logo.id = coalesce(obo.logo_asset_id, b.logo_asset_id) AND logo.status = 'READY'
-           WHERE p.outlet_id = %s""", [outlet_id])
+        f"""SELECT p.*, s.name AS state_name, s.uses_utgst,
+                   {LOGO_KEY.format(own='p.bill_logo_asset_id', outlet='p.outlet_id')} AS logo_key
+            FROM outlet_legal_profile p JOIN gst_state s ON s.code = p.state_code WHERE p.outlet_id = %s""", [outlet_id])
+
+
+def _seller_columns(seller):
+    """What a bill's own row says about its seller."""
+    return {"document_type": DOCUMENT_TYPE[seller["registration_type"]],
+            "seller_registration_type": seller["registration_type"], "seller_legal_name": seller["legal_name"],
+            "seller_trade_name": seller["trade_name"], "seller_gstin": seller["gstin"],
+            "seller_fssai_number": seller["fssai_number"], "seller_state_code": seller["state_code"],
+            "uses_utgst": seller["uses_utgst"]}
 
 
 def order_lines(visit_id, default_category_id):
@@ -150,6 +162,41 @@ def figures_json(draft):
                          "value_paise": entry.adjustment.value_paise, "units": entry.adjustment.units,
                          "amount_paise": entry.amount_paise} for entry in figures.adjustments],
         **{name: getattr(figures, name) for name in integrity.MONEY}}
+
+
+SAMPLE_DISHES = (("Paneer Tikka", 2, 28900), ("Butter Naan", 3, 6000), ("Sweet Lassi", 1, 12200))
+
+
+def sample_bill(outlet_id, profile, cashier):
+    """A made-up paid bill in the shape load_bill returns, for an owner to see on paper what a
+    profile prints. profile: what config.checked_profile returns. Nothing is stored, no number is
+    used, and SAMPLE stands where the number goes."""
+    settings = one("""SELECT s.prices_include_tax, s.round_to_rupee, coalesce(c.rate_bp, 500) AS rate_bp,
+                             coalesce(c.hsn_sac, '996331') AS hsn_sac, o.timezone
+                      FROM outlet_billing_settings s JOIN outlet o ON o.id = s.outlet_id
+                      LEFT JOIN tax_category c ON c.id = s.default_tax_category_id WHERE s.outlet_id = %s""", [outlet_id])
+    seller = {**profile, **one(f"""SELECT name AS state_name, uses_utgst, {LOGO_KEY.format(own='%s', outlet='%s')} AS logo_key
+                                   FROM gst_state WHERE code = %s""",
+                               [profile["bill_logo_asset_id"], outlet_id, profile["state_code"]])}
+    figures = tax.compute(
+        [tax.Line(number, number, price, quantity, settings["rate_bp"], settings["hsn_sac"])
+         for number, (_, quantity, price) in enumerate(SAMPLE_DISHES, start=1)], [],
+        tax.Settings(settings["prices_include_tax"], settings["round_to_rupee"]),
+        tax.Seller(seller["registration_type"], seller["uses_utgst"]))
+    now = clock()
+    return {
+        "bill": {**_seller_columns(seller), "status": "PAID", "invoice_number": "SAMPLE", "table_label": "T4",
+                 "issued_at": now, "paid_at": now, "buyer_name": None, "buyer_gstin": None, "buyer_address": None,
+                 "prices_include_tax": figures.prices_include_tax, "template_version": TEMPLATE_VERSION,
+                 "seller_snapshot": {**{key: seller[key] for key in SNAPSHOT_KEYS}, "logo_key": seller["logo_key"]},
+                 **{name: getattr(figures, name) for name in integrity.MONEY}},
+        "lines": [{**asdict(line), "item_name": dish[0], "variant_name": "Regular", "modifiers_text": ""}
+                  for line, dish in zip(figures.lines, SAMPLE_DISHES)],
+        "groups": [asdict(group) for group in figures.groups], "adjustments": [],
+        "payments": [{"id": 1, "method": "CASH", "amount_paise": figures.total_paise, "reference": "",
+                      "reverses_payment_id": None, "credit_note_id": None}],
+        "credit_note": None, "replaces_invoice_number": None, "timezone": settings["timezone"],
+        "issued_by_name": (cashier.split() or [""])[0][:40]}
 
 
 # --- reading a stored bill ---------------------------------------------------------------------
@@ -507,14 +554,11 @@ def issue(visit_id, actor_id, expected_total_paise, buyer=None):
         bill = {
             "id": bill_id, **scope, "visit_id": visit_id, "sequence_in_visit": earlier["n"] + 1,
             "replaces_bill_id": earlier["last"], "table_label": outlet["label"],
-            "document_type": DOCUMENT_TYPE[seller["registration_type"]], "series_id": series_id, "serial_no": serial,
+            **_seller_columns(seller), "series_id": series_id, "serial_no": serial,
             "invoice_number": number, "fy_start_year": fy, "issuer_key": issuer_key, "issued_at": issued_at,
             "issued_by_id": actor_id,
             "business_date": one("SELECT outlet_business_date(%s, %s) AS day", [target["outlet_id"], issued_at])["day"],
-            "seller_registration_type": seller["registration_type"], "seller_legal_name": seller["legal_name"],
-            "seller_trade_name": seller["trade_name"], "seller_gstin": seller["gstin"],
-            "seller_fssai_number": seller["fssai_number"], "seller_state_code": seller["state_code"],
-            "uses_utgst": seller["uses_utgst"], "seller_snapshot": Jsonb(snapshot),
+            "seller_snapshot": Jsonb(snapshot),
             "buyer_name": buyer.get("name") or None, "buyer_gstin": buyer.get("gstin") or None,
             "buyer_address": buyer.get("address") or None,
             "prices_include_tax": figures.prices_include_tax, "round_to_rupee": figures.round_to_rupee,

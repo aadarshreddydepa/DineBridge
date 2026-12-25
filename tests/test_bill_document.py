@@ -16,7 +16,7 @@ from api.billing import document, numbering, service
 from api.db import execute, one
 from api.security import limits
 from tests.billing import GSTIN, enable_billing, issue, pay, served_visit
-from tests.factory import member, set_ctx, staff_client
+from tests.factory import member, post, set_ctx, staff_client
 
 COMPOSITION = "composition taxable person, not eligible to collect tax on supplies"
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -442,6 +442,38 @@ def test_an_issued_bill_prints_the_same_after_everything_it_was_made_from_has_ch
     assert service.load_bill(bill_id) == before[0]
     after = text_of(owner.get(pdf_url(bill_id, "A4")).content)
     assert after == before[1] and "Renamed" not in after and "T99" not in after and "New footer" not in after
+
+
+def test_an_owner_sees_a_profile_on_paper_before_saving_it(alpha):
+    owner = staff_client(alpha.owner_email)
+    url = f"/api/v1/staff/outlets/{alpha.outlet_id}/legal-profile"
+    typed = {"registration_type": "REGULAR", "legal_name": "Sample Foods LLP", "trade_name": "The Copper Pot",
+             "gstin": GSTIN, "fssai_number": "12345678901234", "address_line1": "4 Lake Road", "city": "Bengaluru",
+             "state_code": "29", "pincode": "560001", "bill_footer": "See you soon", "bill_words": {"total": "Amount to pay"}}
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    counted = """SELECT (SELECT count(*) FROM bill) AS bills, (SELECT count(*) FROM invoice_series) AS series,
+                        (SELECT count(*) FROM audit_event) AS audits, (SELECT count(*) FROM domain_event) AS events"""
+    before, saved = one(counted), owner.get(url).json()["profile"]
+
+    for template, width_mm in (("THERMAL_80", 80), ("A4", 210)):
+        response = post(owner, f"{url}/preview?template={template}", typed)
+        assert response.status_code == 200 and response["Content-Type"] == "application/pdf", response.content
+        page = pypdf.PdfReader(io.BytesIO(response.content)).pages[0]
+        assert abs(float(page.mediabox.width) / 72 * 25.4 - width_mm) < 1
+        text = text_of(response.content)
+        for words in ("The Copper Pot", "Tax Invoice", "SAMPLE", "See you soon", "Amount to pay", "CGST @ 2.5%", "924.00"):
+            assert words in text, (template, words)
+    untaxed_seller = text_of(post(owner, f"{url}/preview?template=A4", {**typed, "registration_type": "COMPOSITION"}).content)
+    assert COMPOSITION in untaxed_seller and "880.00" in untaxed_seller and "CGST" not in untaxed_seller
+
+    refused = post(owner, f"{url}/preview", {**typed, "gstin": GSTIN[:-1] + "X"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "INVALID_GSTIN")
+    _, manager = member(alpha, "MANAGER", "meera")
+    assert post(manager, f"{url}/preview", typed).status_code == 403
+    set_ctx(alpha.tenant_id, alpha.owner_id)
+    assert owner.get(url).json()["profile"] == saved
+    after = one(counted)
+    assert {key: after[key] for key in ("bills", "series", "events")} == {key: before[key] for key in ("bills", "series", "events")}
 
 
 def test_every_role_of_the_outlet_reads_the_pdf_and_nobody_else(alpha, beta):

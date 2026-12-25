@@ -101,6 +101,8 @@ Menu photo routes for owners/managers: `GET`/`POST /api/v1/staff/items/{id}/imag
 
 `PUT /api/v1/staff/outlets/{id}/legal-profile` (owners) also takes the restaurant's own lines and words for its bills: `bill_header`, `bill_footer`, and `bill_words`, an object with any of `table`, `subtotal`, `total` and `paid`, each up to 24 characters. A blank or missing word keeps the usual one. Document titles, GST lines and numbers cannot be changed. Every bill keeps the words, logo and `template_version` it was issued with, and its `seller` object returns them as `bill_words` and `logo_url`.
 
+`POST /api/v1/staff/outlets/{id}/legal-profile/preview?template=A4|THERMAL_80` (owners) takes the same body and answers with a PDF of a made-up bill as that profile would print it, numbered `SAMPLE`. It uses the outlet's logo, default tax rate and rounding. Nothing is saved and no bill number is used.
+
 `POST /api/v1/staff/outlets/{id}/description-draft` returns a reviewable AI suggestion when `GROQ_API_KEY` is configured.
 
 Additional staff menu routes: `PATCH`/`DELETE /api/v1/staff/items/{id}` edits or removes a dish, and `DELETE /api/v1/staff/categories/{id}` removes an empty category. `POST /api/v1/staff/outlets/{id}/tables` requires a name and `seating_capacity` from 1 to 20. `DELETE /api/v1/staff/tables/{id}` retires a table without erasing order history and revokes its QR access; an active visit must be completed first. `POST /api/v1/staff/tables/{id}/rotate-qr` replaces the table QR and immediately invalidates its old printed QR.

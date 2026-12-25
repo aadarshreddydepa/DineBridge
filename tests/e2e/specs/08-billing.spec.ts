@@ -69,6 +69,14 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   await expect(owner.getByTestId('profile-preview')).toContainText('Tax Invoice')
   await profile.getByLabel('Instead of “Total”').fill('Amount to pay')
   await expect(owner.getByTestId('profile-preview')).toContainText('Amount to pay')
+  await profile.getByTestId('see-on-paper').click()                    // the real page, before anything is saved
+  const paper = owner.getByTestId('bill-paper')
+  for (const size of ['A4 page', 'Receipt roll']) {
+    await paper.getByRole('button', { name: size }).click()
+    await expect(paper.getByRole('link', { name: 'Open to print' })).toHaveAttribute('href', /^blob:/)
+  }
+  await owner.keyboard.press('Escape')
+  await expect(profile.getByTestId('see-on-paper')).toBeFocused()
   await profile.getByTestId('save-profile').click()
   await expect(owner.locator('.staff-toast.success')).toContainText('Legal profile saved')
 

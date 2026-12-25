@@ -357,6 +357,11 @@ def render(bill_id, template="A4"):
     data = service.load_bill(bill_id)
     if data is None:
         raise DomainError("BILL_NOT_FOUND", "Bill not found.", 404)
+    return render_loaded(data, template)
+
+
+def render_loaded(data, template="A4"):
+    """PDF bytes for a load_bill-shaped dict, with the logo it names."""
     return render_data(data, template, _logo(data["bill"]["seller_snapshot"].get("logo_key")))
 
 

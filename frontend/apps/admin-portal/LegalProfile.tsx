@@ -1,8 +1,10 @@
 import Picker from '@dinebridge/ui/Picker'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { FileText } from 'lucide-react'
 import { api, type ApiError } from '@dinebridge/api-client'
 import { BILL_WORDS, type BillWord, type Certificate, type LegalProfile, type LegalProfileInput, type LegalProfileResponse, type RegistrationType } from '@dinebridge/types/billing'
 import { rupees } from '@dinebridge/ui/money'
+import BillPaper from './BillPaper'
 import { gstinProblem } from './gstin'
 import type { Outlet } from '@dinebridge/workspace/types'
 
@@ -54,6 +56,8 @@ export default function LegalProfilePanel({ outlet, outlets, logoUrl, canEdit, o
   // Someone else saved the profile meanwhile: this form's version is old until it is loaded again.
   const [stale, setStale] = useState(false)
   const [copyFrom, setCopyFrom] = useState('')
+  const [paper, setPaper] = useState<LegalProfileInput | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   // A second Enter before the form is disabled must not send a second save.
   const sending = useRef(false)
   // Only the answer for the outlet on screen, and of the latest load, is shown.
@@ -101,19 +105,19 @@ export default function LegalProfilePanel({ outlet, outlets, logoUrl, canEdit, o
       onNotify('Copied. Check every field, then save: it becomes this outlet\'s own profile.')
     } catch (failure) { onNotify((failure as Error).message, 'error') }
   }
+  const body = (): LegalProfileInput => ({
+    // The API derives PAN from the validated GSTIN for registered sellers.
+    ...form, gstin: registered ? form.gstin : null, pan: registered ? null : form.pan || null,
+    certificates: form.certificates.filter(entry => entry.label.trim() && entry.number.trim()),
+    expected_version: loaded?.profile?.version ?? null,
+  })
   async function save(event: FormEvent) {
     event.preventDefault()
     if (gstinError || sending.current) return
     sending.current = true
     setBusy(true); setError('')
-    const body: LegalProfileInput = {
-      // The API derives PAN from the validated GSTIN for registered sellers.
-      ...form, gstin: registered ? form.gstin : null, pan: registered ? null : form.pan || null,
-      certificates: form.certificates.filter(entry => entry.label.trim() && entry.number.trim()),
-      expected_version: loaded?.profile?.version ?? null,
-    }
     try {
-      show(await api.put<LegalProfileResponse>(`/api/v1/staff/outlets/${outlet.id}/legal-profile`, body))
+      show(await api.put<LegalProfileResponse>(`/api/v1/staff/outlets/${outlet.id}/legal-profile`, body()))
       onNotify('Legal profile saved. Bills issued from now on carry it.'); onSaved()
     } catch (failure) {
       // The API's own sentence: a malformed GSTIN or FSSAI number, or a profile changed by someone else.
@@ -127,7 +131,7 @@ export default function LegalProfilePanel({ outlet, outlets, logoUrl, canEdit, o
     <div className="staff-panel-head"><h2>Legal profile</h2>{loaded && !loaded.profile && <span className="staff-muted">Not completed</span>}</div>
     {!loaded && !error && <div className="staff-empty compact">Loading…</div>}
     {loaded && <div className="bs-columns">
-      <form className="staff-form bs-form" onSubmit={save}><fieldset disabled={!canEdit || busy}>
+      <form ref={formRef} className="staff-form bs-form" onSubmit={save}><fieldset disabled={!canEdit || busy}>
         {!canEdit && <p className="bs-note">Only an owner can change the legal profile.</p>}
         {canEdit && others.length > 0 && <label>Copy from another outlet<Picker value={copyFrom} onChange={event => void copy(event.target.value)} data-testid="copy-profile"><option value="">Do not copy</option>{others.map(entry => <option key={entry.id} value={entry.id}>{entry.brand_name} · {entry.name}</option>)}</Picker></label>}
         <div className="bs-choices" role="radiogroup" aria-label="GST registration">{REGISTRATION.map(option => <label key={option.value} className={form.registration_type === option.value ? 'chosen' : ''}>
@@ -164,7 +168,7 @@ export default function LegalProfilePanel({ outlet, outlets, logoUrl, canEdit, o
         {canEdit && stale && <button type="button" className="staff-secondary bs-button" onClick={load} data-testid="reload-profile">Load the saved profile (discards what is typed here)</button>}
         {canEdit && <button type="submit" className="staff-primary" disabled={busy || !!gstinError || stale} data-testid="save-profile">{busy ? 'Saving…' : 'Save legal profile'}</button>}
       </fieldset></form>
-      <aside className="bs-preview" aria-label="How a bill will look" data-testid="profile-preview">
+      <div className="bs-paper"><aside className="bs-preview" aria-label="How a bill will look" data-testid="profile-preview">
         {form.registration_type === 'COMPOSITION' && <small>composition taxable person, not eligible to collect tax on supplies</small>}
         {logoUrl && <img src={logoUrl} alt="" />}
         <strong>{form.trade_name || 'Trade name'}</strong>
@@ -180,7 +184,10 @@ export default function LegalProfilePanel({ outlet, outlets, logoUrl, canEdit, o
         <SampleBill words={form.bill_words} taxed={form.registration_type === 'REGULAR'} />
         {form.bill_footer && <footer>{form.bill_footer}</footer>}
       </aside>
+      {canEdit && <button type="button" className="staff-secondary" disabled={busy || !!gstinError} data-testid="see-on-paper"
+        onClick={() => { if (formRef.current?.reportValidity()) setPaper(body()) }}><FileText size={17} /> See it on paper</button>}</div>
     </div>}
     {!loaded && error && <div className="staff-alert error" role="alert">{error}</div>}
+    {paper && <BillPaper outletId={outlet.id} profile={paper} onClose={() => setPaper(null)} />}
   </section>
 }

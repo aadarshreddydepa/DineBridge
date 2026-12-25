@@ -79,9 +79,17 @@
 .bs-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; width: 100%; }
 @media (min-width: 1240px) {
   .bs-columns { grid-template-columns: minmax(0, 1fr) 280px; gap: 56px; }
-  .bs-preview { position: sticky; top: 16px; }
+  .bs-paper { position: sticky; top: 16px; }
 }
-@media (max-width: 1239px) { .bs-preview { order: -1; width: min(420px, 100%); } }
+@media (max-width: 1239px) { .bs-paper { order: -1; width: min(420px, 100%); } }
+.bs-paper { display: grid; gap: 14px; }
+.bill-paper { display: grid; gap: 16px; }
+.bill-paper > p { color: var(--muted); }
+.paper-sizes { display: flex; gap: 2px; width: max-content; max-width: 100%; padding: 3px; border-radius: 14px; background: var(--soft); }
+.paper-sizes button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 11px; background: none; color: var(--muted); font-weight: 600; }
+.paper-sizes button[aria-pressed=true] { background: var(--paper); color: var(--ink); box-shadow: var(--lift); }
+.paper-page { display: grid; place-items: center; height: min(62vh, 640px); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--canvas); color: var(--muted); text-align: center; }
+.paper-page iframe { width: 100%; height: 100%; border: 0; }
 @media (max-width: 600px) { .bs-row { grid-template-columns: minmax(0, 1fr); } .staff-settings .staff-primary { min-height: 48px; } }
 
 /* Games */
