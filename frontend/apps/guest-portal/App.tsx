@@ -1,7 +1,7 @@
 import { requestId } from './requestId'
 import ThemeToggle from '@dinebridge/ui/ThemeToggle'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowLeft, ArrowRight, Clock3, Coffee, Gamepad2, MapPin, ReceiptText, ShoppingBag, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Clock3, Gamepad2, ReceiptText, ShoppingBag, UtensilsCrossed } from 'lucide-react'
 import { api, ApiError, bindAccess } from '@dinebridge/api-client'
 import { useEventStream, type StreamEvent } from '@dinebridge/api-client/useEventStream'
 import { demoConfig, demoMenu } from './demo'
@@ -15,6 +15,7 @@ import GuestBillSection from './GuestBillSection'
 import TableOrders from './TableOrders'
 import GamesEntry from './GamesEntry'
 import { CartSheet, ItemSheet, MenuList, formatMoney, addToCart, cartLineKey, orderPayload } from '@dinebridge/ui/MenuBrowser'
+import './guest.css'
 
 const params = new URLSearchParams(window.location.search)
 const outletId = params.get('outlet') || ''
@@ -28,17 +29,22 @@ function readCart(storageKey: string): CartLine[] {
   } catch { return [] }
 }
 
-function Intro({ name, onClose }: { name: string; onClose: () => void }) {
+const COVER = '/images/hero.jpg'
+
+function CoverPhoto({ url }: { url: string | null }) {
+  return <img src={url || COVER} alt="" onError={event => {
+    if (event.currentTarget.getAttribute('src') !== COVER) event.currentTarget.src = COVER
+  }} />
+}
+
+function Intro({ name, cover, onClose }: { name: string; cover: string | null; onClose: () => void }) {
   return <div className="intro" role="dialog" aria-label={`Welcome to ${name}`}>
-    <div className="intro-glow" />
+    <CoverPhoto url={cover} />
     <div className="intro-content">
-      <div className="intro-mark"><UtensilsCrossed size={36} strokeWidth={1.5} /></div>
-      <span className="eyebrow light intro-step one">YOUR TABLE IS READY</span>
-      <h1 className="intro-step two">Welcome to<br /><em>{name}</em></h1>
-      <p className="intro-step three">Good food is just a tap away.</p>
-      <button className="intro-button intro-step four" onClick={onClose}>Explore the menu <ArrowRight size={17} /></button>
+      <p>Your table is ready</p>
+      <h1>{name}</h1>
+      <button className="secondary-button" onClick={onClose}>Explore the menu</button>
     </div>
-    <span className="intro-bottom">FRESHLY MADE • HAPPILY SHARED</span>
   </div>
 }
 
@@ -410,51 +416,48 @@ export default function App() {
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0)
   const waiterCall = tableView?.requests.find(request => request.kind === 'WAITER') || null
   const mustAskFirst = tableView?.visit_gate === 'STAFF_OPENS' && tableView.visit?.status !== 'OPEN' && tableView.visit?.status !== 'CHECKOUT'
-  const theme = { '--brand': config?.primary_color || '#263b32', '--accent': config?.accent_color || '#d97a55' } as CSSProperties
   const currency = config?.currency || 'INR'
-  const brandTagline = typeof config?.presentation?.tagline === 'string' ? config.presentation.tagline : 'EAT WELL. FEEL GOOD.'
-  const heroKicker = typeof config?.presentation?.hero_kicker === 'string' ? config.presentation.hero_kicker : 'THE GOOD FOOD CLUB'
-  const heroHeadline = typeof config?.presentation?.hero_headline === 'string' ? config.presentation.hero_headline : 'Stay a while.'
-  const heroEmphasis = typeof config?.presentation?.hero_emphasis === 'string' ? config.presentation.hero_emphasis : 'Eat beautifully.'
-  const heroCaption = typeof config?.presentation?.hero_caption === 'string' ? config.presentation.hero_caption : 'Fresh ingredients, thoughtful plates, and something lovely for every appetite.'
+  const cartTotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
+  // The restaurant's own words for its cover. The look around them is the same everywhere.
+  const words = (key: string, usual: string) => typeof config?.presentation?.[key] === 'string' ? config.presentation[key] as string : usual
 
-  if (!demo && !outletId) return <div className="setup-screen"><div className="setup-card"><div className="setup-icon"><UtensilsCrossed size={30} /></div><span className="eyebrow">WELCOME TO DINEBRIDGE</span><h1>Your table awaits.</h1><p>Scan the QR code on your table to open the restaurant's menu.</p><a className="primary-button" href="/demo">Preview the customer experience <ArrowRight size={18} /></a></div></div>
-  if (loading || !accessChecked) return <div className="loading-screen"><div className="loading-logo"><UtensilsCrossed size={27} /></div><p>Preparing your menu…</p><div className="loading-line" /></div>
-  if (loadError || !config || !menu) return <div className="setup-screen"><div className="setup-card"><span className="eyebrow">COULD NOT LOAD MENU</span><h1>Let's try that again.</h1><p>{loadError || 'This menu is unavailable right now.'}</p><button className="primary-button" onClick={() => window.location.reload()}>Retry <ArrowRight size={18} /></button></div></div>
+  if (!demo && !outletId) return <div className="setup-screen"><div className="setup-card"><div className="setup-icon"><UtensilsCrossed size={34} strokeWidth={1.3} /></div><h1>Your table awaits</h1><p>Scan the QR code on your table to open the restaurant's menu.</p><a className="primary-button" href="/demo">Preview the guest menu</a></div></div>
+  if (loading || !accessChecked) return <div className="loading-screen"><div className="loading-logo"><UtensilsCrossed size={30} strokeWidth={1.3} /></div><p>Preparing your menu…</p><div className="loading-line" /></div>
+  if (loadError || !config || !menu) return <div className="setup-screen"><div className="setup-card"><h1>The menu did not load</h1><p>{loadError || 'This menu is unavailable right now.'}</p><button className="primary-button" onClick={() => window.location.reload()}>Try again</button></div></div>
 
-  return <div className="app" style={theme}>
+  const notices = <>
+    {(staleMenu || (tab === 'bill' && staleBill)) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
+    {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
+    {tab === 'orders' && serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
+  </>
+
+  return <div className="app" data-tab={tab}>
     <div className="guest-content" hidden={cartOpen}>
-    {introOpen && <Intro name={config.display_name} onClose={closeIntro} />}
-    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span><span className="brand-subtitle">{brandTagline}</span></div></div><div className="header-actions"><ThemeToggle />
+    {introOpen && <Intro name={config.display_name} cover={config.hero_url} onClose={closeIntro} />}
+    <header className="site-header"><div className="header-inner"><div className="brand-lockup">{config.logo_url ? <img src={config.logo_url} alt={config.display_name} className="brand-logo" /> : <div className="brand-symbol"><UtensilsCrossed size={19} strokeWidth={1.7} /></div>}<div><span className="brand-name">{config.display_name}</span>{words('tagline', '') && <span className="brand-subtitle">{words('tagline', '')}</span>}</div></div><div className="header-actions"><ThemeToggle />
       <div className="guest-table-actions">
-        {tableLabel && <span className="table-pill"><MapPin size={14} />{tableLabel}</span>}
+        {tableLabel && <span className="table-pill">{tableLabel}</span>}
         {hasAccess && !demo && <CallWaiter request={waiterCall} sending={calling} disabled={!hasAccess} onCall={(reasons, note) => callTeam('WAITER', reasons, note)} onBill={() => void callTeam('BILL')} />}
       </div>
-      {hasAccess && <button type="button" className="header-play" onClick={() => setActiveTab('orders')}>Our table</button>}
-      {canSeeBill && <button type="button" className="header-play" onClick={() => setActiveTab('bill')}>Bill</button>}
-      {canPlay && <button type="button" className="header-play" onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={openBasket} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
+      {hasAccess && <button type="button" className="header-play" aria-current={tab === 'menu' ? 'page' : undefined} onClick={() => setActiveTab('menu')}>Menu</button>}
+      {hasAccess && <button type="button" className="header-play" aria-current={tab === 'orders' ? 'page' : undefined} onClick={() => setActiveTab('orders')}>Our table</button>}
+      {canSeeBill && <button type="button" className="header-play" aria-current={tab === 'bill' ? 'page' : undefined} onClick={() => setActiveTab('bill')}>Bill</button>}
+      {canPlay && <button type="button" className="header-play" aria-current={tab === 'games' ? 'page' : undefined} onClick={() => setActiveTab('games')}>Play</button>}<button className="header-cart" onClick={openBasket} aria-label={`Open basket with ${cartCount} items`}><ShoppingBag size={20} strokeWidth={1.8} />{cartCount > 0 && <span className="cart-badge">{cartCount}</span>}</button></div></div></header>
 
     <main className="main-shell">
-      {(staleMenu || (tab === 'bill' && staleBill)) && <div className="notice" role="status">Unable to refresh {staleMenu ? 'the menu' : 'your bill'}. Last known values shown. <button onClick={() => location.reload()}>Retry</button></div>}
-      {accessEnded && <div className="notice" role="alert" data-testid="access-ended"><Clock3 size={18} /><span>{accessEnded}</span></div>}
+      {tab !== 'menu' && notices}
       {tab === 'games' ? <GamesEntry tableView={tableView} onOpenTable={() => setActiveTab('orders')} /> : tab === 'menu' ? <>
         <section className="hero">
+          <div className="hero-photo" aria-hidden="true"><CoverPhoto url={config.hero_url} /></div>
           <div className="hero-copy">
-            <span className="hero-kicker"><span className="kicker-line" /> {heroKicker}</span>
-            <h1>{heroHeadline}<br /><em>{heroEmphasis}</em></h1>
-            <p>{heroCaption}</p>
-            <button aria-label="Explore the menu" onClick={() => document.getElementById('menu-section')?.scrollIntoView({
-              behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-            })}><span>Explore the menu</span> <ArrowRight size={16} /></button>
-          </div>
-          <div className="hero-photo" aria-hidden="true">
-            <img src={config.hero_url || '/images/hero.jpg'} alt="" onError={event => {
-              if (event.currentTarget.getAttribute('src') !== '/images/hero.jpg') event.currentTarget.src = '/images/hero.jpg'
-            }} />
-            <div className="hero-stamp"><Sparkles size={17} /> {menu.categories.length}<br />{menu.categories.length === 1 ? 'category' : 'categories'}</div>
+            {words('hero_kicker', '') && <p className="hero-kicker">{words('hero_kicker', '')}</p>}
+            <h1>{words('hero_headline', 'Stay a while.')} <span>{words('hero_emphasis', 'Eat beautifully.')}</span></h1>
+            <p>{words('hero_caption', 'Fresh ingredients, thoughtful plates, and something for every appetite.')}</p>
           </div>
         </section>
-        <section id="menu-section" className="menu-section"><div className="section-heading"><div><span className="eyebrow">THE MENU</span><h2>What sounds good?</h2></div><span className="section-squiggle">✦</span></div>{(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
+        <section id="menu-section" className="menu-section" aria-label="Menu">
+          {notices}
+          {(!menu.ordering_enabled || config.delay_message) && <div className="notice"><Clock3 size={18} /><span>{config.delay_message || menu.delay_message || 'Ordering is paused for now. You can still explore the menu.'}</span></div>}
           {menu.categories.some(group => group.items.length)
             ? <MenuList guestMenu menu={menu} currency={currency} cart={cart} onSelect={openDish}
                 basket={{ change: changeQuantity, open: openBasket, busy: submitBusy }}
@@ -464,7 +467,8 @@ export default function App() {
                 <div><strong>No dishes available yet</strong><p>Ask the team about today’s menu.</p></div>
               </div>}
         </section>
-        <section className="help-banner"><div className="help-art"><Coffee size={34} strokeWidth={1.1} /></div><div><span className="eyebrow">HERE FOR YOU</span><h3>Need a hand?</h3><p>Our team is always happy to help at your table.</p></div><button onClick={() => void callTeam('WAITER')} disabled={!hasAccess || demo || calling || !!waiterCall}>{waiterCall ? 'The team knows' : 'Call a waiter'} <ArrowRight size={17} /></button></section>{serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
+        <section className="help-banner"><div><h3>Need a hand?</h3><p>The team will come to your table.</p></div><button type="button" className="secondary-button" onClick={() => void callTeam('WAITER')} disabled={!hasAccess || demo || calling || !!waiterCall}>{waiterCall ? 'The team knows' : 'Call a waiter'}</button></section>
+        {serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
       </> : tab === 'bill' ? <section className="orders-page" data-testid="bill-page">
         <button type="button" className="back-link" onClick={() => setActiveTab('menu')}><ArrowLeft size={18} /> Back to menu</button>
         <h1>Table bill</h1>
@@ -477,7 +481,10 @@ export default function App() {
         {serviceMessage && <p className="service-message" role="status">{serviceMessage}</p>}
       </section> : <TableOrders view={tableView} loading={orderLoading} error={orderError} onBack={() => setActiveTab('menu')} />}
     </main>
-    <footer className="site-footer"><div><span className="footer-symbol"><UtensilsCrossed size={17} /></span><strong>{config.display_name}</strong><span>Good food, good company.</span></div><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
+    <footer className="site-footer"><strong>{config.display_name}</strong><small>Powered by DineBridge{config.billing?.legal && <span className="footer-legal" data-testid="legal-footer">{config.billing.legal.legal_name}{config.billing.legal.gstin ? ` · GSTIN ${config.billing.legal.gstin}` : ''} · FSSAI Lic. No. {config.billing.legal.fssai_number}</span>}</small></footer>
+    {cartCount > 0 && tab === 'menu' && <button type="button" className="basket-bar" onClick={openBasket}>
+      <span>{cartCount} {cartCount === 1 ? 'dish' : 'dishes'}</span><strong>{formatMoney(cartTotal, currency)}</strong><span>View basket <ArrowRight size={17} aria-hidden /></span>
+    </button>}
     <nav className="mobile-nav" aria-label="Main navigation">
       <button className={tab === 'menu' ? 'active' : ''} onClick={() => setActiveTab('menu')}><UtensilsCrossed size={19} /><span>Menu</span></button>
       <button className={tab === 'orders' ? 'active' : ''} onClick={() => setActiveTab('orders')}><Clock3 size={19} /><span>Our table</span></button>

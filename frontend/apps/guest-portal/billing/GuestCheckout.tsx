@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
 import { paiseFrom, percent, rupees } from '@dinebridge/ui/money'
 import { loadGateway } from '@dinebridge/api-client/razorpay'
-import './guest-checkout.css'
 
 type Checkout = { enabled: boolean; due_paise: number; available_paise: number; allow_part_payment: boolean;
   tip_enabled: boolean; tip_presets_bp: number[]; tip_max_paise: number; attempt: Attempt | null }

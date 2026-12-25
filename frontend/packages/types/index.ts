@@ -57,8 +57,6 @@ export interface Config {
   name: string
   address: string | null
   currency: string
-  primary_color: string
-  accent_color: string
   logo_url: string | null
   icon_url: string | null
   hero_url: string | null

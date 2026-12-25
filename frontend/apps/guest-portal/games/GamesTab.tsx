@@ -8,6 +8,11 @@ import { REACTIONS, type GamesSummary, type MatchView, type Side, type Signal } 
 import './games.css'
 
 const GAME_NAMES: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz', QUIZ_DUEL: 'Quiz Duel' }
+const GAME_RULES: Record<string, string> = {
+  PAIRS: 'Turn over two cards at a time and find the pairs.',
+  FOUR_IN_A_ROW: 'Two sides take turns. Line up four to win.',
+  QUICK_QUIZ: 'Fifteen seconds to answer each question.',
+}
 const ENDINGS: Record<string, string> = {
   FINISHED: '', ABANDONED: 'Everyone left the game.', EXPIRED: 'The game ran out of time.',
   VISIT_CLOSED: 'Thanks for playing!', SWITCHED_OFF: 'Games are taking a break.', STAFF_ENDED: 'The restaurant has ended this game.',
@@ -164,7 +169,11 @@ export default function GamesTab() {
       <ul className="games-players" data-testid="table-players">{summary.table.players.map(player => <li key={player.player_id}>{player.nickname}{player.player_id === me.player_id ? ' (you)' : ''}</li>)}</ul>
       {summary.catalogue.length === 0 && !duelAvailable && <p className="games-off">No games are on offer right now.</p>}
       {!!summary.catalogue.length && <div className="games-choices">
-        {summary.catalogue.map(entry => <button type="button" key={entry.game} className="games-button primary wide" data-testid={`start-${entry.game}`} disabled={busy} onClick={() => { setDismissed(''); void run(() => games.create(entry.game)) }}>Play {GAME_NAMES[entry.game] || entry.game}</button>)}
+        {summary.catalogue.map(entry => <button type="button" key={entry.game} className="games-tile" data-testid={`start-${entry.game}`} disabled={busy} onClick={() => { setDismissed(''); void run(() => games.create(entry.game)) }}>
+          <strong>{GAME_NAMES[entry.game] || entry.game}</strong>
+          <span>{GAME_RULES[entry.game]}</span>
+          <small>{entry.min} to {entry.max} players</small>
+        </button>)}
       </div>}
       {duelAvailable && <section aria-label="Quiz Duel challenges" className="games-duel-lobby">
         <h3>Quiz Duel</h3>

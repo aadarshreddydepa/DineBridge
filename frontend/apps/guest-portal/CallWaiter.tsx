@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Bell, BellRing, X } from 'lucide-react'
 import type { GuestRequest } from '@dinebridge/types'
-import './guest-table.css'
 
 const CHIPS: { reason: string; label: string }[] = [
   { reason: 'WATER', label: 'Water' }, { reason: 'CUTLERY', label: 'Cutlery' }, { reason: 'OTHER', label: 'Something else' },
@@ -44,7 +43,6 @@ export default function CallWaiter({ request, sending, disabled, onCall, onBill 
         <div className="sheet-handle" />
         <button type="button" className="sheet-close" onClick={() => setOpen(false)} aria-label="Close"><X size={20} /></button>
         <div className="sheet-body">
-          <span className="eyebrow">{answered ? 'ON THE WAY' : 'THE TEAM KNOWS'}</span>
           <h2>{answered ? `${request.acknowledged_name || 'Your waiter'} is coming to your table` : 'Someone will be with you shortly'}</h2>
           <p className="detail-description">Want to tell us what it is about? It helps us bring the right thing.</p>
           <div className="call-chips">

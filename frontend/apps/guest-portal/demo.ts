@@ -8,7 +8,7 @@ const makeItem = (id: string, name: string, description: string, dietary_type: M
 
 export const demoConfig: Config = {
   id: 'demo', display_name: 'Olive & Ember', name: 'Olive & Ember', address: 'A good meal, a little slower.', currency: 'INR',
-  primary_color: '#263b32', accent_color: '#d97a55', logo_url: null, icon_url: null, hero_url: '/images/hero.jpg',
+  logo_url: null, icon_url: null, hero_url: '/images/hero.jpg',
   ordering_enabled: true, delay_message: null, presentation: {},
 }
 
