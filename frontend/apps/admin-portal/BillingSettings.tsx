@@ -50,7 +50,7 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
     return () => { loadSeq.current += 1 }
   }, [outletId, reloadKey])
 
-  if (!loaded || !form) return <section className="staff-panel bs-panel" id="settings-billing" data-testid="billing-settings"><div className="staff-panel-head"><div><span className="staff-kicker">GST AND BILLS</span><h2>Tax and billing</h2></div></div>{error ? <div className="staff-alert error" role="alert">{error}</div> : <div className="staff-empty compact">Loading…</div>}</section>
+  if (!loaded || !form) return <section className="staff-panel bs-panel" id="settings-billing" data-testid="billing-settings"><div className="staff-panel-head"><h2>Tax and billing</h2></div>{error ? <div className="staff-alert error" role="alert">{error}</div> : <div className="staff-empty compact">Loading…</div>}</section>
 
   const set = <K extends keyof BillingSettings>(key: K, value: BillingSettings[K]) => setForm(current => current && ({ ...current, [key]: value }))
   const saved = loaded.settings
@@ -96,7 +96,7 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
   }
 
   return <section className="staff-panel bs-panel" id="settings-billing" data-testid="billing-settings">
-    <div className="staff-panel-head"><div><span className="staff-kicker">GST AND BILLS</span><h2>Tax and billing</h2></div></div>
+    <div className="staff-panel-head"><h2>Tax and billing</h2></div>
     <div className="setting-row"><span><strong>Bill from DineBridge</strong><small>{dinebridge ? 'DineBridge issues this outlet\'s bills and numbers them.' : 'Off: staff close a table with the reference of a bill made on your own system.'}</small></span>
       <div className="setting-actions"><button type="button" className="staff-setting-toggle" role="switch" aria-checked={dinebridge} aria-label="Bill from DineBridge" disabled={!canEdit || busy || stale || (!dinebridge && loaded.missing.length > 0)} onClick={switchMode} data-testid="billing-mode-switch"><span /></button></div></div>
     {loaded.missing.length > 0 && <p className="bs-note">Before accepting orders, complete the legal profile and save a default tax category.</p>}

@@ -6,6 +6,10 @@ export type AdjustmentKind = 'BILL_DISCOUNT' | 'LINE_DISCOUNT' | 'COMPLIMENTARY'
 export type PaymentMethod = 'CASH' | 'CARD_OFFLINE' | 'UPI_OFFLINE' | 'OTHER' | 'CARD_ONLINE' | 'UPI_ONLINE' | 'OTHER_ONLINE'
 export type Certificate = { label: string; number: string; valid_until?: string }
 
+// What an outlet calls four words on its bills. An absent word keeps its usual name.
+export type BillWord = 'table' | 'subtotal' | 'total' | 'paid'
+export type BillWords = Partial<Record<BillWord, string>>
+
 export type TaxCategory = { id: string; code: string; name: string; rate_bp: number; hsn_sac: string; active: boolean }
 export type GstState = { code: string; name: string; uses_utgst: boolean }
 
@@ -14,7 +18,7 @@ export type LegalProfile = {
   gstin: string | null; pan: string | null; fssai_number: string
   address_line1: string; address_line2: string; city: string; state_code: string; state_name: string; pincode: string
   phone: string; email: string; certificates: Certificate[]; bill_header: string; bill_footer: string
-  bill_logo_asset_id: string | null; serves_alcohol: boolean; version: number; updated_at: string
+  bill_words: BillWords; bill_logo_asset_id: string | null; serves_alcohol: boolean; version: number; updated_at: string
 }
 export type LegalProfileInput = Omit<LegalProfile, 'outlet_id' | 'state_name' | 'version' | 'updated_at'> & { expected_version: number | null }
 // GET and PUT /staff/outlets/{id}/legal-profile
@@ -66,6 +70,7 @@ export type Bill = Figures & {
     registration_type: RegistrationType; legal_name: string; trade_name: string; gstin: string | null; fssai_number: string
     state_code: string; state_name: string | null; address_line1: string | null; address_line2: string | null; city: string | null; pincode: string | null
     phone: string | null; email: string | null; pan: string | null; certificates: Certificate[] | null; bill_header: string | null; bill_footer: string | null
+    bill_words: BillWords | null; logo_url: string | null
   }
   buyer: { name: string | null; gstin: string | null; address: string | null }
   paid_paise: number; due_paise: number; paid_at: string | null; voided_at: string | null; void_reason?: string | null
@@ -116,4 +121,5 @@ export type PublicBilling = {
 }
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Cash', CARD_OFFLINE: 'Card machine', UPI_OFFLINE: 'UPI', OTHER: 'Other', CARD_ONLINE: 'Card online', UPI_ONLINE: 'UPI online', OTHER_ONLINE: 'Online payment' }
+export const BILL_WORDS: Record<BillWord, string> = { table: 'Table', subtotal: 'Subtotal', total: 'Total', paid: 'Paid' }
 export const DOCUMENT_TITLE: Record<Figures['document_type'], string> = { TAX_INVOICE: 'Tax Invoice', BILL_OF_SUPPLY: 'Bill of Supply', BILL: 'Bill' }

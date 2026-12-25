@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '@dinebridge/api-client'
-import './games-settings.css'
 
 type QuietHours = { days: number[]; from: string; to: string }
 type Settings = { enabled: boolean; versus_enabled: boolean; games: string[]; quiet_hours: QuietHours[]; paused_until: string | null; version: number }
