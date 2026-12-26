@@ -38,6 +38,9 @@ export function useEventStream(
     let stopped = false
 
     const close = () => { window.clearTimeout(timer); window.clearInterval(watchdog); source?.close(); source = null }
+    // Once down, it stays down until something is delivered: a notice that vanished on every retry
+    // would make the whole screen hop.
+    const connecting = () => { if (!failures) setStatus('connecting') }
     // Give up on this connection and open a new one ourselves, a little later each time.
     const retryLater = () => {
       close(); failures += 1; setStatus('down')
@@ -45,7 +48,7 @@ export function useEventStream(
     }
     function connect() {
       if (stopped || source || (pauseWhenHidden && document.hidden)) return
-      setStatus('connecting')
+      connecting()
       const stream = new EventSource(url, { withCredentials: true })
       source = stream
       lastActivity = Date.now()
@@ -70,7 +73,7 @@ export function useEventStream(
         errors += 1
         // Still CONNECTING after one error (the server ends a healthy stream every 5 minutes): the
         // browser reconnects by itself and sends Last-Event-ID.
-        if (stream.readyState !== EventSource.CLOSED && errors < 2) { setStatus('connecting'); return }
+        if (stream.readyState !== EventSource.CLOSED && errors < 2) { connecting(); return }
         // CLOSED: the server refused (signed out, too many tabs, unavailable). Or nothing has been
         // delivered between two errors: the network or a proxy is failing, and the browser would
         // retry every 3 seconds for ever. Retry ourselves, a little later each time.
