@@ -26,6 +26,17 @@ def legal_profile(request, principal, target, outlet_id):
     return Response(config.profile_response(target.tenant_id, outlet_id))
 
 
+@staff_route(["POST"], entity="outlet", roles=OWNERS, limit=limits.BILL_PDF_STAFF, pdf=True)
+def legal_profile_preview(request, principal, target, outlet_id):
+    """A made-up bill on paper, as the profile in the owner's form would print it. Saves nothing."""
+    serializer = LegalProfileInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    template = _template(request, outlet_id)
+    profile = config.checked_profile(target.tenant_id, serializer.validated_data)
+    sample = service.sample_bill(outlet_id, profile, principal.full_name)
+    return document.pdf_response(document.render_loaded(sample, template), "SAMPLE")
+
+
 @staff_route(["GET", "PATCH"], entity="outlet", limit=limits.BILLING_CONFIG)
 def billing_settings(request, principal, target, outlet_id):
     """GET: every staff role (the screens need the mode and the service charge). PATCH: the owner."""

@@ -15,14 +15,14 @@ export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) { super(message) }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, read = (response: Response): Promise<unknown> => response.json()): Promise<T> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 30000)
   let response: Response
-  let data
+  let data: any
   try {
     response = await fetch(apiUrl(path), { credentials: 'include', ...init, signal: controller.signal })
-    data = response.status === 204 ? {} : await response.json().catch(error => { if (response.ok || controller.signal.aborted) throw error; return {} })
+    data = response.status === 204 ? {} : await (response.ok ? read(response) : response.json()).catch(error => { if (response.ok || controller.signal.aborted) throw error; return {} })
   } catch {
     throw new ApiError('NETWORK_ERROR', 'Could not reach the restaurant. Check your connection and try again.', 0)
   } finally { window.clearTimeout(timer) }
@@ -43,7 +43,7 @@ export const api = {
   order: (id: string) => request<Order>(`/api/v1/orders/${id}`),
   table: () => request<TableView>(`/api/v1/table`),
   bill: () => request<GuestBill>(`/api/v1/bill`),
-  async mutate<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, idempotencyKey?: string): Promise<T> {
+  async mutate<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, idempotencyKey?: string, read?: (response: Response) => Promise<unknown>): Promise<T> {
     // Same-origin guests can reuse Django's current cookie during quantity edits.
     const cookie = !base && path === '/api/v1/basket/quote'
       ? document.cookie.match(/(?:^|; *)csrftoken=([A-Za-z0-9]+)(?:;|$)/)?.[1] : undefined
@@ -56,9 +56,11 @@ export const api = {
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify(body),
-    })
+    }, read)
   },
   post: <T>(path: string, body: unknown, idempotencyKey?: string) => api.mutate<T>('POST', path, body, idempotencyKey),
+  // For an answer that is a document, not JSON.
+  postForFile: (path: string, body: unknown) => api.mutate<Blob>('POST', path, body, undefined, response => response.blob()),
   patch: <T>(path: string, body: unknown) => api.mutate<T>('PATCH', path, body),
   put: <T>(path: string, body: unknown) => api.mutate<T>('PUT', path, body),
   async upload<T>(path: string, body: FormData): Promise<T> {

@@ -1,22 +1,46 @@
-.bill-view{border:1px solid #e3e6dc;border-radius:14px;background:#fffefa;padding:16px;font-variant-numeric:tabular-nums;color:#263b32}
-.bill-view.void{opacity:.7}
-.bill-view-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-bottom:6px}
-.bill-view-head strong{font-size:var(--text-label)}
-.bill-status{margin-left:auto;font-size:var(--text-caption);font-weight:700;border-radius:100px;padding:3px 10px;background:#f3f1eb;color:#526159}
-.bill-status.paid{background:#e2f1e6;color:#236b3c}
-.bill-status.issued{background:#fdf0d8;color:#8a5a08}
-.bill-status.void{background:#f8e3e1;color:#a2352f}
-.bill-small{margin:4px 0;font-size:var(--text-caption);color:#66736a}
-.bill-lines{margin:12px 0;border-top:1px dashed #d8dccf}
-.bill-line{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed #d8dccf;font-size:var(--text-body)}
-.bill-line small{display:block;font-size:var(--text-caption);color:#7b867d}
-.bill-totals{margin:0}
-.bill-totals>div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font-size:var(--text-body)}
-.bill-totals dt,.bill-totals dd{margin:0}
-.bill-totals dd{text-align:right;white-space:nowrap}
-.bill-totals .bill-tax{color:#526159;font-size:var(--text-body)}
-.bill-totals .bill-total{margin-top:6px;padding-top:10px;border-top:2px solid #263b32;font-size:var(--text-section);font-weight:700}
-.bill-totals .bill-due{font-weight:700;color:#a2352f}
-.bill-tenders{list-style:none;margin:12px 0 0;padding:10px 0 0;border-top:1px dashed #d8dccf}
-.bill-tenders li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:var(--text-body)}
-.bill-tenders li.struck{color:#8d968f;text-decoration:line-through}
+/* A bill looks like the slip of paper it prints as, torn edge and all. */
+.bill-view {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  width: min(440px, 100%);
+  padding: 28px 24px 36px;
+  background: var(--paper);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+}
+.bill-view.void > * { opacity: .65; }
+.bill-view > header { display: grid; justify-items: center; gap: 4px; padding-bottom: 10px; text-align: center; overflow-wrap: anywhere; }
+.bill-view > header img { min-width: 76px; max-width: 170px; height: 76px; object-fit: contain; margin-bottom: 6px; padding: 8px; border-radius: 10px; background: #fff; }
+.bill-view > header strong { font-size: var(--text-title); font-stretch: var(--wide); font-weight: 420; line-height: 1.15; }
+.bill-view > header small { display: grid; margin-top: 6px; color: var(--muted); line-height: 1.5; }
+.bill-view-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bill-view-head > strong { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; font-size: var(--text-label); overflow-wrap: anywhere; }
+.bill-view .bill-status { padding: 4px 14px; border: 1.5px solid; background: none; font-size: var(--text-body); }
+.bill-view .bill-status.paid { transform: rotate(-4deg); }
+.bill-small { color: var(--muted); font-size: var(--text-caption); }
+.bill-lines { display: grid; gap: 10px; padding: 14px 0; border-block: 1px dashed var(--line-strong); }
+.bill-line, .bill-totals > div, .bill-tenders li { display: flex; justify-content: space-between; gap: 16px; }
+.bill-line > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bill-line small { display: block; color: var(--muted); }
+.bill-totals { display: grid; gap: 6px; margin: 0; }
+.bill-totals dd { flex: none; margin: 0; text-align: right; }
+.bill-totals .bill-tax { color: var(--muted); }
+.bill-totals .bill-total { margin-top: 6px; font-size: var(--text-title); font-weight: 480; }
+.bill-totals .bill-due { color: var(--late); font-weight: 600; }
+.bill-tenders { display: grid; gap: 6px; margin: 0; padding: 14px 0 0; border-top: 1px dashed var(--line-strong); list-style: none; }
+.bill-tenders li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bill-tenders li.struck { color: var(--muted); text-decoration: line-through; }
+.bill-view > footer { padding-top: 14px; border-top: 1px dashed var(--line-strong); text-align: center; overflow-wrap: anywhere; }
+
+/* A copy by email or WhatsApp */
+.bill-receipt { display: grid; gap: 12px; }
+.bill-receipt h3 { font-size: var(--text-section); font-weight: 480; }
+.bill-receipt fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.bill-receipt label { display: grid; gap: 7px; font-weight: 600; }
+.bill-receipt input:not([type=checkbox]) { width: 100%; min-height: 48px; padding: 9px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--canvas); font-size: 1rem; font-weight: 400; }
+.bill-receipt small { color: var(--muted); }
+.bill-receipt .bill-receipt-consent { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; font-weight: 400; line-height: 1.45; }
+.bill-receipt-consent input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--action); }
+.bill-receipt [role=alert] { color: var(--late); }

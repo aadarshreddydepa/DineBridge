@@ -1,7 +1,7 @@
 {
   "name": "dinebridge-customer",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -12,8 +12,8 @@
     "build:staff": "tsc --project apps/staff-portal/tsconfig.json && vite build --mode staff"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "^5.3.1",
-    "@radix-ui/colors": "^3.0.0",
+    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@formkit/auto-animate": "^0.11.0",
     "@radix-ui/react-toggle-group": "^1.2.5",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",

@@ -4,12 +4,15 @@ import { api, apiUrl } from '@dinebridge/api-client'
 import { rupees } from '@dinebridge/ui/money'
 import { METHOD_LABEL } from '@dinebridge/types/billing'
 import { GroupOverview, HoursReport, ItemsReport, OverviewReport, OverviewSummary } from './OperatingReports'
-import DetailedReport, { isDetailed, type ReportRow } from './DetailedReport'
+import DetailedReport, { isDetailed } from './DetailedReport'
+import { dateLabel, rangeLabel, show, type ReportRow } from './format'
+import GuestReport, { type GuestFacts } from './GuestReport'
+import OverviewInsights from './OverviewInsights'
 import TaxReport, { type TaxDocument } from './TaxReport'
 import { GROUP_REPORTS, REPORT_MODULES, type ReportName, type ReportFilters } from '@dinebridge/workspace/reports/modules'
 import ReportCharts from './ReportCharts'
 import * as ToggleGroup from '@radix-ui/react-toggle-group'
-import { Download, RefreshCw, CalendarDays } from 'lucide-react'
+import { Download, RefreshCw } from 'lucide-react'
 import './reports.css'
 
 function dateStart(today: string, days: number) {
@@ -27,10 +30,10 @@ const GROUP_COLUMNS: Partial<Record<ReportName, string[][]>> = {
 }
 type DateRange = Pick<ReportFilters, 'from' | 'to' | 'grain'>
 type Values = Record<string, number>
-type Report = DateRange & {
+type Report = DateRange & Partial<GuestFacts> & {
   today: string; totals: Values; rows: ReportRow[]
   adjustment_totals?: Record<string, Values>
-  outlets?: Record<string, number | string>[]; comparison?: Values | null; documents?: TaxDocument[]; tax_totals?: Record<string, Values>
+  outlets?: Record<string, number | string>[]; comparison?: Values | null; previous?: ReportRow[]; documents?: TaxDocument[]; tax_totals?: Record<string, Values>
 }
 
 const SALES_COLUMNS = [
@@ -44,7 +47,6 @@ const SALES_COLUMNS = [
   ['net_sales_paise', 'Sales before tax'], ['collected_paise', 'Collected'], ['outstanding_paise', 'Outstanding'],
 ]
 const PAYMENT_LABELS: Record<string, string> = { PAYMENT: 'Payment', REFUND: 'Refund', REVERSAL: 'Reversal', TIP: 'Tip' }
-const show = (field: string, value: number) => field.endsWith('_paise') ? rupees(value) : value.toLocaleString('en-IN')
 
 export default function Reports({ outletId, tenantId, name, filters, onNavigate }: {
   outletId: string
@@ -61,6 +63,7 @@ export default function Reports({ outletId, tenantId, name, filters, onNavigate 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   const [refresh, setRefresh] = useState(0)
+  const [today, setToday] = useState('')
   const range = filters
   const module = REPORT_MODULES.find(module => module.id === name)!
   const path = allOutlets ? `/api/v1/staff/tenants/${tenantId}/reports/${name}`
@@ -87,6 +90,7 @@ export default function Reports({ outletId, tenantId, name, filters, onNavigate 
         today = result.today
         // The group overview returns outlet totals without daily rows.
         const report = { ...result, rows: result.rows ?? [] }
+        setToday(today)
         setResult({ path: pathWithRange, report, updated: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
         setError('')
         const priorRange = previousRange
@@ -117,73 +121,73 @@ export default function Reports({ outletId, tenantId, name, filters, onNavigate 
     onNavigate(name, { ...filters, ...draft, scope: draftScope })
   }
 
-  function resetDates() {
-    setDraft({ from: report?.today || '', to: report?.today || '', grain: 'day' })
+  // Also drops edits that were never applied, so pressing the active shortcut puts the filters back.
+  function showLast(days: number) {
+    const from = today && dateStart(today, days)
+    const grain = days === 1 ? 'day' : filters.grain
+    setDraft({ from, to: today, grain })
     setDraftScope(filters.scope)
-    onNavigate(name, { ...filters, from: '', to: '', grain: 'day' })
+    onNavigate(name, { ...filters, grain, from: days === 1 ? '' : from, to: days === 1 ? '' : today })
   }
 
   const exportLink = report && apiUrl(`${path}/export?${new URLSearchParams({ from: report.from, to: report.to, grain: report.grain })}`)
   const dirty = !busy && (draft.from !== (filters.from || report?.from || '') ||
     draft.to !== (filters.to || report?.to || '') || draft.grain !== filters.grain || draftScope !== filters.scope)
 
+  const from = filters.from || today, to = filters.to || today
+  const shortcut = [1, 7, 30].find(days => today && to === today && from === dateStart(today, days))
+  const days = report ? Math.round((Date.parse(report.to) - Date.parse(report.from)) / 864e5) + 1 : 1
+
   return <section className="staff-panel reports-panel">
     <header className="report-module-head">
-      <div><p className="report-breadcrumb">Reports <span aria-hidden="true">/</span> {allOutlets ? 'All outlets' : 'This outlet'}</p>
-        <h2>{module.label}</h2><p>{module.description}</p></div>
+      <div><h2>{module.label}</h2><p>{module.description}</p></div>
       <div className="report-header-actions">
-        <button type="button" className="staff-secondary" disabled={busy} onClick={() => { setBusy(true); setResult(null); setRefresh(value => value + 1) }}><RefreshCw size={15} aria-hidden /> Refresh report</button>
-        {exportLink && <a className="staff-secondary reports-export" href={exportLink} download><Download size={15} aria-hidden /> {name === 'items' ? 'Export full report' : 'Download CSV'}</a>}
+        <button type="button" className="staff-secondary" disabled={busy} onClick={() => { setBusy(true); setResult(null); setRefresh(value => value + 1) }}><RefreshCw size={16} aria-hidden /> Refresh report</button>
+        {exportLink && <a className="staff-secondary reports-export" href={exportLink} download><Download size={16} aria-hidden /> {name === 'items' ? 'Export full report' : 'Download CSV'}</a>}
       </div>
     </header>
-    {report?.today && <div className="report-shortcuts">
-      <span><CalendarDays size={16} aria-hidden /> {report.from === report.to ? report.from : `${report.from} – ${report.to}`}</span>
-      <ToggleGroup.Root type="single" aria-label="Quick date ranges" disabled={busy}
-        value={String([1, 7, 30].find(days => report.to === report.today && report.from === dateStart(report.today, days)) || '')}
-        onValueChange={choice => {
-          if (!choice) return
-          if (choice === '1') resetDates()
-          else onNavigate(name, { ...filters, from: dateStart(report.today, Number(choice)), to: report.today })
-        }}>
-        <ToggleGroup.Item value="1">Today</ToggleGroup.Item>
-        <ToggleGroup.Item value="7">Last 7 days</ToggleGroup.Item>
-        <ToggleGroup.Item value="30">Last 30 days</ToggleGroup.Item>
-      </ToggleGroup.Root>
-    </div>}
-    {report && name === 'overview' && !allOutlets && report.rows.length > 0 &&
-      <OverviewSummary totals={report.totals} comparison={report.comparison || null} />}
     <div className="reports-controls">
       <div className="staff-form report-module-picker">
         <label>Report<Picker value={name} onChange={event => onNavigate(event.target.value as ReportName)}>
           {REPORT_MODULES.map(module => <option key={module.id} value={module.id}>{module.label}</option>)}
         </Picker></label>
       </div>
+      <ToggleGroup.Root className="report-shortcuts" type="single" aria-label="Quick date ranges"
+        value={String(shortcut || '')} onValueChange={choice => showLast(Number(choice) || shortcut!)}>
+        <ToggleGroup.Item value="1">Today</ToggleGroup.Item>
+        <ToggleGroup.Item value="7" disabled={!today}>Last 7 days</ToggleGroup.Item>
+        <ToggleGroup.Item value="30" disabled={!today}>Last 30 days</ToggleGroup.Item>
+      </ToggleGroup.Root>
       <button type="button" className="report-filter-toggle" aria-expanded={filtersOpen} aria-controls="report-filter-form" onClick={() => setFiltersOpen(value => !value)}>
-        <strong>Filters {dirty ? '· Pending changes' : ''}</strong><span>{filtersOpen ? 'Hide' : 'Show'}</span>
+        <strong>Filters{dirty ? ', not applied yet' : ''}</strong><span>{filtersOpen ? 'Hide' : 'Show'}</span>
       </button>
       <form id="report-filter-form" data-open={filtersOpen} className="staff-form reports-filters" aria-label="Report filters" onSubmit={apply}>
-        <div className="report-filter-heading"><strong>Filter report</strong><span>{tenantId ? 'Choose your dates and scope, then apply.' : 'Choose your dates, then apply.'}</span></div>
-        {tenantId && <label className="reports-scope">Report scope<Picker value={draftScope} disabled={busy} onChange={event => setDraftScope(event.target.value as ReportFilters['scope'])}>
-          <option value="outlet">This outlet</option><option value="all" disabled={!GROUP_REPORTS.has(name)}>All outlets</option>
-        </Picker>{!GROUP_REPORTS.has(name) && <small>Available per outlet</small>}</label>}
         <label className="reports-date">From<input type="date" required disabled={busy} value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
         <label className="reports-date">To<input type="date" required disabled={busy} min={draft.from || undefined} value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
         {name === 'sales' && <label className="reports-grain">Group by<Picker value={draft.grain} onChange={event => setDraft({ ...draft, grain: event.target.value as DateRange['grain'] })}>
           <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option>
         </Picker></label>}
-        <div className="reports-actions">
-          <button type="submit" className="staff-primary" disabled={!dirty || !draft.from || !draft.to || draft.from > draft.to}>Apply filters</button>
-          <button type="button" className="staff-secondary" onClick={resetDates}>Current business day</button>
-        </div>
+        {tenantId && <label className="reports-scope">Report scope<Picker value={draftScope} disabled={busy} onChange={event => setDraftScope(event.target.value as ReportFilters['scope'])}>
+          <option value="outlet">This outlet</option><option value="all" disabled={!GROUP_REPORTS.has(name)}>{GROUP_REPORTS.has(name) ? 'All outlets' : 'All outlets (not for this report)'}</option>
+        </Picker></label>}
+        <button type="submit" className="staff-primary" disabled={!dirty || !draft.from || !draft.to || draft.from > draft.to}>Apply filters</button>
       </form>
     </div>
     {dirty && <p className="report-filter-notice" role="status">Filter changes are pending. Apply filters to update the report and CSV export.</p>}
-    {report && <p className="report-applied-range" role="status">Showing {report.from} to {report.to} · {allOutlets ? 'All outlets' : 'This outlet'} · Updated {result?.updated}</p>}
+    {report && <p className="report-applied-range" role="status"><strong>{rangeLabel(report.from, report.to)}</strong> <span>{allOutlets ? 'All outlets' : 'This outlet'}, updated {result?.updated}</span></p>}
     {busy && !report && <div className="report-loading" role="status">Loading report…</div>}
     {error && <p className="staff-alert error" role="alert">{error}</p>}
+    {report && name === 'overview' && !allOutlets && report.rows.length > 0 &&
+      <OverviewSummary totals={report.totals} comparison={report.comparison || null} />}
+    {report && (name === 'sales' || name === 'payments') && <div className="reports-totals">
+      {GROUP_COLUMNS[name]!.map(([field, label]) =>
+        <div key={field}><span>{label}</span><strong>{report.rows.length ? show(field, report.totals[field]) : '—'}</strong></div>)}
+    </div>}
     {report && <>
-      {name !== 'items' && (report.rows.length > 0 || !!report.outlets?.length) && <ReportCharts key={pathWithRange} name={name} rows={report.rows} outlets={allOutlets ? report.outlets : undefined}
-        taxTotals={report.tax_totals} adjustmentTotals={report.adjustment_totals} />}
+      {name !== 'items' && name !== 'guests' && (report.rows.length > 0 || !!report.outlets?.length) && <ReportCharts key={pathWithRange} name={name} rows={report.rows} outlets={allOutlets ? report.outlets : undefined}
+        taxTotals={report.tax_totals} adjustmentTotals={report.adjustment_totals} previous={report.previous} days={days} />}
+      {name === 'overview' && (report.rows.length > 0 || !!report.outlets?.length) &&
+        <OverviewInsights key={`${pathWithRange}:${refresh}`} root={path.replace(/\/overview$/, '')} query={String(params)} rows={report.rows} days={days} allOutlets={allOutlets} />}
       {allOutlets && name !== 'overview' && <>
         <h3>By outlet</h3>
         <GroupOverview outlets={report.outlets || []} totals={report.totals} columns={GROUP_COLUMNS[name]} title="Report by outlet" />
@@ -194,18 +198,15 @@ export default function Reports({ outletId, tenantId, name, filters, onNavigate 
         : name === 'overview' ? <OverviewReport rows={report.rows} totals={report.totals} comparison={report.comparison || null} />
         : name === 'items' ? <ItemsReport key={pathWithRange} rows={report.rows} />
         : isDetailed(name) ? <DetailedReport name={name} rows={report.rows} totals={report.totals} adjustmentTotals={report.adjustment_totals} />
+        : name === 'guests' ? <GuestReport rows={report.rows} totals={report.totals} orders_per_visit={report.orders_per_visit || []}
+          pairs={report.pairs || []} later_items={report.later_items || []} />
         : name === 'hours' ? <HoursReport rows={report.rows} totals={report.totals} /> : <>
-        <div className="reports-totals">
-          {(name === 'sales' ? [['net_sales_paise', 'Sales before tax'], ['billed_paise', 'Billed'], ['collected_paise', 'Collected'], ['outstanding_paise', 'Outstanding']]
-            : [['collected_paise', 'Collected'], ['tips_paise', 'Tips']]).map(([field, label]) =>
-            <div key={field}><span>{label}</span><strong>{report.rows.length ? show(field, report.totals[field]) : '—'}</strong></div>)}
-        </div>
         {report.rows.length === 0 ? <p className="staff-muted">No {name === 'sales' ? 'bills' : 'payments or tips'} in this period.</p> :
           <div className="reports-table" tabIndex={0} role="region" aria-label={name === 'sales' ? 'Sales breakdown' : 'Payments breakdown'}>
             {name === 'sales' ? <table>
               <thead><tr><th scope="col">Period starting</th>{SALES_COLUMNS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}</tr></thead>
               <tbody>{report.rows.map(row => <tr key={row.period}>
-                <th scope="row">{row.period}</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, Number(row[field]))}</td>)}
+                <th scope="row">{dateLabel(row.period)}</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, Number(row[field]))}</td>)}
               </tr>)}</tbody>
               <tfoot><tr><th scope="row">Total</th>{SALES_COLUMNS.map(([field]) => <td key={field}>{show(field, report.totals[field])}</td>)}</tr></tfoot>
             </table> : <table>

@@ -1,6 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TableView } from '@dinebridge/types'
-import './games-shell.css'
 
 // The games code is its own lazily loaded chunk inside its own error boundary: if it fails to
 // load or throws, this tab says so and the rest of the guest app is untouched. With games off the
@@ -45,7 +44,7 @@ export default function GamesEntry({ tableView, onOpenTable }: { tableView: Tabl
       : now.making > 0 ? `${now.making} ${now.making === 1 ? 'dish' : 'dishes'} being prepared`
         : now.served > 0 ? 'Everything ordered has been served' : 'Nothing ordered yet'
   return <div className="games-shell">
-    <button type="button" className="order-strip" data-testid="order-strip" onClick={onOpenTable}><span>{strip}</span><span className="order-strip-go">Our table ›</span></button>
+    <button type="button" className="order-strip" data-testid="order-strip" onClick={onOpenTable}><span>{strip}</span><span className="order-strip-go">Our table</span></button>
     {banner && <div className="games-banner" role="alert" data-testid="games-banner"><span>{banner}</span><button type="button" onClick={() => setBanner('')}>Keep playing</button><button type="button" onClick={() => { setBanner(''); onOpenTable() }}>See our table</button></div>}
     <Boundary><Suspense fallback={<p className="games-unavailable">Loading games…</p>}><GamesTab /></Suspense></Boundary>
   </div>

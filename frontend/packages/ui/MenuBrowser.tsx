@@ -3,7 +3,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { ArrowLeft, ArrowRight, Check, ListFilter, Clock3, Flame, Leaf, Minus, Pencil, Plus, Search, ShoppingBag, UtensilsCrossed, X } from 'lucide-react'
 import type { CartLine, Menu, MenuItem, ModifierGroup, Variant } from '@dinebridge/types'
 import ImageLightbox, { type LightboxImage } from './ImageLightbox'
-import './gallery.css'
+import './menu-browser.css'
 
 // The menu as guests browse it, shared by the guest app (App.tsx) and by staff entering an order
 // for a table (staff/StaffOrder.tsx). The basket itself belongs to whoever uses these pieces.
@@ -91,7 +91,7 @@ export function ItemSheet({ item, currency, onClose, onAdd, page }: {
       <div className="detail-image-wrap"><FoodImage key={(item.image_urls || [item.image_url])[photoIndex] || 'fallback'} item={item} url={(item.image_urls || [item.image_url])[photoIndex]} className="detail-image" /></div>
       {(item.image_urls?.length || 0) > 1 && <div className="detail-photo-strip" aria-label="Dish photos">{item.image_urls!.map((url, index) => <button key={url} className={photoIndex === index ? 'selected' : ''} onClick={() => setPhotoIndex(index)} aria-label={`Show photo ${index + 1}`}><img src={url} alt="" /></button>)}</div>}
       <div className="sheet-body">
-        <div className="detail-topline">{page ? <strong>{formatMoney(line?.unitPrice ?? (variant.price_paise + optionCost), currency)}</strong> : <span className="eyebrow">MADE FOR YOU</span>}<span className="dietary-detail"><span className={`diet-dot ${item.dietary_type.toLowerCase()}`} />{dietaryLabel(item.dietary_type)}</span></div>
+        <div className="detail-topline"><strong>{formatMoney(line?.unitPrice ?? (variant.price_paise + optionCost), currency)}</strong><span className="dietary-detail"><span className={`diet-dot ${item.dietary_type.toLowerCase()}`} />{dietaryLabel(item.dietary_type)}</span></div>
         <h2>{item.name}</h2>
         <p className="detail-description">{item.description}</p>
         {!!item.allergens.length && <p className="allergen-note">Contains: {item.allergens.join(', ')}</p>}
@@ -154,7 +154,7 @@ export function CartSheet({ cart, totals, awaitingTotal, onEdit, onBrowse, onIns
         {itemCount > 0 && <span>{itemCount} {itemCount === 1 ? 'item' : 'items'}</span>}
       </header> : docked ? <div className="cart-header"><h2>Order summary</h2><span>{itemCount} {itemCount === 1 ? 'item' : 'items'}</span></div> : <>
         <div className="sheet-handle" />
-        <div className="cart-header"><div><span className="eyebrow">ALMOST THERE</span><h2>Your order</h2></div><button className="icon-button" onClick={onClose} aria-label="Close cart"><X size={21} /></button></div>
+        <div className="cart-header"><h2>Your order</h2><button className="icon-button" onClick={onClose} aria-label="Close cart"><X size={21} /></button></div>
       </>}
       <div className="cart-body">{cart.length ? cart.map(line => <div className="cart-line" key={line.key}><div className="cart-line-image">{line.itemImage ? <img src={line.itemImage} alt="" /> : <UtensilsCrossed size={24} />}</div><div className="cart-line-main"><h3>{onInspect
           ? <button type="button" className="basket-details" disabled={busy} onClick={() => onInspect(line)}
@@ -163,7 +163,7 @@ export function CartSheet({ cart, totals, awaitingTotal, onEdit, onBrowse, onIns
           {onEdit ? <RequestButton line={line} onEdit={onEdit} disabled={busy} /> : line.notes && <small>“{line.notes}”</small>}
           <div className="cart-line-bottom"><strong>{formatMoney(line.unitPrice * line.quantity, currency)}</strong><div className="quantity small"><button disabled={busy} onClick={() => onQuantity(line.key, -1)} aria-label={`Remove one ${line.itemName}`}><Minus size={15} /></button><span>{line.quantity}</span><button disabled={busy} onClick={() => onQuantity(line.key, 1)} aria-label={`Add one ${line.itemName}`}><Plus size={15} /></button></div></div></div></div>) : docked ? <div className="empty-cart">
         <ShoppingBag size={30} aria-hidden /><h3>No items yet</h3><p>Choose a dish to start this order.</p>
-      </div> : <div className="empty-cart"><ShoppingBag size={38} strokeWidth={1.3} /><h3>Nothing in your basket yet</h3><p>Let's find something delicious.</p><button className="secondary-button" onClick={onBrowse ?? onClose}>Browse the menu</button></div>}</div>
+      </div> : <div className="empty-cart"><ShoppingBag size={38} strokeWidth={1.3} /><h3>Nothing in your basket yet</h3><p>Choose a dish from the menu to begin.</p><button className="secondary-button" onClick={onBrowse ?? onClose}>Browse the menu</button></div>}</div>
       {!!cart.length && <div className="cart-footer">{totals ?? <><div className="bill-row"><span>Subtotal</span><strong>{formatMoney(subtotal, currency)}</strong></div><p className="bill-note" data-testid="cart-tax-note">{taxNote || 'Taxes and any service charges are handled by the restaurant at billing.'}</p></>}{error && <p className="inline-error" role="alert">{error}</p>}{!hasAccess && !demoMode && <p className="inline-error">Scan your table's QR code to place this order.</p>}{demoMode && <p className="demo-note">Preview mode · orders are disabled.</p>}<button className="primary-button checkout-button" disabled={!orderingEnabled || !hasAccess || demoMode || busy || awaitingTotal} onClick={onSubmit}>{busy ? submitLabel && !standalone ? 'One moment…' : 'Placing your order…' : !orderingEnabled ? 'Ordering paused' : submitLabel || 'Place order'} <ArrowRight size={18} /></button></div>}
     </section>
   if (standalone) return panel
@@ -227,7 +227,11 @@ export function MenuList({ menu, currency, onSelect, cart, onQuickAdd, basket, g
     <div className="categories" role="group" aria-label="Menu categories" onClick={event => {
       const row = event.currentTarget
       const pill = event.target
-      if (!guestMenu || !(pill instanceof HTMLButtonElement) || row.scrollWidth <= row.clientWidth) return
+      if (!guestMenu || !(pill instanceof HTMLButtonElement)) return
+      // The row stays at the top while the dishes scroll. Choosing from it starts that list at its top.
+      const above = row.previousElementSibling?.getBoundingClientRect().bottom ?? 0
+      if (above < 0) window.scrollBy({ top: above, behavior: 'instant' })
+      if (row.scrollWidth <= row.clientWidth) return
       row.scrollBy({ left: pill.getBoundingClientRect().left - row.getBoundingClientRect().left
         + (pill.offsetWidth - row.clientWidth) / 2 })
     }}>
@@ -236,10 +240,10 @@ export function MenuList({ menu, currency, onSelect, cart, onQuickAdd, basket, g
         aria-pressed={category === group.id} onClick={() => setCategory(group.id)}>{group.name}</button>)}
     </div>
     {filtered.length ? filtered.map(group => <section className="category-block" key={group.id}>
-      <div className="category-heading"><div><span className="category-accent" /><h3>{group.name}</h3></div>
+      <div className="category-heading"><h3>{group.name}</h3>
         <span>{group.items.length} {group.items.length === 1 ? 'dish' : 'dishes'}</span>
       </div>
-      <div className="dish-grid">{group.items.map((item, index) => {
+      <div className="dish-grid">{group.items.map(item => {
         const count = quantities.get(item.id)
         const lines = count && basket ? cart?.filter(line => line.itemId === item.id) : undefined
         const single = lines?.length === 1 ? lines[0] : undefined
@@ -249,11 +253,11 @@ export function MenuList({ menu, currency, onSelect, cart, onQuickAdd, basket, g
         }
         const variant = item.variants[0]
         const quick = onQuickAdd && item.variants.length === 1 && variant.modifier_groups.every(group => group.min_choices === 0)
-        return <article className="dish-card" key={item.id} data-ordered={!!count} style={{ animationDelay: `${Math.min(index, 5) * 60}ms` }}>
+        return <article className="dish-card" key={item.id} data-ordered={!!count}>
           {item.image_url && <button type="button" className="dish-image-button"
             onClick={() => guestMenu ? onSelect(item) : setPhoto({ url: item.image_url!, alt: item.name })}
             aria-label={guestMenu ? `View details for ${item.name}` : `View photo of ${item.name}`}>
-            <FoodImage item={item} className="dish-image" /><span className="image-gloss" />
+            <FoodImage item={item} className="dish-image" />
           </button>}
           <div className="dish-content">
             <div className="dish-topline">
@@ -263,7 +267,7 @@ export function MenuList({ menu, currency, onSelect, cart, onQuickAdd, basket, g
             <h4><button className="dish-name" onClick={() => onSelect(item)}>{item.name}</button></h4>
             <p>{item.description}</p>
             <div className="dish-bottom">
-              <div>{item.variants.length > 1 && <span>FROM</span>}<strong>{formatMoney(itemPrice(item), currency)}</strong></div>
+              <div>{item.variants.length > 1 && <span>from</span>}<strong>{formatMoney(itemPrice(item), currency)}</strong></div>
               {count && basket ? <span className="dish-stepper" role="group" aria-label={`Basket quantity for ${item.name}`}>
                 <button type="button" aria-label={`Remove one ${item.name}`} disabled={basket.busy} onClick={() => adjust(-1)}><Minus size={18} /></button>
                 <output>{count}</output>

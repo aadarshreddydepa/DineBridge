@@ -1,7 +1,7 @@
 {
   "name": "dinebridge-e2e",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Browser tests of the guest menu and the staff portal against a local stack",
   "scripts": {
     "test": "playwright test",

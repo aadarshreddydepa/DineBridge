@@ -1,27 +1,30 @@
+/* One family for every screen of every restaurant. The width axis does the work a second
+   typeface would: wide and light for headings, normal for reading, narrow for dense figures. */
 @font-face {
-  font-family: 'DM Sans';
-  font-weight: 100 1000;
+  font-family: 'Anek Latin';
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
   font-display: swap;
-  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-ext-wght-normal.woff2') format('woff2');
+  src: url('@fontsource-variable/anek-latin/files/anek-latin-latin-ext-wdth-normal.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+1E00-1EFF, U+20A0-20BF;
 }
 @font-face {
-  font-family: 'DM Sans';
-  font-style: normal;
-  font-weight: 100 1000;
+  font-family: 'Anek Latin';
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
   font-display: swap;
-  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
+  src: url('@fontsource-variable/anek-latin/files/anek-latin-latin-wdth-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02DC, U+2000-206F, U+2122, U+2190-2199, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 :root {
-  --ui-font: 'DM Sans', system-ui, sans-serif;
-  --text-caption: .75rem;
-  --text-body: .875rem;
+  --ui-font: 'Anek Latin', system-ui, sans-serif;
+  --text-caption: .8125rem;
+  --text-body: .9375rem;
   --text-label: 1rem;
-  --text-section: 1.125rem;
-  --text-title: 1.375rem;
-  --text-value: 1.5rem;
-  --text-display: 2rem;
-}
-@media (max-width: 600px) {
-  :root { --text-display: 1.5rem; }
+  --text-section: 1.1875rem;
+  --text-title: 1.5rem;
+  --text-value: 1.75rem;
+  --text-display: clamp(2rem, 1.35rem + 2.6vw, 3.5rem);
+  --wide: 114%;
+  --narrow: 92%;
 }

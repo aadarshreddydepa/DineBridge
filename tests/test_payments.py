@@ -410,6 +410,7 @@ def test_a_manager_of_another_outlet_is_refused_on_every_billing_route(alpha):
     _, elsewhere = member(sibling_outlet(alpha), "MANAGER", "asha")
     outlet, visit, bill = f"/api/v1/staff/outlets/{alpha.outlet_id}", f"/api/v1/staff/visits/{order['visit_id']}", f"/api/v1/staff/bills/{bill_id}"
     routes = [("get", f"{outlet}/legal-profile"), ("put", f"{outlet}/legal-profile"),
+              ("post", f"{outlet}/legal-profile/preview"),
               ("get", f"{outlet}/billing-settings"), ("patch", f"{outlet}/billing-settings"),
               ("post", f"{outlet}/tax-categories"), ("patch", f"/api/v1/staff/tax-categories/{billing.category(alpha)}"),
               ("get", f"{visit}/bill"), ("post", f"{visit}/bill"), ("post", f"{visit}/adjustments"),
@@ -419,7 +420,7 @@ def test_a_manager_of_another_outlet_is_refused_on_every_billing_route(alpha):
     set_ctx(alpha.tenant_id, alpha.owner_id)
     before = one("""SELECT (SELECT count(*) FROM payment) AS payments, (SELECT count(*) FROM tip) AS tips,
                            (SELECT count(*) FROM audit_event) AS audits, (SELECT count(*) FROM domain_event) AS events""")
-    assert len(routes) == 15   # every route and method combination of the billing tasks so far
+    assert len(routes) == 16   # every route and method combination of the billing tasks so far
     for method, path in routes:
         response = (elsewhere.get(path) if method == "get" else
                     getattr(elsewhere, method)(path, data="{}", content_type="application/json", HTTP_IDEMPOTENCY_KEY="elsewhere-key"))

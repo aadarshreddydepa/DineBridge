@@ -47,7 +47,7 @@ test('two tables opt in, play a round, and a manager can moderate either table',
 
   await openView(manager, 'Floor')
   const panel = manager.getByRole('region', { name: 'Table games' })
-  await expect(panel).toContainText('T1 · T2 · Quiz Duel')
+  await expect(panel).toContainText('T1 and T2: Quiz Duel')
   await panel.getByRole('button', { name: 'Remove T2 from games' }).click()
   await manager.getByRole('alertdialog').getByRole('button', { name: 'Remove from games', exact: true }).click()
   await expect(first.getByTestId('result')).toContainText('The restaurant has ended this game.')

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { pick, PHONE, SELLER, billByApi, call, closeAll, expectNoProblems, expectNoSidewaysScroll, expectTapTarget, guestPage, leave, openView, orderByApi, seedTenant, serveEverything, staffPage, type Tenant } from '../support/world'
 
 // DineBridge as the outlet's billing system, through the screens: the owner switches it on, a
@@ -20,6 +20,8 @@ test.afterEach(() => { expectNoProblems() })
 test.afterAll(async () => { await closeAll() })
 
 const config = async () => (await owner.request.get(`/api/v1/outlets/${tenant.outlet_id}/config`)).json()
+const LOGO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+const loaded = (picture: Locator) => picture.evaluate(element => (element as HTMLImageElement).naturalWidth > 0)
 // The Tables screen's panel for one table, on `page`.
 async function openTable(page: Page, label: string) {
   await openView(page, 'Tables')
@@ -65,8 +67,22 @@ test('the owner completes the legal profile, chooses the tax rate and switches b
   await profile.getByTestId('profile-pincode').fill('560001')
   await expect(owner.getByTestId('profile-preview')).toContainText(`GSTIN: ${SELLER.gstin}`)
   await expect(owner.getByTestId('profile-preview')).toContainText('Tax Invoice')
+  await profile.getByLabel('Instead of “Total”').fill('Amount to pay')
+  await expect(owner.getByTestId('profile-preview')).toContainText('Amount to pay')
+  await profile.getByTestId('see-on-paper').click()                    // the real page, before anything is saved
+  const paper = owner.getByTestId('bill-paper')
+  for (const size of ['A4 page', 'Receipt roll']) {
+    await paper.getByRole('button', { name: size }).click()
+    await expect(paper.getByRole('link', { name: 'Open to print' })).toHaveAttribute('href', /^blob:/)
+  }
+  await owner.keyboard.press('Escape')
+  await expect(profile.getByTestId('see-on-paper')).toBeFocused()
   await profile.getByTestId('save-profile').click()
   await expect(owner.locator('.staff-toast.success')).toContainText('Legal profile saved')
+
+  await owner.locator('.staff-settings-links').getByText('Restaurant identity').click()
+  await owner.getByLabel('Choose a logo').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: LOGO })
+  await expect.poll(() => loaded(owner.getByAltText('Your logo'))).toBe(true)
 
   await owner.locator('.staff-settings-links').getByText('Tax and billing').click()
   const settings = owner.getByTestId('billing-settings')
@@ -94,6 +110,8 @@ test('a cashier sees the estimate, issues bill 000001, takes UPI and cash, and t
   await issueOnScreen(cashier, panel, '₹672.00')
   await expect(panel.getByTestId('bill-number')).toHaveText(/^INV\/\d{4}\/000001$/)
   await expect(panel.getByTestId('bill-title')).toHaveText('Tax Invoice')
+  await expect(panel.locator('.bill-total')).toContainText('Amount to pay')
+  await expect.poll(() => loaded(panel.locator('.bill-view > header img'))).toBe(true)
   await expect(panel.getByTestId('bill-due')).toHaveText('₹672.00')
 
   await panel.getByTestId('take-payment').click()
@@ -130,7 +148,7 @@ test('a cashier sees the estimate, issues bill 000001, takes UPI and cash, and t
   await expect(row).toContainText('Paid')
   await expect(row).toContainText('₹672.00')
   await row.click()                                                     // the paid bill, for a reprint
-  await expect(cashier.getByTestId('bill-tenders')).toContainText('UPI · UPI 4471')
+  await expect(cashier.getByTestId('bill-tenders')).toContainText('UPI, UPI 4471')
   await expect(cashier.getByTestId('bill-paid')).toHaveText('₹672.00')
   await expect(cashier.getByTestId('print-bill')).toHaveAttribute('href', /\/pdf\?template=THERMAL_80$/)
   await expect(cashier.getByTestId('download-bill')).toHaveAttribute('href', /\/pdf\?template=A4$/)

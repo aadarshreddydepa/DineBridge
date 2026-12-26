@@ -209,6 +209,18 @@ def billed_visit(r, qr_raw=None, key="bill-order"):
     return order, issue(r, order["visit_id"])
 
 
+def dish(r, name, price_paise):
+    """A new dish on the outlet's menu. Returns its offering ID."""
+    item = one("""INSERT INTO menu_item(tenant_id, brand_id, category_id, name) VALUES (%s, %s, %s, %s) RETURNING id""",
+               [r.tenant_id, r.brand_id, r.category_id, name])["id"]
+    variant = one("""INSERT INTO item_variant(tenant_id, brand_id, item_id, name)
+                     VALUES (%s, %s, %s, 'Regular') RETURNING id""", [r.tenant_id, r.brand_id, item])["id"]
+    return one("""INSERT INTO outlet_offering(tenant_id, brand_id, outlet_id, variant_id, price_paise,
+                                              estimate_max_minutes)
+                  VALUES (%s, %s, %s, %s, %s, 30) RETURNING id""",
+               [r.tenant_id, r.brand_id, r.outlet_id, variant, price_paise])["id"]
+
+
 def table_of(r, dishes, key="dishes-order"):
     """A visit ready to be billed whose one order has a line per dish: [(name, quantity, price_paise)].
     Every unit is served and the visit is in CHECKOUT. Returns {dish name: order line ID}, with the
@@ -217,15 +229,7 @@ def table_of(r, dishes, key="dishes-order"):
     set_ctx(r.tenant_id, r.owner_id)
     lines = []
     for name, quantity, price_paise in dishes:
-        item = one("""INSERT INTO menu_item(tenant_id, brand_id, category_id, name) VALUES (%s, %s, %s, %s) RETURNING id""",
-                   [r.tenant_id, r.brand_id, r.category_id, name])["id"]
-        variant = one("""INSERT INTO item_variant(tenant_id, brand_id, item_id, name)
-                         VALUES (%s, %s, %s, 'Regular') RETURNING id""", [r.tenant_id, r.brand_id, item])["id"]
-        offering = one("""INSERT INTO outlet_offering(tenant_id, brand_id, outlet_id, variant_id, price_paise,
-                                                      estimate_max_minutes)
-                          VALUES (%s, %s, %s, %s, %s, 30) RETURNING id""",
-                       [r.tenant_id, r.brand_id, r.outlet_id, variant, price_paise])["id"]
-        lines.append({"offering_id": str(offering), "quantity": quantity, "expected_version": 1,
+        lines.append({"offering_id": str(dish(r, name, price_paise)), "quantity": quantity, "expected_version": 1,
                       "expected_price_paise": price_paise, "option_ids": [], "notes": ""})
     guest = Client()
     placed = post(guest, "/api/v1/orders", {"lines": lines}, scan(guest, r), HTTP_IDEMPOTENCY_KEY=key)

@@ -10,6 +10,13 @@ class CertificateInput(serializers.Serializer):
     valid_until = serializers.DateField(required=False, allow_null=True)
 
 
+class BillWordsInput(serializers.Serializer):
+    table = serializers.CharField(max_length=24, allow_blank=True, required=False)
+    subtotal = serializers.CharField(max_length=24, allow_blank=True, required=False)
+    total = serializers.CharField(max_length=24, allow_blank=True, required=False)
+    paid = serializers.CharField(max_length=24, allow_blank=True, required=False)
+
+
 class LegalProfileInput(serializers.Serializer):
     # null or absent: the outlet has no profile yet. Otherwise the version the form was loaded with.
     expected_version = serializers.IntegerField(min_value=1, allow_null=True, required=False, default=None)
@@ -29,6 +36,8 @@ class LegalProfileInput(serializers.Serializer):
     certificates = CertificateInput(many=True, required=False, default=list)
     bill_header = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
     bill_footer = serializers.CharField(max_length=300, allow_blank=True, required=False, default="")
+    # What this outlet calls four words on its bills. Absent or blank: the usual word.
+    bill_words = BillWordsInput(required=False, default=dict)
     bill_logo_asset_id = serializers.UUIDField(allow_null=True, required=False, default=None)
     serves_alcohol = serializers.BooleanField(required=False, default=False)
 

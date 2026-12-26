@@ -10,6 +10,7 @@ import MenuStudio, { type CatalogueRow } from './MenuStudio'
 import KitchenPace from './KitchenPace'
 import Settings from './Settings'
 import GateSetting from './GateSetting'
+import Logo from './Logo'
 
 const Reports = lazy(() => import('./reports/Reports'))
 
@@ -30,15 +31,13 @@ function Administration({ workspace, user, outlet }: {
 }) {
   const { setUser, outletId, outlets, shown, setNotice, setError,
     reportRoute, navigateReport } = workspace
-  const [catalogue, setCatalogue] = useState<CatalogueRow[]>([])
+  const [catalogue, setCatalogue] = useState<CatalogueRow[] | null>(null)
   const [taxCategories, setTaxCategories] = useState<TaxCategory[]>([])
   const [defaultTaxCategoryId, setDefaultTaxCategoryId] = useState<string | null>(null)
   const [config, setConfig] = useState<Config | null>(null)
   const [busy, setBusy] = useState(false)
   const [pendingOrdering, setPendingOrdering] = useState(false)
   const [brandName, setBrandName] = useState('')
-  const [primaryColor, setPrimaryColor] = useState('#263b32')
-  const [accentColor, setAccentColor] = useState('#d97a55')
   useEffect(() => { setPendingOrdering(!!config?.ordering_enabled) }, [config?.ordering_enabled, outletId])
 
   const sequence = useRef(0)
@@ -70,11 +69,7 @@ function Administration({ workspace, user, outlet }: {
         window.location.replace('/staff')
         return
       }
-      if (!config) {
-        setBrandName(outletConfig.display_name)
-        setPrimaryColor(outletConfig.primary_color)
-        setAccentColor(outletConfig.accent_color)
-      }
+      if (!config) setBrandName(outletConfig.display_name)
       setConfig(outletConfig)
       if (shown === 'menu') {
         const data = await api.get<{ items: CatalogueRow[]; tax_categories: TaxCategory[]; default_tax_category_id: string | null }>(
@@ -99,31 +94,35 @@ function Administration({ workspace, user, outlet }: {
   }
 
   return <Workspace workspace={workspace} polling={stream === 'down'}>
-        {shown === 'menu' && <MenuStudio key={outletId} outlet={outlet} catalogue={catalogue} taxCategories={taxCategories} defaultTaxCategoryId={defaultTaxCategoryId} onChanged={() => refresh()} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
+        {shown === 'menu' && !catalogue && <p role="status">Loading your menu…</p>}
+        {shown === 'menu' && catalogue && <MenuStudio key={outletId} outlet={outlet} catalogue={catalogue} taxCategories={taxCategories} defaultTaxCategoryId={defaultTaxCategoryId} onChanged={() => refresh()} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
         {shown === 'account' && <Account outletId={outletId} userId={user.id} canManage isOwner={outlet.roles.includes('OWNER')} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)} />}
         {shown === 'reports' && <Suspense fallback={<p role="status">Loading reports…</p>}><Reports key={outletId} outletId={outletId} name={reportRoute.name} filters={reportRoute.filters} onNavigate={navigateReport}
           tenantId={user.memberships?.some(membership => membership.tenant_id === outlet.tenant_id &&
             membership.outlet_id === null && membership.role === 'OWNER') ? outlet.tenant_id : undefined} /></Suspense>}
-        {shown === 'settings' && config && <Settings user={user} outlet={outlet} outlets={outlets}
+        {shown === 'settings' && !config && <p role="status">Loading your settings…</p>}
+        {shown === 'settings' && config && <Settings user={user} outlet={outlet} outlets={outlets} logoUrl={config.logo_url}
           onChanged={() => void refresh()} onNotify={(message, kind) => kind === 'error' ? setError(message) : setNotice(message)}
           ordering={<section className="staff-panel" id="settings-ordering">
-            <div className="staff-panel-head"><div><span className="staff-kicker">CUSTOMER EXPERIENCE</span><h2>Ordering</h2></div></div>
+            <div className="staff-panel-head"><h2>Ordering</h2></div>
             <div className="setting-row"><span><strong>Accept new orders</strong><small>{config?.billing_ready === false
             ? <>Complete the <a href="#settings-legal">legal profile</a> and <a href="#settings-billing">tax settings</a> to enable ordering.</>
             : 'Guests can browse the menu even when ordering is paused.'}</small></span>
             <div className="setting-actions"><button className="staff-setting-toggle" role="switch" aria-label="Accept new orders" aria-checked={pendingOrdering} onClick={() => setPendingOrdering(!pendingOrdering)} disabled={busy || config?.billing_ready === false}><span /></button>
             <button className="staff-primary" disabled={busy || config?.billing_ready === false || pendingOrdering === !!config?.ordering_enabled} onClick={() => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { ordering_enabled: pendingOrdering }), `Ordering ${pendingOrdering ? 'enabled' : 'paused'}.`)}>Save</button></div></div>
             <KitchenPace parallelism={config?.kitchen_parallelism ?? null} unitMinutes={config?.avg_unit_minutes ?? null} busy={busy} onSave={pace => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, pace), 'Kitchen pace saved.')} />
-            <GateSetting gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} />
+            <GateSetting key={outletId} gate={config?.visit_gate || 'NONE'} busy={busy} onSave={gate => void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/ordering`, { visit_gate: gate }), 'Saved. It applies to the next visit that starts.')} />
             </section>}
           identity={<section className="staff-panel" id="settings-identity">
-            <div className="staff-panel-head"><div><span className="staff-kicker">YOUR BRAND</span><h2>Restaurant identity</h2></div></div>
-            <form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName, primary_color: primaryColor, accent_color: accentColor }), 'Branding saved.') }}>
-            <label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label><div className="staff-form-pair">
-            <label>Primary color<input type="color" value={primaryColor} onChange={event => setPrimaryColor(event.target.value)} /></label>
-            <label>Accent color<input type="color" value={accentColor} onChange={event => setAccentColor(event.target.value)} /></label></div>
-            <button className="staff-primary" disabled={busy}>Save branding</button>
+            <div className="staff-panel-head"><h2>Restaurant identity</h2></div>
+            <p className="staff-muted">Guests see this name and logo at the top of the menu.</p>
+            <form className="staff-form" onSubmit={event => { event.preventDefault(); void action(() => api.patch(`/api/v1/staff/outlets/${outletId}/branding`, { display_name: brandName }), 'Name saved.') }}>
+            <label>Display name<input value={brandName} onChange={event => setBrandName(event.target.value)} required /></label>
+            <button className="staff-primary" disabled={busy}>Save name</button>
             </form>
+            <Logo url={config?.logo_url ?? null} busy={busy}
+              onUpload={file => { const body = new FormData(); body.append('logo', file); void action(() => api.upload(`/api/v1/staff/outlets/${outletId}/logo`, body), 'Logo saved.') }}
+              onRemove={() => void action(() => api.delete(`/api/v1/staff/outlets/${outletId}/logo`), 'Logo removed.')} />
             </section>}
         />}
   </Workspace>

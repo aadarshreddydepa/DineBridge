@@ -178,7 +178,8 @@ def _overview(parameters):
         target.append({"day": row["day"], **{field: int(row[field]) for field in OVERVIEW_FIELDS}})
     totals = {field: sum(row[field] for row in current) for field in OVERVIEW_FIELDS}
     comparison = {field: sum(row[field] for row in previous) for field in OVERVIEW_FIELDS} if previous else None
-    return {"rows": current, "totals": totals, "comparison": comparison}
+    return {"rows": current, "totals": totals, "comparison": comparison,
+            "previous": [{"day": row["day"], "net_sales_paise": row["net_sales_paise"]} for row in previous]}
 
 
 _OUTLET_TOTALS = ", ".join(f"coalesce(sum(day_stats.{field}), 0) AS {field}" for field in OVERVIEW_FIELDS)

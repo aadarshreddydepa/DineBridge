@@ -2,7 +2,6 @@ import NewPassword from '@dinebridge/workspace/NewPassword'
 import { passwordChecks } from '@dinebridge/workspace/passwordRules'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@dinebridge/api-client'
-import '@dinebridge/workspace/account.css'
 
 export default function StaffSetup() {
   // Read once into state, then drop it from the address bar and this history entry so it does not linger there.
@@ -28,9 +27,8 @@ export default function StaffSetup() {
   }
 
   return <div className="setup-page"><div className="setup-card">
-    <span className="staff-kicker">DINEBRIDGE</span>
     <h1>{done ? 'Password saved' : 'Choose your password'}</h1>
-    {done ? <><p>You can now sign in to the staff portal.</p><a className="account-button" style={{ display: 'inline-grid', placeItems: 'center', textDecoration: 'none' }} href="/staff">Go to sign in</a></> :
+    {done ? <><p>You can now sign in to the staff portal.</p><a className="account-button" href="/staff">Go to sign in</a></> :
       <form className="account-stack" noValidate onSubmit={submit}>
         <NewPassword value={password} onChange={setPassword} checks={checks} />
         <label>Repeat password<input type="password" autoComplete="new-password" required

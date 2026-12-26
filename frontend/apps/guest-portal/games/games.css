@@ -1,50 +1,54 @@
 /* The Play tab. HTML and CSS only; every control is at least 44 px high. */
-.games-page{max-width:560px;margin:auto;padding:24px 0 30px}
-.games-page h1{font-size:var(--text-title);margin-bottom:10px}
-.games-page h2{font-size:var(--text-section);margin:18px 0 8px}
-.games-off{background:#fffefb;border:1px solid #ebe8df;border-radius:12px;padding:18px;font-size:var(--text-body);color:#526159}
-.games-me p{margin:0 0 4px;font-size:var(--text-body)}
-.games-fineprint{font-size:var(--text-caption);color:#89938b}
-.games-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.games-button{min-height:44px;min-width:44px;padding:0 16px;border-radius:10px;border:1px solid var(--brand);background:#fffefb;color:var(--brand);font-size:var(--text-body);font-weight:700}
-.games-button.primary{background:var(--brand);color:#fff}
-.games-button.wide{width:100%;min-height:52px;font-size:var(--text-body)}
-.games-button.small{margin-left:8px}
-.games-choices{display:grid;gap:8px}
-.games-button.reaction{font-size:var(--text-title);padding:0 10px;border-color:#ebe8df}
-.games-name-form label{display:block;font-size:var(--text-caption);font-weight:700;margin-bottom:6px}
-.games-name-form input{width:100%;min-height:44px;padding:0 12px;border:1px solid #cfd4cc;border-radius:10px;font-size:var(--text-label)}
-.games-error{color:#a23c2a;font-size:var(--text-body);margin:8px 0}
-.games-players,.games-scores{list-style:none;margin:0 0 12px;padding:0}
-.games-players li,.games-scores li{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px;padding:6px 12px;border-radius:10px;background:#fffefb;border:1px solid #ebe8df;margin-bottom:6px;font-size:var(--text-body)}
-.games-scores li.turn{border-color:var(--brand);border-width:2px}
-.games-scores li span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
-.games-reaction{font-size:var(--text-title)}
-.games-turn{font-size:var(--text-body);margin:8px 0}
-.pairs-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 14px}
-.pairs-card{aspect-ratio:1;min-height:44px;min-width:44px;border-radius:12px;border:2px solid var(--brand);background:var(--brand);color:#fff;font-size:var(--text-title);display:grid;place-items:center;padding:0;transition:transform .15s}
-.pairs-card:disabled{opacity:1;cursor:default}
-.pairs-card.down:not(:disabled):active{transform:scale(.95)}
-.pairs-card.open{background:#fffefb;color:inherit}
-.pairs-card.matched{background:#eef3ea;border-style:dashed;color:inherit}
-.pairs-board[data-my-turn="0"] .pairs-card.down{opacity:.72}
-.games-result{background:#fffefb;border:1px solid #ebe8df;border-radius:12px;padding:16px;margin-top:10px}
-/* The shell around the lazily loaded tab: the order strip and the banner over the game. */
-@media(prefers-reduced-motion:reduce){.pairs-card{transition:none}}
-.four-columns { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.games-page { max-width: 600px; margin: 0 auto; padding: 28px 0; }
+.games-page h1 { margin-bottom: 12px; font-size: var(--text-display); font-weight: 350; line-height: 1.05; }
+.games-page h2 { margin: 30px 0 12px; font-size: var(--text-title); }
+.games-page h3 { margin: 8px 0; font-size: var(--text-section); font-weight: 480; }
+.games-off, .games-result { padding: 20px; border-radius: var(--radius-card); background: var(--soft); }
+.games-result { margin-top: 16px; }
+.games-result p { font-size: var(--text-section); }
+.games-fineprint { margin-top: 6px; color: var(--muted); font-size: var(--text-caption); }
+.games-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
+.games-button.small { min-height: 44px; margin-left: 8px; padding-inline: 14px; }
+.games-button.reaction { padding: 0 11px; font-size: 1.5rem; }
+.games-choices { display: grid; gap: 10px; }
+.games-tile { display: grid; align-content: start; gap: 6px; padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--paper); color: var(--ink); text-align: start; transition: border-color .2s, background .2s; }
+.games-tile:hover:not(:disabled) { border-color: var(--gilt); }
+.games-tile:active:not(:disabled) { background: var(--soft); }
+.games-tile:disabled { opacity: .55; }
+.games-tile strong { font-size: var(--text-title); font-stretch: var(--wide); font-weight: 380; }
+.games-tile span { color: var(--muted); }
+.games-tile small { margin-top: auto; padding-top: 6px; color: var(--highlight); font-weight: 600; }
+@media (min-width: 601px) { .games-choices { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; } }
+.games-name-form label { display: block; margin-bottom: 8px; font-weight: 600; }
+.games-error { margin: 10px 0; color: var(--late); }
+.games-players, .games-scores { margin: 0 0 14px; padding: 0; list-style: none; }
+.games-players li, .games-scores li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.games-scores li { font-variant-numeric: tabular-nums; }
+.games-scores li.turn { border-bottom: 2px solid var(--gilt); font-weight: 600; }
+.games-scores li span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.games-scores small { display: block; color: var(--muted); font-weight: 400; }
+.games-reaction { font-size: 1.5rem; }
+.games-turn { margin: 12px 0; }
+.pairs-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 18px; }
+.pairs-card { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; aspect-ratio: 4 / 5; border: 1px solid var(--action); border-radius: 14px; background: var(--action); color: var(--on-action); font-size: 1.625rem; transition: transform .2s var(--ease); }
+.pairs-card.down:not(:disabled):active { transform: scale(.95); }
+.pairs-card.open { border-color: var(--gilt); background: var(--paper); }
+.pairs-card.matched { border-color: transparent; background: var(--soft); }
+.pairs-board[data-my-turn='0'] .pairs-card.down { opacity: .65; }
+.four-columns { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
 .four-columns .games-button { flex: 1 0 44px; padding: 0; }
-.four-game table { table-layout: fixed; border-spacing: 4px; width: 100%; text-align: center; }
-.four-game td { background: #ebe8df; border-radius: 50%; padding: 3px; }
-.four-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; background: #fffefb; }
-.four-cell.filled { background: var(--brand); }
-.four-cell.ring { border: 3px solid var(--brand); }
+.four-game table { width: 100%; padding: 6px; table-layout: fixed; border-spacing: 5px; border-radius: var(--radius-card); background: var(--soft); text-align: center; }
+.four-game th { color: var(--muted); font-size: var(--text-caption); font-weight: 500; }
+.four-game td { padding: 0; }
+.four-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; background: var(--paper); }
+.four-cell.filled { background: var(--action); }
+.four-cell.ring { border: 5px solid var(--gilt); }
 .quiz-question { padding: 14px 0; }
-.quiz-meta { display: flex; justify-content: space-between; gap: 8px; }
-.quiz-options { display: grid; gap: 8px; margin: 10px 0; }
-.quiz-options button { text-align: start; white-space: normal; }
-.quiz-options [aria-pressed="true"] { border: 2px solid var(--brand); }
-.games-duel-lobby { display: grid; gap: .75rem; margin-top: 1rem; }
-.games-duel-challenge { padding-block: .75rem; border-top: 1px solid var(--border, #e2e2e2); }
-.games-duel-challenge p { margin: 0 0 .5rem; }
-.quiz-question .games-scores small { display: block; margin-top: .2rem; }
-.quiz-team-answers { margin: .25rem 0; padding-inline-start: 1.25rem; }
+.quiz-meta { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.quiz-options { display: grid; gap: 10px; margin: 16px 0; }
+.quiz-options button { justify-content: flex-start; min-height: 54px; text-align: start; }
+.quiz-options [aria-pressed=true] { border-color: var(--highlight); background: var(--selection); color: var(--highlight); }
+.games-duel-lobby { display: grid; justify-items: start; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.games-duel-challenge { width: 100%; padding-top: 14px; border-top: 1px solid var(--line); }
+.quiz-team-answers { margin: 6px 0; padding-inline-start: 20px; }
+@media (prefers-reduced-motion: reduce) { .pairs-card { transition: none; } }

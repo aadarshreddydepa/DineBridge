@@ -14,7 +14,7 @@ from api.services import append_event, audit
 
 PROFILE_FIELDS = ("registration_type", "legal_name", "trade_name", "gstin", "pan", "fssai_number",
                   "address_line1", "address_line2", "city", "state_code", "pincode", "phone", "email",
-                  "certificates", "bill_header", "bill_footer", "bill_logo_asset_id", "serves_alcohol")
+                  "certificates", "bill_header", "bill_footer", "bill_words", "bill_logo_asset_id", "serves_alcohol")
 SETTINGS_FIELDS = ("billing_mode", "prices_include_tax", "default_tax_category_id", "round_to_rupee",
                    "service_charge_enabled", "service_charge_bp", "tip_enabled", "cashier_discount_limit_bp",
                    "invoice_prefix", "credit_note_prefix", "einvoice_applicable", "default_bill_template",
@@ -57,10 +57,10 @@ def profile_response(tenant_id, outlet_id):
             "suggested_legal_name": one("SELECT legal_name FROM tenant WHERE id = %s", [tenant_id])["legal_name"]}
 
 
-def save_legal_profile(tenant_id, outlet_id, actor_id, data):
-    """Create or replace the outlet's legal profile. data: LegalProfileInput.validated_data."""
+def checked_profile(tenant_id, data):
+    """The profile's fields as they would be stored, or the reason they cannot be.
+    data: LegalProfileInput.validated_data."""
     data = dict(data)
-    expected = data.pop("expected_version", None)
     if data["registration_type"] == "UNREGISTERED":
         if data.get("gstin"):
             raise DomainError("INVALID_GSTIN", "An unregistered seller has no GSTIN. Remove it or change the registration type.", 422)
@@ -78,7 +78,15 @@ def save_legal_profile(tenant_id, outlet_id, actor_id, data):
         raise DomainError("INVALID_ASSET", "The bill logo must be a ready image of this restaurant.", 422)
     certificates = [{key: str(value) for key, value in entry.items() if value not in (None, "")}
                     for entry in data.get("certificates") or []]
-    values = {**{field: data.get(field) for field in PROFILE_FIELDS}, "certificates": Jsonb(certificates)}
+    words = {key: word for key, word in (data.get("bill_words") or {}).items() if word}
+    return {**{field: data.get(field) for field in PROFILE_FIELDS}, "certificates": certificates, "bill_words": words}
+
+
+def save_legal_profile(tenant_id, outlet_id, actor_id, data):
+    """Create or replace the outlet's legal profile. data: LegalProfileInput.validated_data."""
+    expected = data.get("expected_version")
+    values = checked_profile(tenant_id, data)
+    values.update({field: Jsonb(values[field]) for field in ("certificates", "bill_words")})
     with transaction.atomic():
         _lock_outlet_config(outlet_id)
         current = one("SELECT * FROM outlet_legal_profile WHERE outlet_id = %s FOR UPDATE", [outlet_id])

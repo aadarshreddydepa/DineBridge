@@ -1,7 +1,6 @@
 import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '@dinebridge/api-client'
-import './games-panel.css'
 
 const LABELS: Record<string, string> = { PAIRS: 'Pairs', FOUR_IN_A_ROW: 'Four in a Row', QUICK_QUIZ: 'Quick Quiz', QUIZ_DUEL: 'Quiz Duel' }
 
@@ -52,7 +51,7 @@ export default function GamesPanel({ outletId, canManage, eventVersion }: {
     {state?.live_available === false && <p role="status">Live games are temporarily unavailable.</p>}
     {state?.live_available && (state.live?.length ? <ul>
       {state.live.map(match => <li key={match.match_id}>
-        <div><strong>{match.tables.join(' · ')} · {LABELS[match.game] || match.game}</strong>
+        <div><strong>{match.tables.join(' and ')}: {LABELS[match.game] || match.game}</strong>
           <div>{match.players.join(', ')}</div>
           <small>{match.status === 'PAUSED' ? 'Paused' : match.started_at
             ? `Started at ${new Date(match.started_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
@@ -69,7 +68,7 @@ export default function GamesPanel({ outletId, canManage, eventVersion }: {
       </li>)}
     </ul> : <p className="staff-muted">No live games.</p>)}
     {!!Object.keys(state?.counts_30d || {}).length && <p className="staff-muted">
-      Last 30 days: {Object.entries(state?.counts_30d || {}).map(([game, count]) => `${LABELS[game] || game} ${count}`).join(' · ')}
+      Last 30 days: {Object.entries(state?.counts_30d || {}).map(([game, count]) => `${LABELS[game] || game} ${count}`).join(', ')}
     </p>}
   </section>
 }
