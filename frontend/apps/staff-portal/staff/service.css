@@ -26,6 +26,7 @@
 .floor .task-list { gap: 0; }
 .attention-row { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; align-items: center; gap: 6px 20px; min-height: 68px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .attention-row:first-child { border-top: 0; }
+.attention-row:has(> .person) { grid-template-columns: 44px minmax(0, 1fr) auto; }
 .attention-row > strong { font-size: var(--text-section); font-weight: 520; }
 .attention-row > .person { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--selection); color: var(--highlight); font-size: var(--text-label); }
 .attention-row > span { font-weight: 500; }
@@ -64,7 +65,7 @@
 .floor-tile.free .table-plan { color: var(--line-strong); }
 .floor-tile.free .chair { fill: none; }
 .floor-tile:is(.dining, .seated) { --state: var(--highlight); }
-.floor-tile.waiting-for-confirmation { --state: var(--warn); --tint: var(--warn-soft); }
+.floor-tile.to-confirm { --state: var(--warn); --tint: var(--warn-soft); }
 .floor-tile.calling { --state: var(--late); --tint: var(--late-soft); }
 .floor-tile.food-ready { --state: var(--good); --tint: var(--good-soft); }
 .floor-tile:is(.checkout, .bill-requested) { --state: var(--settle); --tint: var(--settle-soft); }
@@ -72,6 +73,9 @@
 .floor-grid[data-compact=true] .floor-tile { grid-template: auto / minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 4px 16px; min-height: 58px; padding: 8px 18px; border-radius: var(--radius-control); }
 .floor-grid[data-compact=true] .floor-tile strong { font-size: var(--text-section); }
 .floor-grid[data-compact=true] .tile-facts { align-self: center; padding: 0; }
+/* AutoAnimate also animates width and height, which would squash the text and re-wrap the grid halfway.
+   An important value wins over an animation, so items only move. */
+:is(.floor-grid, .kds-grid, .kds-pass ul), :is(.floor-grid, .kds-grid, .kds-pass ul) > * { width: auto !important; height: auto !important; }
 
 @container (max-width: 800px) {
   .floor-toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 200px) 130px auto; }
@@ -94,8 +98,13 @@
   .floor-grid[data-compact=true] .floor-tile { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .floor-grid[data-compact=true] .tile-facts { grid-column: 1 / -1; }
   .attention-row { grid-template-columns: 88px minmax(0, 1fr) auto; gap: 4px 14px; }
-  .floor-head { flex-wrap: nowrap; }
-  .floor-head h2 { font-size: var(--text-section); }
+  /* The page is already called Floor: the switch gets the whole row. */
+  .floor-head h2 { position: absolute; clip-path: inset(50%); }
+  .duty-switch { flex: 1; justify-content: space-between; }
+}
+@container (max-width: 340px) {
+  .floor-counts > div { padding: 0 0 0 10px; }
+  .floor-counts strong { font-size: 1.25rem; font-stretch: normal; }
 }
 .assign-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 8px 18px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: none; text-align: left; }
 .assign-option:hover { background: var(--soft); }
@@ -169,7 +178,7 @@
 .kds-stepper .tap { width: 60px; height: 60px; border-radius: 50%; font-size: var(--text-title); }
 @container (min-width: 860px) {
   .kds-layout.has-pass { grid-template-columns: minmax(0, 1fr) minmax(250px, 24cqi); }
-  .has-pass .kds-pass { padding-left: 28px; border-left: 1px solid var(--line); }
+  .has-pass .kds-pass { align-self: stretch; padding-left: 28px; border-left: 1px solid var(--line); }
   .has-pass .kds-pass ul { grid-template-columns: minmax(0, 1fr); }
 }
 @container (min-width: 701px) { .kds-head-actions .staff-muted { margin-right: 6px; } }

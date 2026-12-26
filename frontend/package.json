@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fontsource-variable/anek-latin": "^5.3.1",
+    "@formkit/auto-animate": "^0.11.0",
     "@radix-ui/react-toggle-group": "^1.2.5",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",

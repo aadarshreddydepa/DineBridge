@@ -9,7 +9,7 @@ import type { Act, FloorTable, StaffUser, Tasks } from '@dinebridge/workspace/ty
 import { firstName } from './time'
 
 export function tableState(table: FloorTable) {
-  if (table.status === 'PENDING') return 'Waiting for confirmation'
+  if (table.status === 'PENDING') return 'To confirm'
   if (table.status === 'CHECKOUT') return 'Checkout'
   if (table.open_requests > table.bill_requests) return 'Calling'
   if (table.ready_units > 0) return 'Food ready'

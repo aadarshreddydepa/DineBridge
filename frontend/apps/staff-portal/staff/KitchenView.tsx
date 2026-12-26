@@ -4,6 +4,7 @@ import { api } from '@dinebridge/api-client'
 import StaffModal from '@dinebridge/workspace/StaffModal'
 import type { Act, QueueLine, Tasks } from '@dinebridge/workspace/types'
 import { ageLabel, ageSeconds, firstName, type Urgency } from './time'
+import { useGlide } from './useGlide'
 
 type Ticket = {
   orderId: string; tableLabel: string; displayRef: string; releasedAt: string; staffOrder: boolean
@@ -51,6 +52,8 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
   const undoTimer = useRef(0)
   const pressTimer = useRef(0)
   const longPressed = useRef(false)
+  const ticketList = useGlide<HTMLDivElement>()
+  const passList = useGlide<HTMLUListElement>()
 
   // A wall screen must not go dark. The lock is lost whenever the tab is hidden, so ask again.
   useEffect(() => {
@@ -121,7 +124,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
         </button>)}
       </div>
       <div className="kds-head-actions">
-        <span className="staff-muted" data-testid="stream-status">{streamLive ? 'Live' : 'Updates every 10 seconds'}</span>
+        {streamLive && <span className="staff-muted" data-testid="stream-status">Live</span>}
         {undoable && <button type="button" className="tap kds-undo" aria-label="Undo"
           title={`Undo — ${undoable.label}`} disabled={busy} onClick={() => void undo()}>
           <Undo2 size={17} aria-hidden /><span>Undo</span>
@@ -132,7 +135,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
     <div className={deliveries.length ? "kds-layout has-pass" : "kds-layout"}>
       <section className="kds-prep" aria-label="Preparation">
         <h3>Preparation <b>{active.rows.length}</b></h3>
-    {active.rows.length ? <div className="kds-grid">{active.rows.map(ticket => {
+    {active.rows.length ? <div className="kds-grid" ref={ticketList}>{active.rows.map(ticket => {
       const startable = ticket.lines.some(line => line.queued_qty > 0)
       const { urgency, share } = ticketAge(ticket, now)
       return <article className={`kds-ticket ${urgency}`} data-testid="ticket" key={ticket.orderId}>
@@ -141,7 +144,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
           <strong className="kds-table">{ticket.tableLabel}</strong>
           <span className="kds-age"><b>{ageLabel(ageSeconds(ticket.releasedAt, now))}</b>
             <small>{urgency === 'late' ? 'Overdue' : ticket.dueAt ? `Due ${clock(ticket.dueAt)}` : urgency === 'warn' ? 'Waiting' : ''}</small></span>
-          <span className="kds-ref">Order {ticket.displayRef}
+          <span className="kds-ref">Order {ticket.displayRef.replace(`${ticket.tableLabel}-`, '')}
             {!ticket.seen && <b className="kds-tag new">New</b>}{ticket.staffOrder && <b className="kds-tag">Staff order</b>}</span>
           {!ticket.seen && <button type="button" className="kds-seen" disabled={busy}
             aria-label={`Mark ${ticket.displayRef} as seen`}
@@ -173,7 +176,7 @@ export default function KitchenView({ queue, tasks, now, busy, streamLive, alert
       </section>
     {deliveries.length > 0 && <section className="kds-pass" data-testid="pass">
       <h3>At the pass <b>{deliveries.length}</b></h3>
-      <ul>{deliveries.map(task => {
+      <ul ref={passList}>{deliveries.map(task => {
         const waited = ageSeconds(task.created_at, now)
         return <li key={task.id} className={!task.assigned_to_id && waited >= warnAfter ? 'late' : ''}>
           <strong>{task.table_label}</strong>

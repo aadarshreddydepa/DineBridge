@@ -9,6 +9,7 @@ import { escalateAfter, taskPath, taskTitle, type TaskKind } from './TaskCard'
 import { tableState } from './TableSheet'
 import type { Act, AnyTask, FloorTable, Outlet, StaffUser, Tasks } from '@dinebridge/workspace/types'
 import { ageLabel, ageSeconds, firstName } from './time'
+import { useGlide } from './useGlide'
 import { useTaskAlert } from './useTaskAlert'
 
 type Entry = { kind: TaskKind; task: AnyTask; why: string }
@@ -37,6 +38,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
   const [filter, setFilter] = useState<typeof filters[number]>('All')
   const [search, setSearch] = useState('')
   const [compact, setCompact] = useState(false)
+  const tileList = useGlide<HTMLDivElement>()
   const inUse = tables.filter(table => table.visit_id).length
   const occupancy = tables.length ? Math.round(inUse * 100 / tables.length) : 0
   const visibleTables = tables.filter(table =>
@@ -58,7 +60,10 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
   // Once per task: the sound that says "this one is now late".
   useTaskAlert(tasks ? all.filter(({ kind, task }) => task.status === 'OPEN' && ageSeconds(task.created_at, now) >= escalateAfter(kind, tasks.timings)).map(entry => entry.task.id) : null, playAlert)
 
-  const openTasksOf = (userId: string) => all.filter(entry => entry.task.assigned_to_id === userId).length
+  const openTasksOf = (userId: string) => {
+    const count = all.filter(entry => entry.task.assigned_to_id === userId).length
+    return `${count} open ${count === 1 ? 'task' : 'tasks'}`
+  }
   const assign = (entry: Entry, userId: string | null) => { setAssigning(null); void act(() => api.post(taskPath(entry.kind, entry.task.id, 'assign'), { user_id: userId }), userId ? 'Assigned.' : 'Back in the pool.') }
   async function toggleOrdering() {
     const next = !config?.ordering_enabled
@@ -129,7 +134,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
         </div>
       </div>
       {!visibleTables.length && <p className="staff-muted" role="status">{tables.length ? 'No tables match this filter.' : 'No tables have been added yet.'}</p>}
-      <div className="floor-grid" data-compact={compact} data-testid="floor-grid">{visibleTables.map(table => {
+      <div className="floor-grid" ref={tileList} data-compact={compact} data-testid="floor-grid">{visibleTables.map(table => {
         const state = tableState(table)
         const waiter = duty.find(entry => entry.user_id === table.waiter_id)
         const since = table.status === 'PENDING' ? table.started_at : table.waiting_since
@@ -138,7 +143,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
           <strong>{table.label}</strong><em>{state}</em>
           <span className="tile-facts">
             <span>{table.seating_capacity} {table.seating_capacity === 1 ? 'seat' : 'seats'}</span>
-            {waiter && <span title={dutyName(waiter)}>{initials(dutyName(waiter))}</span>}
+            {waiter && <span>{firstName(dutyName(waiter))}</span>}
             {since && <span>{ageLabel(ageSeconds(since, now))}</span>}
           </span>
         </button>
@@ -149,7 +154,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
       <h3 className="waiter-title">Team on duty</h3>
       <div className="task-list" data-testid="duty-list">{duty.map(entry => <div className="attention-row" key={entry.user_id}>
         <strong className="person">{initials(dutyName(entry))}</strong>
-        <span>{dutyName(entry)}{entry.user_id === me.id ? ' (you)' : ''}<small>{entry.table_ids.length ? tables.filter(table => entry.table_ids.includes(table.id)).map(table => table.label).join(', ') : 'No tables'}, {openTasksOf(entry.user_id)} open tasks</small></span>
+        <span>{dutyName(entry)}{entry.user_id === me.id ? ' (you)' : ''}<small>{entry.table_ids.length ? tables.filter(table => entry.table_ids.includes(table.id)).map(table => table.label).join(', ') : 'No tables'}, {openTasksOf(entry.user_id)}</small></span>
         <button type="button" className="task-minor" disabled={busy} onClick={async () => { if ((await confirmAction('Switch off duty', `${dutyName(entry)}’s tables and unanswered tasks will become unassigned.`))) void act(() => api.put(`/api/v1/staff/outlets/${outlet.id}/duty`, { on_duty: false, user_id: entry.user_id }), `${firstName(dutyName(entry))} is off duty.`) }}>Switch off</button>
       </div>)}</div>
     </section>}
@@ -157,7 +162,7 @@ export default function FloorView({ outlet, me, tables, tasks, config, now, busy
     {assigning && <StaffModal title={`${assigning.task.table_label}: ${taskTitle(assigning.kind, assigning.task)}`} onClose={() => setAssigning(null)}>
       <div className="task-list" data-testid="assign-dialog">
         {duty.map(entry => { const table = tables.find(candidate => candidate.id === assigning.task.table_id); return <button type="button" className="assign-option" key={entry.user_id} disabled={busy} onClick={() => assign(assigning, entry.user_id)}>
-          <strong>{dutyName(entry)}</strong><small>{openTasksOf(entry.user_id)} open tasks{table && entry.table_ids.includes(table.id) ? ', their table' : ''}</small></button> })}
+          <strong>{dutyName(entry)}</strong><small>{openTasksOf(entry.user_id)}{table && entry.table_ids.includes(table.id) ? ', their table' : ''}</small></button> })}
         {!duty.length && <p className="sf-hint">Nobody is on duty to give this to.</p>}
         {assigning.task.assigned_to_id && <button type="button" className="staff-secondary sf-wide" disabled={busy} onClick={() => assign(assigning, null)}>Unassign</button>}
       </div>

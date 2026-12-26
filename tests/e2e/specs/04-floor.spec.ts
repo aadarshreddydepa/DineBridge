@@ -112,7 +112,7 @@ test('under "confirm the first order" a held order waits on the floor; Accept se
 
   // Held: the floor asks for a decision, and the kitchen has not been shown anything.
   await expect(manager.getByTestId('count-pending')).toHaveText('1', { timeout: 5_000 })
-  await expect(tile('T3')).toHaveAttribute('data-state', 'Waiting for confirmation')
+  await expect(tile('T3')).toHaveAttribute('data-state', 'To confirm')
   const row = manager.getByTestId('attention-list').locator('.attention-row', { hasText: 'Waiting for confirmation' })
   await expect(row).toContainText('T3')
   await expect(kitchen.getByTestId('kitchen-view')).toHaveAttribute('aria-busy', 'false')   // a loaded display, showing no ticket
