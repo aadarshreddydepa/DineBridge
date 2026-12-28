@@ -92,6 +92,18 @@ def _notify(config, attempt, payment_id, amount, event="payment.captured", signa
                                                 HTTP_X_RAZORPAY_SIGNATURE=signature)
 
 
+def test_a_bill_the_till_is_checking_for_upi_cannot_be_paid_online_too(alpha, merchant):
+    billing.enable_billing(alpha, upi_id="smoke@okhdfcbank")
+    guest, bill_id = _phone(alpha)
+    both = guest.get("/api/v1/bill").json()
+    assert both["online_payment"] and both["upi"]["claim"] is None
+    assert post(guest, "/api/v1/bill/upi-paid", {}).status_code == 202
+    assert "online_payment" not in guest.get("/api/v1/bill").json()
+    assert guest.get(PAY).json()["available_paise"] == 0
+    refused = post(guest, PAY + "/attempts", {"amount_paise": 62800, "tip_paise": 0}, HTTP_IDEMPOTENCY_KEY="payment-key-twice")
+    assert refused.json()["code"] == "AMOUNT_NOT_AVAILABLE"
+
+
 def test_signed_capture_settles_once_and_keeps_tip_separate(alpha, merchant):
     _, config, _, _, _ = merchant
     guest, bill_id = _phone(alpha)

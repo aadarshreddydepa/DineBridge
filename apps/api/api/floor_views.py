@@ -3,6 +3,7 @@ the kitchen's bulk move and undo, and orders entered by staff."""
 from rest_framework.response import Response
 
 from api import dispatch, services, staff, visits
+from api.billing import upi
 from api.errors import DomainError
 from api.security import limits
 from api.security.policy import MANAGERS, AccessPolicy, staff_route
@@ -69,7 +70,9 @@ def table_waiter(request, principal, target, table_id):
 
 @staff_route(["GET"], entity="outlet")
 def tasks(request, principal, target, outlet_id):
-    return Response(dispatch.tasks_snapshot(outlet_id))
+    # What a guest says they paid is for the people who handle money.
+    claims = upi.open_claims(outlet_id) if target.roles & dispatch.DESK_ROLES else []
+    return Response({**dispatch.tasks_snapshot(outlet_id), "upi_claims": claims})
 
 
 def _assign(kind):

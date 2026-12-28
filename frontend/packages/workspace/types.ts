@@ -43,9 +43,11 @@ export type Timings = {
   DELIVERY_WARN_SECONDS: number; DELIVERY_ESCALATE_SECONDS: number; PENDING_WARN_SECONDS: number
   UNDO_OWN_SECONDS: number; UNDO_MANAGER_SECONDS: number; DUTY_HOURS: number; MAX_HELD_ORDERS: number
 }
+// A guest who says they have paid by UPI. Only owners, managers and cashiers get these.
+export type UpiClaim = { id: string; bill_id: string; table_label: string; invoice_number: string; amount_paise: number; claimed_at: string }
 export type Tasks = {
   requests: CallTask[]; deliveries: DeliveryTask[]; pending_visits: PendingVisit[]
-  duty: DutyEntry[]; timings: Timings; now: string
+  duty: DutyEntry[]; upi_claims: UpiClaim[]; timings: Timings; now: string
 }
 
 // Runs one request for a screen: shows the busy state, a success or error toast, and refetches the

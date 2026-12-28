@@ -19,9 +19,12 @@ PUBLIC = ("id", "status", "amount_paise", "tip_paise", "provider_order_id", "cur
 
 
 def _available(bill):
-    reserved = one("""SELECT coalesce(sum(amount_paise), 0)::bigint AS amount FROM payment_attempt
-                      WHERE bill_id = %s AND status IN ('CREATED','PENDING') AND expires_at > now()""",
-                   [bill["id"]])["amount"]
+    # What another checkout holds, and what a guest says they have paid by UPI.
+    reserved = one("""SELECT (coalesce((SELECT sum(amount_paise) FROM payment_attempt WHERE bill_id = %s
+                                          AND status IN ('CREATED','PENDING') AND expires_at > now()), 0)
+                             + coalesce((SELECT sum(amount_paise) FROM upi_claim WHERE bill_id = %s
+                                         AND received IS NULL), 0))::bigint AS amount""",
+                   [bill["id"], bill["id"]])["amount"]
     due = max(0, bill["total_paise"] - service.paid_paise(bill["id"])) if bill["status"] == "ISSUED" else 0
     return due, max(0, due - reserved)
 

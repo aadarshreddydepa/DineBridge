@@ -28,7 +28,7 @@ export type BillingSettings = {
   billing_mode: BillingMode; prices_include_tax: boolean; default_tax_category_id: string | null; round_to_rupee: boolean
   service_charge_enabled: boolean; service_charge_bp: number; tip_enabled: boolean; cashier_discount_limit_bp: number
   invoice_prefix: string; credit_note_prefix: string; einvoice_applicable: boolean; default_bill_template: BillTemplate
-  share_link_days: number; day_start: string; version: number
+  share_link_days: number; day_start: string; upi_id: string; version: number
 }
 // GET and PATCH /staff/outlets/{id}/billing-settings
 export type BillingSettingsResponse = {
@@ -110,6 +110,8 @@ export type BillSummary = {
 // GET /api/v1/bill: the guest's own table.
 export type GuestBill = {
   online_payment?: boolean
+  // Paying the issued bill by UPI, straight to the restaurant. claim: what became of the guest's "I have paid".
+  upi?: { upi_id: string; payee: string; amount_paise: number; link: string; claim: 'CHECKING' | 'NOT_FOUND' | null }
   receipt_email?: { consent_version: string }
   receipt_whatsapp?: { consent_version: string }
   mode: BillingMode; table_label: string; visit_status: 'OPEN' | 'CHECKOUT' | 'CLOSED' | null

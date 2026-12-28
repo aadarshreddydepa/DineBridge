@@ -63,6 +63,9 @@
 .bs-preview .cut { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
 .bs-preview .sum { color: var(--ink); font-size: var(--text-section); }
 .bs-preview footer { margin-top: 14px; color: var(--ink); font-size: var(--text-body); }
+.bs-upi { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 18px; color: var(--muted); line-height: 1.5; }
+.bs-upi svg { border-radius: 10px; }
+@media (max-width: 480px) { .bs-upi { grid-template-columns: minmax(0, 1fr); } }
 .bs-form .bs-words { display: grid; gap: 14px; margin: 6px 0; padding: 22px 0 0; border: 0; border-top: 1px solid var(--line); }
 .bs-words legend { float: left; padding: 0; font-size: var(--text-label); font-weight: 600; }
 .bs-words > small { clear: both; color: var(--muted); }

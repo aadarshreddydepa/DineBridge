@@ -7,6 +7,7 @@ import BillView from '@dinebridge/ui/billing/BillView'
 import type { GuestBill } from '@dinebridge/types/billing'
 import { rupees } from '@dinebridge/ui/money'
 const GuestCheckout = lazy(() => import('./billing/GuestCheckout'))
+const GuestUpi = lazy(() => import('./billing/GuestUpi'))
 
 // "View bill" on the guest Bill tab: the estimate for the whole table while the visit
 // runs, the issued bill with its number and PDF afterwards.
@@ -25,6 +26,7 @@ export default function GuestBillSection({ data, onPaymentChange }: { data: Gues
       {data.bill ? <BillView figures={data.bill} bill={data.bill} /> : <BillView figures={figures} estimate />}
       {!data.bill && <p className="bill-note" data-testid="estimate-note">Final bill is issued by the restaurant.</p>}
       {data.bill && <a className="secondary-button guest-bill-download" href={apiUrl('/api/v1/bill/pdf?template=THERMAL_80')} target="_blank" rel="noreferrer" data-testid="guest-download-bill"><Download size={17} /> Download PDF</a>}
+      {data.bill && data.upi && <Suspense fallback={null}><GuestUpi upi={data.upi} onChanged={onPaymentChange} /></Suspense>}
       {data.bill && data.online_payment && <Suspense fallback={null}>
         <GuestCheckout key={data.bill.id} restaurant={data.bill.seller.trade_name} onChanged={onPaymentChange} />
       </Suspense>}

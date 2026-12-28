@@ -18,7 +18,7 @@ PROFILE_FIELDS = ("registration_type", "legal_name", "trade_name", "gstin", "pan
 SETTINGS_FIELDS = ("billing_mode", "prices_include_tax", "default_tax_category_id", "round_to_rupee",
                    "service_charge_enabled", "service_charge_bp", "tip_enabled", "cashier_discount_limit_bp",
                    "invoice_prefix", "credit_note_prefix", "einvoice_applicable", "default_bill_template",
-                   "share_link_days", "day_start")
+                   "share_link_days", "day_start", "upi_id")
 
 
 def _plain(row):

@@ -1,11 +1,11 @@
 """Staff, guest and public routes of billing."""
 from rest_framework.response import Response
 
-from api.billing import config, document, links, receipts, service, whatsapp
+from api.billing import config, document, links, receipts, service, upi, whatsapp
 from api.billing.payments import PaymentService
 from api.billing.serializers import (AdjustmentInput, BillingSettingsInput, BillListInput, CreditNoteInput,
                                      IssueInput, LegalProfileInput, PaymentInput, ReasonInput, ReverseInput,
-                                     TaxCategoryInput, TaxCategoryUpdateInput, TipInput)
+                                     TaxCategoryInput, TaxCategoryUpdateInput, TipInput, UpiAnswerInput)
 from api.db import one
 from api.errors import DomainError
 from api.security import limits
@@ -129,6 +129,16 @@ def bill_payments(request, principal, target, bill_id):
     return _answer(*PaymentService.record(bill_id, data["tenders"], data["tip"], principal.id, _key(request)))
 
 
+@staff_route(["POST"], entity="bill", roles=TILL, limit=limits.BILL_WRITE)
+def bill_upi_claim(request, principal, target, bill_id):
+    """The till's answer to a guest who says they paid by UPI."""
+    serializer = UpiAnswerInput(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    upi.answer(bill_id, data["claim_id"], principal.id, data["received"])
+    return Response(service.bill_detail(bill_id))
+
+
 @staff_route(["POST"], entity="payment", roles=MANAGERS, limit=limits.BILL_WRITE)
 def payment_reverse(request, principal, target, payment_id):
     serializer = ReverseInput(data=request.data)
@@ -211,13 +221,25 @@ def guest_bill(request, principal):
     data = service.guest_bill(principal.access)
     if data["bill"] and data["bill"]["status"] == "ISSUED":
         from api.gateway.accounts import checkout_settings
-        if checkout_settings(principal.access["outlet_id"]):
+        direct = upi.for_guest(principal.access, data["bill"])
+        if direct:
+            data["upi"] = direct
+        # Not while the till is looking for a UPI payment: the guest would pay the same bill twice.
+        if checkout_settings(principal.access["outlet_id"]) and not (direct and direct["claim"] == "CHECKING"):
             data["online_payment"] = True
     if receipts.available(data["bill"]):
         data["receipt_email"] = {"consent_version": receipts.CONSENT_VERSION}
     if whatsapp.available(data["bill"]):
         data["receipt_whatsapp"] = {"consent_version": whatsapp.CONSENT_VERSION}
     return Response(data)
+
+
+@guest_route(["POST"])
+def guest_upi_paid(request, principal):
+    """The guest says they have paid the bill by UPI. Rings at the till; records no payment."""
+    limits.UPI_CLAIM.hit(principal.access["table_id"])
+    upi.claim(principal.access)
+    return Response({"claim": "CHECKING"}, status=202)
 
 
 @guest_route(["POST"], allow_revoked_for=("POST",), limit=limits.RECEIPT_GUEST)
