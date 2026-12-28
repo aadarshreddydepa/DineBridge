@@ -148,8 +148,8 @@ test('a cashier sees the estimate, issues bill 000001, takes UPI and cash, and t
   await expect(row).toContainText('Paid')
   await expect(row).toContainText('₹672.00')
   await row.click()                                                     // the paid bill, for a reprint
-  await expect(cashier.getByTestId('bill-tenders')).toContainText('UPI, UPI 4471')
-  await expect(cashier.getByTestId('bill-paid')).toHaveText('₹672.00')
+  await expect(cashier.getByTestId('bill-tenders')).toContainText('UPI UPI 4471500.00Cash172.00')
+  await expect(cashier.getByTestId('bill-status')).toHaveText(/^PAID \d/)
   await expect(cashier.getByTestId('print-bill')).toHaveAttribute('href', /\/pdf\?template=THERMAL_80$/)
   await expect(cashier.getByTestId('download-bill')).toHaveAttribute('href', /\/pdf\?template=A4$/)
   await expect(cashier.getByTestId('credit-note')).toHaveCount(0)       // a cashier corrects nothing after payment
@@ -201,14 +201,14 @@ test('a discount and a voluntary service charge change the estimate, and can be 
   await dialog.getByTestId('adjustment-value').fill('10')
   await dialog.getByTestId('adjustment-reason').fill('Regular guest')
   await manager.getByTestId('adjustment-dialog-submit').click()
-  await expect(panel.getByTestId('bill-discount')).toContainText('₹28.00')
+  await expect(panel.getByTestId('bill-discount')).toHaveText('-28.00')
   await expect(panel.getByTestId('bill-total')).toHaveText('₹265.00')   // 252.00 + 6.30 + 6.30 = 264.60, rounded
 
   await panel.getByTestId('add-adjustment').click()
   await pick(dialog.getByTestId('adjustment-kind'), 'SERVICE_CHARGE')
   await expect(dialog.getByTestId('service-charge-agreed')).toContainText('only if the guest has agreed')
   await manager.getByTestId('adjustment-dialog-submit').click()
-  await expect(panel.getByTestId('bill-service-charge')).toContainText('₹25.20')
+  await expect(panel.getByTestId('bill-service-charge')).toHaveText('25.20')
   await expect(panel.getByTestId('bill-total')).toHaveText('₹291.00')   // 277.20 + 6.93 + 6.93 = 291.06, rounded
 
   await panel.getByTestId('adjustment-row').filter({ hasText: 'Service charge' }).getByTestId('remove-adjustment').click()

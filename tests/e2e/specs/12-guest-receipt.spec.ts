@@ -21,7 +21,7 @@ test('a guest can email the paid bill after giving consent', async ({ browser })
 
   allowOn(guest, /^401 GET \/api\/v1\/(table|events\/stream|access)$/)
   await payByApi(manager, bill)
-  await expect(guest.getByTestId('bill-status')).toHaveText('Paid')
+  await expect(guest.getByTestId('bill-status')).toHaveText(/^PAID \d/)
   const button = guest.getByRole('button', { name: 'Email my bill' })
   await expect(button).toBeDisabled()
   await guest.getByLabel('Email address').fill('receipt-browser@example.invalid')

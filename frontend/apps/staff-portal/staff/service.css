@@ -340,8 +340,6 @@
 
 /* The bill of a visit, and the dialogs that change it */
 .vb { display: grid; gap: 16px; min-width: 0; padding-top: 18px; }
-.vb > .bill-view { justify-self: center; }
-.staff-modal .vb > .bill-view { background: var(--canvas); }
 .vb-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .vb-actions > .staff-primary { grid-column: 1 / -1; order: -1; min-height: 54px; font-size: var(--text-label); }
 .vb-actions > .staff-secondary:last-child:nth-child(even) { grid-column: 1 / -1; }

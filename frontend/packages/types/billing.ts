@@ -64,7 +64,7 @@ export type Payment = {
 }
 export type Bill = Figures & {
   id: string; visit_id: string; status: 'ISSUED' | 'PAID' | 'VOID'; invoice_number: string; sequence_in_visit: number
-  replaces_invoice_number: string | null; table_label: string; issued_at: string; business_date: string
+  replaces_invoice_number: string | null; table_label: string; issued_at: string; timezone: string; business_date: string
   // Everything after state_code is read from the snapshot frozen at issue, and may be absent there.
   seller: {
     registration_type: RegistrationType; legal_name: string; trade_name: string; gstin: string | null; fssai_number: string
@@ -73,6 +73,7 @@ export type Bill = Figures & {
     bill_words: BillWords | null; logo_url: string | null
   }
   buyer: { name: string | null; gstin: string | null; address: string | null }
+  total_words: string
   paid_paise: number; due_paise: number; paid_at: string | null; voided_at: string | null; void_reason?: string | null
   payments: Payment[]
   credit_note: { id: string; credit_note_number: string; issued_at: string; total_paise: number; reason?: string } | null
