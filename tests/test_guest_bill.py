@@ -7,7 +7,7 @@ from django.test import Client
 from pypdf import PdfReader
 
 from api import logs, streams
-from api.billing import service
+from api.billing import document, service
 from api.db import execute, one
 from tests import billing
 from tests.factory import make_table, member, post, scan, set_ctx
@@ -44,6 +44,8 @@ def test_a_guest_sees_the_estimate_then_the_bill_and_still_after_the_table_has_c
     assert (issued["bill"]["invoice_number"], issued["bill"]["status"], issued["bill"]["due_paise"]) == (
         number, "ISSUED", TOTAL)
     assert "void_reason" not in issued["bill"] and "tips" not in issued
+    # What the slip on the phone needs to say the same as the paper.
+    assert issued["bill"]["timezone"] == "Asia/Kolkata" and issued["bill"]["total_words"] == document.amount_in_words(TOTAL)
     assert issued["bill"]["invoice_number"] in text_of(guest.get("/api/v1/bill/pdf", HTTP_ACCEPT=NAVIGATION))
 
     billing.pay(alpha, bill_id)   # the visit closes and every phone at the table is signed out

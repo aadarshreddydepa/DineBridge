@@ -246,6 +246,15 @@ def test_buyer_adjustments_tenders_and_the_amount_due(template):
     assert "SLIP-1" not in text and "PAID" not in text                          # the corrected tender is not printed
 
 
+@pytest.mark.parametrize("method, label", [("CARD_ONLINE", "Card online"), ("UPI_ONLINE", "UPI online"),
+                                           ("OTHER_ONLINE", "Online payment")])
+def test_a_bill_paid_online_prints_how_and_with_which_reference(method, label):
+    data = canned()
+    data["payments"][0].update(method=method, reference="pay_ABC123def456GH")
+    for template in document.TEMPLATES:
+        assert f"{label} pay_ABC123def456GH 1,167.00" in text_of(document.render_data(data, template))
+
+
 def test_a_credit_note_is_named_on_the_bill_and_is_a_refund_note_for_a_seller_without_gst():
     note = {"credit_note_number": "CRN/2627/000001", "issued_at": datetime(2026, 12, 3, 6, 0, tzinfo=timezone.utc)}
     refund = {"id": "p2", "method": "CASH", "amount_paise": -116700, "reference": "", "reverses_payment_id": None,

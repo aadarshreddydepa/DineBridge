@@ -5,6 +5,9 @@ const twoDecimals = new Intl.NumberFormat('en-IN', { style: 'currency', currency
 // 257700 -> "₹2,577.00"; -3600 -> "-₹36.00". Always two decimals, Indian digit grouping.
 export const rupees = (paise: number) => twoDecimals.format(paise / 100)
 
+// 257700 -> "2,577.00": the rows of a printed bill, which carry no rupee sign.
+export const amount = (paise: number) => rupees(paise).replace('₹', '')
+
 // 500 -> "5%"; 250 -> "2.5%"; 1800 -> "18%"
 export const percent = (basisPoints: number) => `${Number((basisPoints / 100).toFixed(2))}%`
 

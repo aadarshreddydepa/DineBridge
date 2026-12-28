@@ -16,6 +16,7 @@ import FloorView from './staff/FloorView'
 import KitchenView, { ticketsOf } from './staff/KitchenView'
 import StaffOrder from './staff/StaffOrder'
 import TableSheet from './staff/TableSheet'
+import UpiClaims from './staff/UpiClaims'
 import VisitBill from './staff/VisitBill'
 import WaiterView from './staff/WaiterView'
 import { useServerClock } from './staff/time'
@@ -221,6 +222,7 @@ export default function StaffApp() {
     {orderTable && <StaffOrder outletId={outletId} table={orderTable} config={config} onClose={() => setOrderTableId('')} onPlaced={order => { setOrderTableId(''); setNotice(`Order ${order.display_ref} is with the kitchen.`); void refresh(outletId, true) }} />}
     {qr && <TableQR brand={outlet.brand_name} label={qr.label} url={qr.url} onClose={() => setQr(null)} />}
     </>}>
+        {canBill && <UpiClaims claims={tasks && tasks.upi_claims} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} />}
         {shown === 'floor' && <FloorView outlet={outlet} me={user} tables={tables} tasks={tasks} config={config} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}
         {shown === 'kitchen' && <KitchenView key={outletId} queue={queue} tasks={tasks} now={now} busy={busy} streamLive={streamLive} alert={kitchenAlert} act={act} />}
         {shown === 'waiter' && <WaiterView queue={queue} outlet={outlet} me={user} tables={tables} tasks={tasks} now={now} busy={busy} act={act} playAlert={kitchenAlert.play} onOpenTable={table => setSheetTableId(table.id)} />}

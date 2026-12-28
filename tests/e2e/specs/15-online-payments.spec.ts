@@ -69,7 +69,8 @@ test('two phones share a bill paid through verified online captures', async ({ b
   expect(firstOrder).toBeTruthy()
   await notify(firstOrder!, 10000)
   await expect(payer.getByRole('region', { name: 'Online payment' })).toContainText('₹236.00')
-  await expect(observer.getByTestId('bill-status')).toHaveText('Issued')
+  await expect(payer.getByTestId('bill-due')).toHaveText('₹236.00')
+  await expect(observer.getByTestId('bill-status')).toHaveCount(0)   // a part of it: the bill is not paid yet
 
   await payer.getByLabel('Amount to pay in rupees').fill('236')
   await payer.getByRole('button', { name: 'Pay ₹236.00 online' }).click()
@@ -77,8 +78,11 @@ test('two phones share a bill paid through verified online captures', async ({ b
   const secondOrder = await payer.getByTestId('gateway-opened').last().getAttribute('data-order')
   expect(secondOrder).not.toEqual(firstOrder)
   await notify(secondOrder!, 23600)
-  await expect(payer.getByTestId('bill-status')).toHaveText('Paid')
-  await expect(observer.getByTestId('bill-status')).toHaveText('Paid')
+  await expect(payer.getByTestId('bill-status')).toHaveText(/^PAID \d/)
+  await expect(observer.getByTestId('bill-status')).toHaveText(/^PAID \d/)
+  await expect(payer.getByTestId('bill-tenders')).toContainText('UPI online')
+  const printed = await payer.request.get((await payer.getByTestId('guest-download-bill').getAttribute('href'))!)
+  expect(printed.status()).toBe(200)
   const history = await call(manager, 'GET', `/api/v1/staff/outlets/${tenant.outlet_id}/online-payments`)
   expect((await history.json()).attempts.map((row: { status: string }) => row.status)).toEqual(['CAPTURED', 'CAPTURED'])
 })

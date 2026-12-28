@@ -1,5 +1,15 @@
 /* The screens a shift runs on: the floor, the kitchen, a waiter's phone, tables and their bills. */
 
+/* A guest says they paid by UPI. It stays in sight on every screen until someone answers. */
+.upi-claims { position: sticky; top: 12px; z-index: 5; display: grid; gap: 8px; margin-bottom: 22px; }
+.upi-claims article { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 18px; border-radius: var(--radius-card); background: var(--settle-soft); color: var(--settle); box-shadow: var(--lift); }
+.upi-claims article > div { flex: 1 1 280px; min-width: 0; }
+.upi-claims :is(strong, small) { display: block; overflow-wrap: anywhere; }
+.upi-claims strong { font-size: var(--text-section); font-weight: 560; }
+.upi-claims small { margin-top: 2px; font-size: var(--text-body); font-variant-numeric: tabular-nums; }
+.upi-claims button { min-height: 48px; padding-inline: 16px; white-space: nowrap; }
+@media (max-width: 600px) { .upi-claims article > button { flex: 1; } }
+
 /* Floor */
 .floor { container-type: inline-size; }
 .waiter-title { display: flex; align-items: baseline; gap: 10px; font-size: var(--text-title); font-stretch: var(--wide); font-weight: 360; }
@@ -340,8 +350,6 @@
 
 /* The bill of a visit, and the dialogs that change it */
 .vb { display: grid; gap: 16px; min-width: 0; padding-top: 18px; }
-.vb > .bill-view { justify-self: center; }
-.staff-modal .vb > .bill-view { background: var(--canvas); }
 .vb-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .vb-actions > .staff-primary { grid-column: 1 / -1; order: -1; min-height: 54px; font-size: var(--text-label); }
 .vb-actions > .staff-secondary:last-child:nth-child(even) { grid-column: 1 / -1; }

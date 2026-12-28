@@ -1,6 +1,7 @@
 import Picker from '@dinebridge/ui/Picker'
 import { confirmAction } from '@dinebridge/ui/confirmAction'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { api, type ApiError } from '@dinebridge/api-client'
 import type { BillingSettings, BillingSettingsResponse, BillTemplate, TaxCategory } from '@dinebridge/types/billing'
 import { basisPointsFrom, percent } from '@dinebridge/ui/money'
@@ -15,6 +16,7 @@ const categoryLabel = (category: TaxCategory) =>
     : category.code === 'GST18' ? 'Restaurant inside a hotel classed as specified premises: 18%'
       : `${category.name} (${percent(category.rate_bp)})`
 const plain = (basisPoints: number) => String(basisPoints / 100)
+const UPI_ID = /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63}$/   // as the API checks it
 
 // Tax and billing rules of one outlet, and the switch that makes DineBridge the outlet's billing
 // system. Owners edit; managers read. The switch is its own request, apart from the form.
@@ -60,7 +62,7 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
   const serviceChargeBp = basisPointsFrom(serviceCharge)
   const cashierLimitBp = basisPointsFrom(cashierLimit)
   const invalid = (form.service_charge_enabled && (!serviceChargeBp || serviceChargeBp > 2000)) || cashierLimitBp === null || cashierLimitBp > 10000
-    || (turningOn && !acknowledged) || form.invoice_prefix === form.credit_note_prefix
+    || (turningOn && !acknowledged) || form.invoice_prefix === form.credit_note_prefix || (!!form.upi_id && !UPI_ID.test(form.upi_id))
   // Only what differs from the saved settings is sent: a field left alone is not this save's business.
   const { billing_mode: _mode, version: _version, ...fields } = form
   const wanted: Record<string, unknown> = {
@@ -117,6 +119,10 @@ export default function BillingSettingsPanel({ outletId, canEdit, reloadKey, onC
         {turningOn && <label className="bs-check"><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} data-testid="service-charge-ack" /><span>I have read this and will charge it only when a guest agrees</span></label>}
       </div>}
       <label className="bs-check"><input type="checkbox" checked={form.tip_enabled} onChange={event => set('tip_enabled', event.target.checked)} /><span>Record tips<small>A tip is the guest's gift to the team: never on the bill, never taxed.</small></span></label>
+      <label>UPI ID for guest payments<input value={form.upi_id} onChange={event => set('upi_id', event.target.value.trim())} maxLength={128} placeholder="yourrestaurant@okhdfcbank" inputMode="email" autoCapitalize="none" autoComplete="off" spellCheck={false} aria-invalid={!!form.upi_id && !UPI_ID.test(form.upi_id)} data-testid="upi-id" />
+        <small>Guests pay their bill straight into this account from any UPI app. Use your business UPI ID, since some apps block payments to a personal one. Leave it empty to turn this off.</small></label>
+      {UPI_ID.test(form.upi_id) && <div className="bs-upi" data-testid="upi-check"><QRCodeSVG value={`upi://pay?pa=${form.upi_id}&cu=INR`} size={148} marginSize={4} title="Check this UPI ID" />
+        <p>Scan this with a UPI app before you save. It should show the name of your restaurant or business. If it shows anyone else, the ID is wrong. You do not need to pay.</p></div>}
       <label>Largest discount a cashier may give without a manager (%)<input value={cashierLimit} onChange={event => setCashierLimit(event.target.value)} inputMode="decimal" aria-invalid={cashierLimitBp === null || cashierLimitBp > 10000} data-testid="cashier-limit" /><small>0: only owners and managers give discounts.</small></label>
       <div className="staff-form-pair"><label>Bill number prefix<input value={form.invoice_prefix} onChange={event => set('invoice_prefix', event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))} required data-testid="invoice-prefix" /><small data-testid="next-invoice-number">{form.invoice_prefix !== saved.invoice_prefix ? 'A new prefix starts a new series at 000001.' : loaded.next_invoice_number ? `Next bill: ${loaded.next_invoice_number}` : 'Numbers start when the legal profile is saved.'}</small></label>
         <label>Credit note prefix<input value={form.credit_note_prefix} onChange={event => set('credit_note_prefix', event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))} required aria-invalid={form.invoice_prefix === form.credit_note_prefix} data-testid="credit-note-prefix" /><small>{form.invoice_prefix === form.credit_note_prefix ? 'Must differ from the bill prefix.' : loaded.next_credit_note_number ? `Next credit note: ${loaded.next_credit_note_number}` : ''}</small></label></div>

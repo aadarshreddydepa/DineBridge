@@ -28,7 +28,7 @@ export type BillingSettings = {
   billing_mode: BillingMode; prices_include_tax: boolean; default_tax_category_id: string | null; round_to_rupee: boolean
   service_charge_enabled: boolean; service_charge_bp: number; tip_enabled: boolean; cashier_discount_limit_bp: number
   invoice_prefix: string; credit_note_prefix: string; einvoice_applicable: boolean; default_bill_template: BillTemplate
-  share_link_days: number; day_start: string; version: number
+  share_link_days: number; day_start: string; upi_id: string; version: number
 }
 // GET and PATCH /staff/outlets/{id}/billing-settings
 export type BillingSettingsResponse = {
@@ -64,7 +64,7 @@ export type Payment = {
 }
 export type Bill = Figures & {
   id: string; visit_id: string; status: 'ISSUED' | 'PAID' | 'VOID'; invoice_number: string; sequence_in_visit: number
-  replaces_invoice_number: string | null; table_label: string; issued_at: string; business_date: string
+  replaces_invoice_number: string | null; table_label: string; issued_at: string; timezone: string; business_date: string
   // Everything after state_code is read from the snapshot frozen at issue, and may be absent there.
   seller: {
     registration_type: RegistrationType; legal_name: string; trade_name: string; gstin: string | null; fssai_number: string
@@ -73,6 +73,7 @@ export type Bill = Figures & {
     bill_words: BillWords | null; logo_url: string | null
   }
   buyer: { name: string | null; gstin: string | null; address: string | null }
+  total_words: string
   paid_paise: number; due_paise: number; paid_at: string | null; voided_at: string | null; void_reason?: string | null
   payments: Payment[]
   credit_note: { id: string; credit_note_number: string; issued_at: string; total_paise: number; reason?: string } | null
@@ -109,6 +110,8 @@ export type BillSummary = {
 // GET /api/v1/bill: the guest's own table.
 export type GuestBill = {
   online_payment?: boolean
+  // Paying the issued bill by UPI, straight to the restaurant. claim: what became of the guest's "I have paid".
+  upi?: { upi_id: string; payee: string; amount_paise: number; link: string; claim: 'CHECKING' | 'NOT_FOUND' | null }
   receipt_email?: { consent_version: string }
   receipt_whatsapp?: { consent_version: string }
   mode: BillingMode; table_label: string; visit_status: 'OPEN' | 'CHECKOUT' | 'CLOSED' | null

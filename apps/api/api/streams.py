@@ -42,6 +42,7 @@ GUEST_VISIT_EVENTS = frozenset({
     "line.reverted",
     "visit.moved",
     "bill.issued", "bill.voided", "bill.paid", "visit.adjustments_changed",
+    "payment.upi_claimed", "payment.upi_not_received",
 })
 # Outlet-wide events that change what the public menu shows.
 GUEST_MENU_PREFIXES = ("brand.", "catalogue.", "offering.", "outlet.", "outlet_modifier.")

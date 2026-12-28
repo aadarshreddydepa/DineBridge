@@ -67,6 +67,8 @@ class BillingSettingsInput(serializers.Serializer):
     default_bill_template = serializers.ChoiceField(choices=["A4", "THERMAL_80"], required=False)
     share_link_days = serializers.IntegerField(min_value=1, max_value=90, required=False)
     day_start = serializers.TimeField(required=False)
+    upi_id = serializers.RegexField(r"^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63}\Z", allow_blank=True, required=False,
+                                    error_messages={"invalid": "Enter a UPI ID such as restaurant@okhdfcbank."})
 
 
 class TaxCategoryInput(serializers.Serializer):
@@ -182,6 +184,11 @@ class TipInput(serializers.Serializer):
     amount_paise = serializers.IntegerField(min_value=1, max_value=10**10)
     method = serializers.ChoiceField(choices=METHODS)
     staff_user_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+
+
+class UpiAnswerInput(serializers.Serializer):
+    claim_id = serializers.UUIDField()
+    received = serializers.BooleanField()
 
 
 class ReasonInput(serializers.Serializer):

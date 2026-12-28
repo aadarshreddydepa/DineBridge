@@ -238,6 +238,12 @@ When `STAFF_LINK_DELIVERY=email`, the team setup and reset endpoints return
 is `SENT` after acceptance by the mail server or `FAILED` if it could not be
 sent. Managers can request a fresh link after a failed delivery.
 
+### Direct UPI
+
+An outlet can take UPI straight into its own bank account, with no gateway. The owner sets `upi_id` through `PATCH /api/v1/staff/outlets/{outlet_id}/billing-settings`. `GET /api/v1/bill` then adds `upi` to an issued bill: the UPI ID, the payee's name, the amount due, the `upi://pay` link behind the button and the QR code, and `claim`.
+
+DineBridge never holds the money and cannot see it arrive. The guest reports a payment with `POST /api/v1/bill/upi-paid`, which records nothing: it opens one claim per bill, limited to five in ten minutes per table. Owners, managers and cashiers read open claims in `upi_claims` of `GET /api/v1/staff/outlets/{outlet_id}/tasks` and answer with `POST /api/v1/staff/bills/{bill_id}/upi-claim` and `{claim_id, received}`. `received: true` records a `UPI_OFFLINE` payment for the claimed amount. `received: false` leaves the bill open, and the guest reads `claim: "NOT_FOUND"`. While a claim is open the bill cannot be voided and the claimed amount cannot be paid through Razorpay.
+
 ### Online payments
 
 An owner can connect a Razorpay account through `POST /api/v1/staff/outlets/{outlet_id}/gateway-accounts`, rotate the webhook secret at the same path with `/webhook-secret` appended, and enable checkout through `PATCH /api/v1/staff/outlets/{outlet_id}/payment-settings`. The key secret is encrypted and the webhook secret is returned only on creation or rotation. Settings writes use `expected_version`.

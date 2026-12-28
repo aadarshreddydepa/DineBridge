@@ -34,7 +34,8 @@ TITLES = {"TAX_INVOICE": "Tax Invoice", "BILL_OF_SUPPLY": "Bill of Supply", "BIL
 COMPOSITION_STATEMENT = "composition taxable person, not eligible to collect tax on supplies"
 # An outlet may call these four by its own names; everything else on a bill is fixed.
 WORDS = {"table": "Table", "subtotal": "Subtotal", "total": "Total", "paid": "PAID"}
-METHODS = {"CASH": "Cash", "CARD_OFFLINE": "Card", "UPI_OFFLINE": "UPI", "OTHER": "Other"}
+METHODS = {"CASH": "Cash", "CARD_OFFLINE": "Card", "UPI_OFFLINE": "UPI", "OTHER": "Other",
+           "CARD_ONLINE": "Card online", "UPI_ONLINE": "UPI online", "OTHER_ONLINE": "Online payment"}
 LOGO_CACHE_SECONDS = 3600
 LONG_PAGE_MM = 2500        # the first pass of the roll: long enough for any bill
 PX_PER_MM = 96 / 25.4      # CSS pixels, the unit WeasyPrint reports positions in

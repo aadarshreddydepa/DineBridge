@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from django.db import transaction
 from psycopg.types.json import Jsonb
 
-from api.billing import guard, integrity, numbering, tax
+from api.billing import document, guard, integrity, numbering, tax
 from api.catalog import _asset_url
 from api.db import all_rows, execute, one
 from api.errors import DomainError
@@ -240,14 +240,14 @@ def bill_json(loaded, staff=False):
         "id": bill["id"], "visit_id": bill["visit_id"], "status": bill["status"],
         "invoice_number": bill["invoice_number"], "sequence_in_visit": bill["sequence_in_visit"],
         "replaces_invoice_number": loaded["replaces_invoice_number"], "table_label": bill["table_label"],
-        "issued_at": bill["issued_at"], "business_date": bill["business_date"],
+        "issued_at": bill["issued_at"], "timezone": loaded["timezone"], "business_date": bill["business_date"],
         "document_type": bill["document_type"], "prices_include_tax": bill["prices_include_tax"],
         "round_to_rupee": bill["round_to_rupee"], "uses_utgst": bill["uses_utgst"],
         "lines": [{key: row[key] for key in LINE_KEYS} for row in loaded["lines"]],
         "tax_groups": [{key: row[key] for key in GROUP_KEYS} for row in loaded["groups"]],
         "adjustments": [{**{key: row[key] for key in ADJUSTMENT_KEYS}, "order_line_id": order_line_of.get(row["bill_line_id"]),
                          "amount_paise": row["amount_paise"]} for row in loaded["adjustments"]],
-        **{name: bill[name] for name in integrity.MONEY},
+        **{name: bill[name] for name in integrity.MONEY}, "total_words": document.amount_in_words(bill["total_paise"]),
         "seller": {"registration_type": bill["seller_registration_type"], "legal_name": bill["seller_legal_name"],
                    "trade_name": bill["seller_trade_name"], "gstin": bill["seller_gstin"],
                    "fssai_number": bill["seller_fssai_number"], "state_code": bill["seller_state_code"],
@@ -648,6 +648,8 @@ def void_bill(bill_id, actor_id, reason):
         if one("""SELECT 1 AS active FROM payment_attempt WHERE bill_id = %s AND expires_at > now()
                    AND status IN ('CREATED','PENDING') LIMIT 1""", [bill_id]):
             raise DomainError("PAYMENT_IN_PROGRESS", "Wait for or cancel the online payment before voiding this bill.", 409)
+        if one("SELECT id FROM upi_claim WHERE bill_id = %s AND received IS NULL", [bill_id]):
+            raise DomainError("PAYMENT_IN_PROGRESS", "The guest says they have paid this bill by UPI. Answer that first.", 409)
         from api.billing import payments  # payments imports this module
         events = payments.reverse_tips(bill, actor_id, f"void-{bill_id}")
         execute("UPDATE bill SET status = 'VOID', voided_at = now(), voided_by_id = %s, void_reason = %s WHERE id = %s",

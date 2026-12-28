@@ -31,7 +31,7 @@ TENANT_TABLES = (
     "modifier_option", "order_line", "orders", "outlet", "outlet_billing_settings", "outlet_brand_override",
     "outlet_event_mutex", "outlet_games_settings", "outlet_legal_profile", "outlet_modifier", "outlet_offering", "payment",
     "report_activity_day", "report_item_activity_day", "report_order_hour_day", "report_progress_activity_day",
-    "service_request", "staff_membership", "tax_category", "tip", "tip_share", "visit_adjustment",
+    "service_request", "staff_membership", "tax_category", "tip", "tip_share", "upi_claim", "visit_adjustment",
 )
 
 
@@ -160,6 +160,9 @@ def _seed_every_tenant_table(r):
                      FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id
                      WHERE b.id = %s""", [bill_id, bill_id])
     assert receipt and receipt["id"]
+    execute("""INSERT INTO upi_claim(tenant_id, outlet_id, bill_id, browser_access_id, amount_paise)
+               SELECT b.tenant_id, b.outlet_id, b.id, a.id, b.total_paise
+               FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id WHERE b.id = %s""", [bill_id])
     whatsapp = one("""SELECT reserve_bill_whatsapp(a.id, b.id, sha256('whatsapp isolation test'::bytea), 'v1') AS id
                       FROM browser_access a JOIN bill b ON a.visit_id = b.visit_id WHERE b.id = %s""", [bill_id])
     assert whatsapp and whatsapp["id"]

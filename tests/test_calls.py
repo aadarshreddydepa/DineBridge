@@ -322,7 +322,9 @@ def test_the_tasks_snapshot_lists_calls_tables_to_confirm_duty_and_the_timings(a
     order = scan_and_order(guest, alpha)
     call(guest, reasons=["WATER"], note="No ice")
     snapshot = ravi.get(f"/api/v1/staff/outlets/{alpha.outlet_id}/tasks").json()
-    assert set(snapshot) == {"outlet_id", "requests", "deliveries", "pending_visits", "duty", "timings", "now"}
+    assert set(snapshot) == {"outlet_id", "requests", "deliveries", "pending_visits", "duty", "timings", "now",
+                             "upi_claims"}
+    assert snapshot["upi_claims"] == []  # and always empty for a waiter: see test_direct_upi
     assert snapshot["timings"] == settings.SERVICE_TIMINGS and snapshot["deliveries"] == []
     assert [(task["reasons"], task["note"], task["status"]) for task in snapshot["requests"]] == [(["WATER"], "No ice", "OPEN")]
     pending = snapshot["pending_visits"]

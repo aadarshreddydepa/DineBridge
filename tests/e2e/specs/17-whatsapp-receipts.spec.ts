@@ -30,7 +30,7 @@ test('a WhatsApp copy requires consent and each bill and recipient send only onc
 
   allowOn(guest, /^401 GET \/api\/v1\/(table|events\/stream|access)$/)
   await payByApi(manager, bill)
-  await expect(guest.getByTestId('bill-status')).toHaveText('Paid')
+  await expect(guest.getByTestId('bill-status')).toHaveText(/^PAID \d/)
   const guestForm = guest.getByRole('region', { name: 'Send a WhatsApp copy' })
   const send = guestForm.getByRole('button', { name: 'Send my bill on WhatsApp' })
   await guestForm.getByLabel('WhatsApp number').fill('1234567890')

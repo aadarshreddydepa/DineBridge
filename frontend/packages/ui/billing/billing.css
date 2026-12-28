@@ -1,38 +1,55 @@
-/* A bill looks like the slip of paper it prints as, torn edge and all. */
+/* The print's own font. Loaded only where a bill is shown; the rupee sign and Indian scripts come
+   from the fonts after it. */
+@font-face { font-family: 'Noto Sans'; font-weight: 400; font-display: swap; src: url('@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Noto Sans'; font-weight: 700; font-display: swap; src: url('@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff2') format('woff2'); }
+
+/* The 80 mm roll of thermal.css, as wide as there is room for: --mm and --pt are its millimetres and
+   points at that width, never so small that the fine print cannot be read. Black on white in both
+   themes, because it is paper. */
+.bill-roll { justify-self: center; container-type: inline-size; width: min(380px, 100%); filter: drop-shadow(0 1px 3px rgb(39 28 42 / 24%)); }
 .bill-view {
+  --mm: max(100cqi / 80, 3.97px);
+  --pt: calc(var(--mm) * .3528);
   position: relative;
-  display: grid;
-  gap: 10px;
-  width: min(440px, 100%);
-  padding: 28px 24px 36px;
-  background: var(--paper);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
+  padding: calc(5 * var(--mm)) calc(4 * var(--mm)) calc(7 * var(--mm));
+  background: #fff;
+  color: #000;
+  font: 400 calc(10 * var(--pt)) / 1.35 'Noto Sans', 'Anek Latin', sans-serif;
+  overflow-wrap: anywhere;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
 }
-.bill-view.void > * { opacity: .65; }
-.bill-view > header { display: grid; justify-items: center; gap: 4px; padding-bottom: 10px; text-align: center; overflow-wrap: anywhere; }
-.bill-view > header img { min-width: 76px; max-width: 170px; height: 76px; object-fit: contain; margin-bottom: 6px; padding: 8px; border-radius: 10px; background: #fff; }
-.bill-view > header strong { font-size: var(--text-title); font-stretch: var(--wide); font-weight: 420; line-height: 1.15; }
-.bill-view > header small { display: grid; margin-top: 6px; color: var(--muted); line-height: 1.5; }
-.bill-view-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.bill-view-head > strong { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; font-size: var(--text-label); overflow-wrap: anywhere; }
-.bill-view .bill-status { padding: 4px 14px; border: 1.5px solid; background: none; font-size: var(--text-body); }
-.bill-view .bill-status.paid { transform: rotate(-4deg); }
-.bill-small { color: var(--muted); font-size: var(--text-caption); }
-.bill-lines { display: grid; gap: 10px; padding: 14px 0; border-block: 1px dashed var(--line-strong); }
-.bill-line, .bill-totals > div, .bill-tenders li { display: flex; justify-content: space-between; gap: 16px; }
-.bill-line > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.bill-line small { display: block; color: var(--muted); }
-.bill-totals { display: grid; gap: 6px; margin: 0; }
-.bill-totals dd { flex: none; margin: 0; text-align: right; }
-.bill-totals .bill-tax { color: var(--muted); }
-.bill-totals .bill-total { margin-top: 6px; font-size: var(--text-title); font-weight: 480; }
-.bill-totals .bill-due { color: var(--late); font-weight: 600; }
-.bill-tenders { display: grid; gap: 6px; margin: 0; padding: 14px 0 0; border-top: 1px dashed var(--line-strong); list-style: none; }
-.bill-tenders li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.bill-tenders li.struck { color: var(--muted); text-decoration: line-through; }
-.bill-view > footer { padding-top: 14px; border-top: 1px dashed var(--line-strong); text-align: center; overflow-wrap: anywhere; }
+:where(.bill-view) :where(p, dl, dd) { margin: 0; }
+.bill-view small { font-size: calc(8.5 * var(--pt)); }
+.bill-view strong { display: block; font-weight: 700; }
+.bill-view dl > div, .bill-tax > div, .bill-line { display: flex; justify-content: space-between; gap: calc(3 * var(--mm)); }
+.bill-view .bill-tax { display: block; }
+.bill-view :is(dt, .bill-line > div) { min-width: 0; }
+.bill-view :is(dd, .bill-line > span) { flex: none; max-width: 70%; text-align: right; }
+.bill-view :is(.bill-document, .bill-payment, footer) { border-top: calc(.6 * var(--pt)) dashed #000; }
+.bill-composition { padding-bottom: calc(3 * var(--mm)); font-weight: 700; text-align: center; }
+.bill-view > header { text-align: center; }
+.bill-view > header img { max-width: calc(40 * var(--mm)); max-height: calc(16 * var(--mm)); margin: 0 auto calc(1.5 * var(--mm)); }
+.bill-view > header strong { font-size: calc(17 * var(--pt)); line-height: 1.15; }
+.bill-view > header > p { margin-top: calc(.8 * var(--mm)); }
+.bill-legal { margin-top: calc(2 * var(--mm)); font-size: calc(8.5 * var(--pt)); }
+.bill-view > header + .bill-document { margin-top: calc(3 * var(--mm)); padding-top: calc(2.5 * var(--mm)); }
+.bill-view > .bill-document:first-child { border-top: 0; }
+.bill-title { margin-bottom: calc(1 * var(--mm)); font-size: calc(12 * var(--pt)); text-align: center; }
+.bill-document :is(dt, dd) { padding: calc(.27 * var(--mm)) 0; }
+.bill-cancelled { font-size: calc(13 * var(--pt)); font-weight: 700; text-align: center; }
+.bill-buyer { margin-top: calc(2.5 * var(--mm)); }
+.bill-lines { display: grid; gap: calc(2.4 * var(--mm)); margin-top: calc(2.5 * var(--mm)); padding: calc(2.2 * var(--mm)) 0; border-block: calc(.6 * var(--pt)) dashed #000; }
+.bill-line small { display: block; }
+.bill-totals { margin-top: calc(2 * var(--mm)); }
+.bill-view :is(.bill-totals, .bill-payment) dt, .bill-view :is(.bill-totals, .bill-payment) dd { padding: calc(.4 * var(--mm)) 0; }
+.bill-totals .bill-total { padding-top: calc(1 * var(--mm)); font-size: calc(15 * var(--pt)); font-weight: 700; }
+.bill-notes { margin-top: calc(1 * var(--mm)); font-size: calc(8.5 * var(--pt)); }
+.bill-payment { margin-top: calc(2.5 * var(--mm)); padding-top: calc(2.2 * var(--mm)); }
+.bill-payment .bill-due { font-size: calc(12 * var(--pt)); font-weight: 700; }
+.bill-payment .bill-paid { margin-top: calc(.5 * var(--mm)); font-weight: 700; }
+.bill-view > footer { margin-top: calc(3 * var(--mm)); padding-top: calc(2.5 * var(--mm)); font-size: calc(8 * var(--pt)); text-align: center; }
+.bill-view > footer .bill-thanks { margin-bottom: calc(1 * var(--mm)); font-size: calc(11 * var(--pt)); }
+.bill-view.void::after { content: 'CANCELLED'; position: absolute; top: calc(45 * var(--mm)); left: 0; right: 0; color: rgb(0 0 0 / 16%); font-size: calc(26 * var(--pt)); font-weight: 700; text-align: center; transform: rotate(-24deg); }
 
 /* A copy by email or WhatsApp */
 .bill-receipt { display: grid; gap: 12px; }
